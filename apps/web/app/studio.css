@@ -101,3 +101,22 @@
 .shape-card figcaption b{font-weight:700}
 .shape-card figcaption span{color:#2f6fed;font-weight:600;font-size:13px}
 @media(max-width:640px){.shape-grid{grid-template-columns:1fr;gap:22px}}
+.area-showcase,.design-showcase{display:flex;flex-direction:column;gap:22px}
+.area-tabs,.design-picker{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.area-tab{font-size:12px;font-weight:600;color:#7e90b4;background:#eaf0fc;border-radius:40px;padding:10px 20px;transition:background .2s,color .2s}
+.area-tab.is-active{background:#2463eb;color:#fff}
+.area-stage{display:flex;align-items:center;justify-content:center;min-height:420px;padding:24px;background:#f5f8fe;border:1px solid #e3e8f2;border-radius:16px}
+.area-shot{display:block;max-width:100%;max-height:560px;width:auto;height:auto;border-radius:10px;border:1px solid #e3e8f2;background:#fff;box-shadow:0 14px 40px rgba(20,40,90,.12);animation:areaFade .35s ease}
+@keyframes areaFade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.area-controls{display:flex;flex-direction:column;align-items:center;gap:14px}
+.area-chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.area-chip{min-width:42px;font-size:12px;font-weight:600;color:#606677;background:#fff;border:1px solid #dfe5ef;border-radius:999px;padding:8px 12px;transition:all .2s}
+.area-chip.is-active{background:#2463eb;border-color:#2463eb;color:#fff}
+.area-caption,.design-caption{text-align:center;font-size:13px;color:#5c6578}
+.area-caption b,.design-caption b{color:#1d4ed8;font-weight:700}
+.design-shot{display:block;width:100%;height:auto;border-radius:16px;border:1px solid #e3e8f2;box-shadow:0 18px 50px rgba(20,40,90,.14);animation:areaFade .35s ease}
+.design-chip{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#50596b;background:#fff;border:1px solid #dfe5ef;border-radius:999px;padding:10px 16px;transition:all .2s}
+.design-chip i{display:block;width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 1px #00000018}
+.design-chip.is-active{border-color:#2463eb;color:#1d4ed8;box-shadow:0 0 0 2px #2463eb30}
+@media(max-width:640px){.area-stage{min-height:210px;padding:14px}.area-shot{width:100%;max-height:none}.design-chip{font-size:12px;padding:8px 12px}}
+@media(prefers-reduced-motion:reduce){.studio-site .area-shot,.studio-site .design-shot{animation:none}}
