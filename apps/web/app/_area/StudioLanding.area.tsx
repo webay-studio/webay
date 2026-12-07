@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Image from 'next/image';
-import { ArrowUpRight, ArrowRight, Check, Code2, Layers3, MessageSquare, Menu, X, Plus, Minus } from 'lucide-react';
+import { ArrowUpRight, ArrowRight, Check, Code2, Globe, Gift, Layers3, MessageSquare, Menu, MousePointerClick, Palette, Smartphone, X, Plus, Minus } from 'lucide-react';
 
 // 디자인 7종 (tools/site-builder/editor/designs.js 와 같은 이름·대표색)
 const designs = [
@@ -43,15 +43,34 @@ export function StudioLanding() {
         </header>
         <main id="main-content">
           <section className="studio-hero studio-container">
-            <p className="studio-eyebrow">webay가 만든 학원 홈페이지 빌더</p>
-            <h1>학원 홈페이지, 블록을 골라<br /><span>10분이면 완성.</span></h1>
-            <p className="studio-description">들어오자마자 예시 학원 홈페이지가 바로 뜹니다.<br />디자인을 고르고, 글과 사진을 눌러 바로 고치세요.</p>
+            <p className="studio-eyebrow">학원 홈페이지 빌더 · webay</p>
+            <h1>완전 무료로 만드는<br /><span>완성도 높은 학원 홈페이지</span></h1>
+            <p className="studio-description">시중 맞춤 제작은 10만원부터. webay는 무료로, 10분이면 우리 학원 홈페이지가 완성됩니다.<br />눌러서 바로 고치고, 휴대폰에서도 자동으로 예쁘게 보입니다.</p>
             <a href="#designs" className="studio-button">디자인 7종 살펴보기 <ArrowRight size={15} /></a>
-            <div className="studio-hero-note"><span /> 개발 지식 없이, 학원 정보만 넣으면 되는 홈페이지 조립기</div>
+            <div className="hero-stage">
+              <ul className="hero-badges" aria-label="webay 장점">
+                {heroBadges.slice(0, 3).map(b => <HeroBadge key={b.title} {...b} />)}
+              </ul>
+              <div className="hero-mock" aria-label="webay로 만든 학원 홈페이지 미리보기">
+                <div className="mock-screen"><Image src="/builder/result-home.png" alt="새봄학원 예시 홈페이지 (노트북 화면)" width={1440} height={900} priority className="mock-image" /></div>
+                <div className="mock-base" />
+                <div className="mock-phone"><Image src="/builder/phone-home.png" alt="새봄학원 예시 홈페이지 (휴대폰 화면)" width={780} height={1688} className="mock-image" /></div>
+              </div>
+              <ul className="hero-badges" aria-label="webay 장점 (계속)">
+                {heroBadges.slice(3).map(b => <HeroBadge key={b.title} {...b} />)}
+              </ul>
+            </div>
           </section>
-          <section className="studio-banner studio-container" aria-label="편집 화면 미리보기">
-            <div className="studio-art"><div className="ribbon ribbon-one" /><div className="ribbon ribbon-two" /><div className="ribbon ribbon-three" /><div className="studio-banner-content"><span>CLICK TO EDIT · NO CODE</span><h2>보이는 그대로 누르면<br />바로 고쳐지는 편집 화면.</h2><p>글은 눌러서 바로 고치고, 사진은 내 컴퓨터에서 골라 바꿉니다.</p><a href="#designs">디자인 바꿔 보기 <ArrowUpRight size={18} /></a></div><span className="banner-index">webay · ACADEMY HOMEPAGE BUILDER</span><span className="banner-number">01 / 01</span></div>
-          </section>
+          <div className="design-marquee" aria-label="디자인 7종 썸네일 흐름">
+            <div className="design-marquee-track">
+              {[...designs, ...designs].map((d, i) => (
+                <figure key={i} aria-hidden={i >= designs.length}>
+                  <img src={d.img} alt={i < designs.length ? `${d.name} 디자인` : ''} width={1440} height={900} loading="lazy" />
+                  <figcaption>{d.name}</figcaption>
+                </figure>
+              ))}
+            </div>
+          </div>
           <section id="process" className="studio-process studio-container studio-section">
             <SectionHeading eyebrow="HOW IT WORKS" title="복잡한 준비 없이, 세 단계로." description="학원 정보는 한 번만 넣으면 모든 페이지에 자동으로 채워집니다." />
             <div className="studio-steps">{[
@@ -131,6 +150,20 @@ function DesignShowcase() {
       <p className="design-caption"><b>{design.name}</b> · {design.desc} · 편집 화면에서 바로 적용</p>
     </div>
   );
+}
+
+// 히어로 옆 장점 배지 6개 (무료 · 디자인 · 편집 · 휴대폰 · 주소 · 상담)
+const heroBadges = [
+  { icon: Gift, title: '완전 무료', sub: '시중 맞춤 제작 10만원부터' },
+  { icon: Palette, title: '디자인 7종', sub: '학원 사이트 500여 곳 분석' },
+  { icon: MousePointerClick, title: '눌러서 바로 고치기', sub: '보이는 그대로 편집' },
+  { icon: Smartphone, title: '휴대폰 자동 대응', sub: '따로 만들 필요 없음' },
+  { icon: Globe, title: '우리학원.webay.art', sub: '내 주소로 바로 공개' },
+  { icon: MessageSquare, title: '상담 신청 바로 받기', sub: '상담 신청 폼 기본 포함' },
+];
+
+function HeroBadge({ icon: Icon, title, sub }: { icon: typeof Gift; title: string; sub: string }) {
+  return <li className="hero-badge"><span className="badge-icon"><Icon size={16} /></span><span><strong>{title}</strong><small>{sub}</small></span></li>;
 }
 
 function SectionHeading({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
