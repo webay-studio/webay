@@ -87,3 +87,7 @@
 .project-cover.wedding strong{font-family:Georgia,serif;font-style:italic;font-weight:400;font-size:27px;max-width:95px;line-height:1.15;margin-top:37px}
 .project-cover.wedding .project-shape{position:absolute;width:92px;height:128px;right:15px;bottom:0;border-radius:55px 55px 0 0;background:linear-gradient(#6c7b4420,#6c7b4420),url('/demos/wedding.jpg') center/cover}
 @media(max-width:640px){.project-cover.wedding strong{font-size:22px;max-width:65px}.project-cover.wedding .project-shape{width:65px;height:100px;right:7px;opacity:.8}.project-cover.hospital strong{font-size:23px}.project-cover.hospital .project-shape{right:14px;opacity:.5}}
+.studio-logo-word{font-size:22px;font-weight:800;letter-spacing:-0.8px;color:#1d4ed8;white-space:nowrap}
+.builder-shot{width:100%;height:auto;display:block}
+.project-cover-image{padding:0;overflow:hidden}
+.project-shot{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
