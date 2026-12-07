@@ -1,0 +1,538 @@
+// 학원 홈페이지 만들기 — 누구나 쓰는 편집 화면. 블록 목록·입력 칸은 /api/schema(= src/blocks 정의)에서 자동으로 읽는다.
+import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel } from './data.js';
+
+const $app = document.getElementById('app');
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'value') e.value = v; else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+};
+// 웹 서비스에서는 index.html 이 EDITOR_API_BASE(= '/api/editor')를 정해 준다. 로컬 원본 서버는 정하지 않으니 '/api' 그대로.
+const API = window.EDITOR_API_BASE || '/api';
+const PREVIEW = window.EDITOR_API_BASE ? `${API}/preview/` : '/preview/';
+const api = async (url, body) => (await fetch(url.replace(/^\/api/, API), body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+
+let schema, site, academy;
+const S = { page: 0, device: 'pc', drawer: null, selSec: null, focusSec: null, saving: '', designsOpen: false, editing: false, lastRenderError: null };
+const blockOf = (type) => schema.blocks.find((b) => b.type === type);
+const nameOf = (type) => blockOf(type)?.name ?? type;
+
+// ───────── 되돌리기 · 자동 저장 ─────────
+const undoStack = [], redoStack = [];
+let lastKey = '', lastAt = 0, saveTimer, renderTimer;
+const snap = () => JSON.stringify({ site, academy });
+function act(fn, { key = '', panel = true } = {}) {
+  const now = Date.now();
+  if (!(key && key === lastKey && now - lastAt < 1500)) { undoStack.push(snap()); if (undoStack.length > 150) undoStack.shift(); }
+  lastKey = key; lastAt = now; redoStack.length = 0;
+  fn();
+  afterChange(panel);
+}
+function afterChange(rebuildPanel = true) {
+  S.saving = '저장 중…'; updateStatus();
+  clearTimeout(saveTimer); saveTimer = setTimeout(save, 700);
+  clearTimeout(renderTimer); renderTimer = setTimeout(refreshPreview, 200);
+  updateUndo();
+  if (rebuildPanel) drawPanel();
+  if (S.designsOpen) { markDesigns(); clearTimeout(designTimer); designTimer = setTimeout(fillDesigns, 900); }
+}
+function restore(json) { ({ site, academy } = JSON.parse(json)); S.page = Math.min(S.page, site.페이지.length - 1); lastKey = ''; buildTop(); afterChange(true); }
+const undo = () => { if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); };
+const redo = () => { if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); };
+async function save() {
+  const r = await api('/api/save', { site, academy });
+  S.saving = r.ok ? '자동 저장됨 ✔' : '저장하지 못했어요 (아래 안내 확인)'; updateStatus();
+  return r;
+}
+function updateStatus() { const s = document.getElementById('saved'); if (s) s.textContent = S.saving; }
+function updateUndo() { const u = document.getElementById('undo'), r = document.getElementById('redo'); if (u) u.disabled = !undoStack.length; if (r) r.disabled = !redoStack.length; }
+function toast(msg) { const t = el('div', { class: 'toast' }, msg); document.body.append(t); setTimeout(() => t.remove(), 2600); }
+
+// 같은 모양의 작은 그림 칸: 블록 그림을 칸 너비에 맞춰 줄여 넣는다
+function fillThumb(th, doc, w = 1100) {
+  const f = el('iframe', { tabindex: '-1' });
+  f.srcdoc = doc || '<p style="font:14px sans-serif;color:#999;padding:30px">미리보기 없음</p>';
+  th.replaceChildren(f);
+  const fit = () => { f.style.transform = `scale(${th.clientWidth / w})`; };
+  fit(); new ResizeObserver(fit).observe(th);
+}
+
+// ───────── 편집 화면 틀 ─────────
+let iframe, canvas, drawerEl;
+function showEditor() {
+  $app.replaceChildren();
+  $app.append(el('div', { id: 'top', class: 'top' }), el('div', { id: 'designs', class: 'designs' }), el('div', { id: 'warn' }));
+  canvas = el('div', { class: 'canvas' });
+  iframe = el('iframe', { title: '내 홈페이지 화면' });
+  iframe.addEventListener('load', onFrameLoad);
+  canvas.append(iframe); $app.append(canvas);
+  buildTop(); applyDevice(); refreshPreview(); S.saving = '자동 저장됨 ✔'; updateStatus(); updateUndo();
+  if (S.designsOpen) openDesigns();
+}
+
+// ───────── 디자인 바꾸기: 가로로 넘기는 큰 썸네일 줄 (분류 없음) ─────────
+let designList = null, designHolders = [], designBtns = [], designTimer;
+async function toggleDesigns() {
+  S.designsOpen = !S.designsOpen;
+  buildTop();
+  if (S.designsOpen) openDesigns(); else document.getElementById('designs')?.replaceChildren();
+}
+async function openDesigns() {
+  const box = document.getElementById('designs'); if (!box) return;
+  designList ??= (await api('/api/designs')).designs;
+  designHolders = designList.map(() => el('div', { class: 'thumb' }));
+  designBtns = designList.map((d, k) => el('button', { class: 'design', title: '눌러서 이 디자인으로 바꿔요 (내용은 그대로예요)', onclick: () => useDesign(d) }, designHolders[k], el('div', { class: 'nm' }, d.이름)));
+  box.replaceChildren(...designBtns);
+  markDesigns(); fillDesigns();
+}
+// 지금 스타일과 같은 디자인을 강조한다
+function markDesigns() {
+  designList?.forEach((d, k) => designBtns[k]?.classList.toggle('on', Object.entries(d.스타일).every(([key, v]) => site.스타일?.[key] === v)));
+}
+// 지금 내용에 디자인을 입힌 썸네일 (내용이 바뀌면 조금 뒤에 다시 그린다)
+async function fillDesigns() {
+  if (!S.designsOpen || !designHolders.length) return;
+  const r = await api('/api/design-previews', { site, academy });
+  designHolders.forEach((th, k) => fillThumb(th, r.docs?.[k]));
+}
+async function useDesign(d) {
+  const r = await api('/api/design-apply', { id: d.id, site });
+  if (r.error) return toast(r.error);
+  act(() => { site = r.site; });
+  toast(`“${d.이름}” 디자인으로 바꿨어요`);
+}
+function buildTop() {
+  const top = document.getElementById('top'); if (!top) return;
+  const tabs = el('div', { class: 'tabs' }, site.페이지.map((p, i) => {
+    const b = el('button', { class: `tab${i === S.page ? ' on' : ''}`, onclick: (e) => { if (i === S.page) pageMenu(e.currentTarget); else { S.page = i; S.drawer = null; buildTop(); drawPanel(); refreshPreview(); } } }, p.제목 + (i === S.page ? ' ▾' : ''));
+    return b;
+  }), el('button', { class: 'tab', style: 'background:#fff;border:1px dashed #9aa3b2', onclick: addPage }, '+ 페이지 추가'));
+  top.replaceChildren(el('span', { class: 'brand' }, '🏠 홈페이지 만들기'), tabs, el('span', { class: 'sp' }),
+    el('button', { id: 'undo', title: '방금 한 일을 취소해요 (Ctrl+Z)', onclick: undo }, '↶ 되돌리기'), el('button', { id: 'redo', title: '다시 하기', onclick: redo }, '↷ 다시'),
+    el('button', { class: S.designsOpen ? 'on' : '', title: '완성된 디자인 중에서 골라 한 번에 바꿔요', onclick: toggleDesigns }, '✨ 디자인 바꾸기'),
+    el('button', { onclick: () => openDrawer('style') }, '🎨 꾸미기'), el('button', { onclick: () => openDrawer('academy') }, '🏫 학원 정보'),
+    el('div', { class: 'seg' }, el('button', { class: S.device === 'pc' ? 'on' : '', onclick: () => setDevice('pc') }, '💻 컴퓨터'), el('button', { class: S.device === 'phone' ? 'on' : '', onclick: () => setDevice('phone') }, '📱 휴대폰')),
+    el('span', { id: 'saved', class: 'saved' }, S.saving), el('button', { class: 'ghost', title: '첫 화면 예시로 되돌려요', onclick: restartAll }, '⋯ 처음부터'),
+    ...(window.EDITOR_API_BASE ? [] : [el('button', { class: 'primary big', onclick: exportSite }, '📦 홈페이지 파일로 내보내기')]));
+  updateUndo();
+}
+function setDevice(d) { S.device = d; buildTop(); applyDevice(); }
+function applyDevice() { canvas.classList.toggle('phone', S.device === 'phone'); iframe.style.width = S.device === 'phone' ? '410px' : '100%'; if (S.device === 'pc') iframe.style.maxWidth = '1400px'; setTimeout(layoutOverlays, 300); }
+
+// ───────── 페이지 ─────────
+const askText = (title, value, ok = '확인') => new Promise((res) => {
+  const inp = el('input', { type: 'text', value, onkeydown: (e) => { if (e.key === 'Enter') done(inp.value); } });
+  const done = (v) => { shade.remove(); res(v); };
+  const shade = el('div', { class: 'shade' }, el('div', { class: 'modal small' }, el('h2', {}, title), el('div', { class: 'mb' }, inp), el('div', { class: 'acts' }, el('button', { onclick: () => done(null) }, '취소'), el('button', { class: 'primary', onclick: () => done(inp.value) }, ok))));
+  document.body.append(shade); inp.focus(); inp.select();
+});
+const askYes = (title, text, ok = '네', danger = false) => new Promise((res) => {
+  const done = (v) => { shade.remove(); res(v); };
+  const shade = el('div', { class: 'shade' }, el('div', { class: 'modal small' }, el('h2', {}, title), el('div', { class: 'mb' }, text), el('div', { class: 'acts' }, el('button', { onclick: () => done(false) }, '아니요'), el('button', { class: danger ? 'primary danger' : 'primary', style: danger ? 'background:#c0182b;border-color:#c0182b;color:#fff' : '', onclick: () => done(true) }, ok))));
+  document.body.append(shade);
+});
+async function addPage() {
+  const title = await askText('새 페이지 이름', '', '만들기'); if (!title?.trim()) return;
+  let n = site.페이지.length + 1; while (site.페이지.some((x) => x.id === `page-${n}`)) n++;
+  act(() => { site.페이지.push({ id: `page-${n}`, 제목: title.trim(), 섹션: [{ type: '상단메뉴', variant: 1 }, { type: '제목', variant: 1, props: { 글: title.trim() } }, { type: '본문', variant: 1, props: { 글: '여기를 눌러 내용을 쓰세요.' } }, { type: '푸터', variant: 1 }].filter((s) => blockOf(s.type)) }); S.page = site.페이지.length - 1; });
+  buildTop();
+}
+function pageMenu(btn) {
+  document.querySelector('.menu')?.remove();
+  const r = btn.getBoundingClientRect(); const i = S.page;
+  const close = () => { m.remove(); document.removeEventListener('mousedown', outside, true); };
+  const outside = (e) => { if (!m.contains(e.target)) close(); };
+  const item = (t, fn, dis) => el('button', { disabled: dis, onclick: () => { close(); fn(); } }, t);
+  const m = el('div', { class: 'menu', style: `left:${r.left}px;top:${r.bottom + 4}px` },
+    item('✏️ 이름 바꾸기', async () => { const t = await askText('페이지 이름', site.페이지[i].제목); if (t?.trim()) { act(() => { site.페이지[i].제목 = t.trim(); }); buildTop(); } }),
+    item('← 앞으로 옮기기', () => { act(() => { [site.페이지[i - 1], site.페이지[i]] = [site.페이지[i], site.페이지[i - 1]]; S.page = i - 1; }); buildTop(); }, i === 0),
+    item('→ 뒤로 옮기기', () => { act(() => { [site.페이지[i + 1], site.페이지[i]] = [site.페이지[i], site.페이지[i + 1]]; S.page = i + 1; }); buildTop(); }, i === site.페이지.length - 1),
+    item('🗑 이 페이지 지우기', async () => { if (site.페이지.length < 2) return toast('페이지는 하나 이상 있어야 해요'); if (await askYes('페이지를 지울까요?', `'${site.페이지[i].제목}' 페이지가 지워져요. (되돌리기로 살릴 수 있어요)`, '지우기', true)) { act(() => { site.페이지.splice(i, 1); S.page = Math.max(0, i - 1); }); buildTop(); } }));
+  document.body.append(m); setTimeout(() => document.addEventListener('mousedown', outside, true));
+}
+async function restartAll() {
+  if (!(await askYes('처음 예시로 되돌릴까요?', '지금 만든 홈페이지가 사라지고, 첫 화면 예시로 돌아가요. (되돌리기는 안 돼요)', '처음으로', true))) return;
+  const r = await api('/api/reset', {});
+  if (r.error) return toast(r.error);
+  ({ site, academy } = r); S.page = 0; S.drawer = null; undoStack.length = 0; redoStack.length = 0;
+  showEditor();
+}
+
+// ───────── 미리보기 화면 ─────────
+let savedScroll = 0;
+async function refreshPreview() {
+  if (S.editing) { clearTimeout(renderTimer); renderTimer = setTimeout(refreshPreview, 400); return; }
+  const r = await api('/api/render', { site, academy });
+  const warn = document.getElementById('warn'); if (!warn) return;
+  if (!r.ok) {
+    warn.replaceChildren(el('div', { class: 'warn' }, '앗, 이 부분은 아직 화면에 반영하지 못했어요. 비어 있거나 잘못된 칸이 있는지 확인해 주세요. ',
+      el('details', { style: 'display:inline' }, el('summary', { style: 'display:inline;cursor:pointer' }, '자세히 보기'), r.errors.map((e) => el('div', {}, '· ' + e)))));
+    return;
+  }
+  warn.replaceChildren();
+  const file = (r.pages[S.page] ?? r.pages[0]).file;
+  try { savedScroll = iframe.contentWindow.scrollY || 0; } catch { savedScroll = 0; }
+  iframe.src = `${PREVIEW}${file}?t=${Date.now()}`;
+}
+
+// 화면 위에 올리는 도구(영역 버튼, ＋ 바)
+const FRAME_CSS = `
+.ed-box{position:absolute;pointer-events:none;border:2px solid #2f6fed;border-radius:2px;z-index:2147483000;display:none}
+.ed-bar{position:absolute;z-index:2147483100;display:none;gap:2px;background:#1c2330;border-radius:10px;padding:4px;box-shadow:0 4px 14px rgba(0,0,0,.35);font:13px/1 sans-serif}
+.ed-bar button{all:unset;cursor:pointer;color:#fff;padding:7px 9px;border-radius:7px;white-space:nowrap;font:13px/1 -apple-system,'Apple SD Gothic Neo',sans-serif}
+.ed-bar button:hover{background:#2f6fed}.ed-bar button.del:hover{background:#c0182b}.ed-bar button[disabled]{opacity:.35;cursor:default}
+.ed-add{position:absolute;left:0;right:0;height:30px;z-index:2147483050;display:flex;align-items:center;justify-content:center}
+.ed-add:before{content:'';position:absolute;left:0;right:0;top:14px;border-top:2px dashed #2f6fed;opacity:0}
+.ed-add button{all:unset;cursor:pointer;position:relative;background:#2f6fed;color:#fff;border-radius:999px;padding:3px 8px;font:700 13px/1.3 -apple-system,'Apple SD Gothic Neo',sans-serif;opacity:.55;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.ed-add button span{display:none}
+.ed-add:hover:before{opacity:.9}.ed-add:hover button{opacity:1;padding:4px 14px}.ed-add:hover button span{display:inline}
+.ed-hit{outline:2px dashed #2f6fed88!important;outline-offset:2px;cursor:text!important}
+.ed-img{outline:3px solid #2f6fedaa!important;outline-offset:-3px;cursor:pointer!important}
+.ed-live{outline:2px solid #2f6fed!important;outline-offset:3px;background:#fffbe0!important;color:#1c2330!important;cursor:text!important;min-width:20px}
+`;
+let fdoc, box, bar, adds = [], hoverSec = null;
+function secWrap(i) { return fdoc?.querySelector(`[data-sec="${i}"]`); }
+function rectOf(w) {
+  const sx = fdoc.defaultView.scrollX, sy = fdoc.defaultView.scrollY;
+  if (w.style.display !== 'contents') { const r = w.getBoundingClientRect(); return { top: r.top + sy, bottom: r.bottom + sy, left: r.left + sx, right: r.right + sx }; }
+  let top = Infinity, bottom = -Infinity, left = Infinity, right = -Infinity;
+  for (const c of w.children) { const r = c.getBoundingClientRect(); if (!r.height && !r.width) continue; top = Math.min(top, r.top + sy); bottom = Math.max(bottom, r.bottom + sy); left = Math.min(left, r.left + sx); right = Math.max(right, r.right + sx); }
+  return top === Infinity ? null : { top, bottom, left, right };
+}
+function onFrameLoad() {
+  let doc; try { doc = iframe.contentDocument; } catch { return; }
+  if (!doc?.body || !doc.querySelector('[data-sec], body')) return;
+  fdoc = doc; if (!doc.location.pathname.includes('/preview/')) return;
+  doc.head.append(el('style', {}, FRAME_CSS));
+  box = el('div', { class: 'ed-box' });
+  bar = el('div', { class: 'ed-bar' });
+  doc.body.append(box, bar);
+  doc.defaultView.scrollTo(0, savedScroll);
+  doc.addEventListener('click', onFrameClick, true);
+  doc.addEventListener('mouseover', onFrameOver);
+  doc.addEventListener('submit', (e) => e.preventDefault(), true);
+  new ResizeObserver(layoutOverlays).observe(doc.body);
+  doc.defaultView.addEventListener('load', layoutOverlays);
+  doc.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !S.editing) { e.preventDefault(); e.shiftKey ? redo() : undo(); } });
+  layoutOverlays();
+  if (S.focusSec != null) { const w = secWrap(S.focusSec); const r = w && rectOf(w); if (r) doc.defaultView.scrollTo({ top: Math.max(0, r.top - 90), behavior: 'smooth' }); showSecBox(S.focusSec); S.focusSec = null; }
+}
+function layoutOverlays() {
+  if (!fdoc?.body) return;
+  adds.forEach((a) => a.remove()); adds = [];
+  site.페이지[S.page].섹션.forEach((_, i) => {
+    const w = secWrap(i); const r = w && rectOf(w); if (!r) return;
+    const a = el('div', { class: 'ed-add', style: `top:${r.bottom - 15}px` }, el('button', { title: '여기에 새 영역 넣기', onclick: (e) => { e.stopPropagation(); openAddPicker(i + 1); } }, '＋', el('span', {}, ' 영역 추가')));
+    fdoc.body.append(a); adds.push(a);
+  });
+}
+function showSecBox(i) {
+  const w = secWrap(i), r = w && rectOf(w); if (!r || !box) return;
+  hoverSec = i;
+  const secs = site.페이지[S.page].섹션;
+  Object.assign(box.style, { display: 'block', top: r.top + 'px', left: r.left + 'px', width: r.right - r.left + 'px', height: r.bottom - r.top + 'px' });
+  const hole = !!w.querySelector('[data-hole]') || w.hasAttribute('data-hole');
+  const btn = (t, title, fn, cls = '', dis = false) => el('button', { class: cls, title, disabled: dis, onclick: (e) => { e.stopPropagation(); e.preventDefault(); fn(); } }, t);
+  bar.replaceChildren(btn('↑ 위로', '이 영역을 위로 옮겨요', () => moveSec(i, -1), '', i === 0), btn('↓ 아래로', '이 영역을 아래로 옮겨요', () => moveSec(i, 1), '', i === secs.length - 1),
+    btn('🎨 모양 바꾸기', '같은 내용을 다른 모양으로', () => openShapePicker(i)), btn('✏️ 내용 고치기', '이 영역의 글·사진·목록을 한곳에서 고쳐요', () => openDrawer('sec', i)), btn('🗑 삭제', '이 영역을 지워요', () => delSec(i), 'del'));
+  void hole;
+  const sy = fdoc.defaultView.scrollY, vw = fdoc.documentElement.clientWidth;
+  bar.style.display = 'flex';
+  const bw = bar.offsetWidth;
+  Object.assign(bar.style, { top: Math.max(r.top, sy) + 8 + 'px', left: Math.max(4, Math.min(r.right - bw - 10, vw - bw - 4)) + 'px' });
+}
+function onFrameOver(e) {
+  const t = e.target; if (bar?.contains(t) || t === box) return;
+  fdoc.querySelectorAll('.ed-hit,.ed-img').forEach((x) => x.classList.remove('ed-hit', 'ed-img'));
+  const w = t.closest?.('[data-sec]');
+  if (!w) { if (!t.closest?.('.ed-add')) { box.style.display = 'none'; bar.style.display = 'none'; hoverSec = null; } return; }
+  const i = Number(w.dataset.sec);
+  if (i !== hoverSec || bar.style.display === 'none') showSecBox(i);
+  const hit = hitAt(t, i);
+  if (hit) hit.el.classList.add(hit.kind === 'image' ? 'ed-img' : 'ed-hit');
+}
+
+// 화면의 글자·사진이 어느 칸에 저장돼 있는지 찾기
+const secDef = (i) => blockOf(site.페이지[S.page].섹션[i]?.type);
+function domText(node) {
+  let s = '';
+  const walk = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3) s += c.nodeValue; else if (c.nodeName === 'BR') s += '\n'; else if (c.nodeType === 1 && !['STYLE', 'SCRIPT'].includes(c.nodeName)) walk(c); } };
+  walk(node); return s;
+}
+function bgUrl(node) {
+  const cs = node.ownerDocument.defaultView.getComputedStyle(node).backgroundImage;
+  const m = /url\(["']?([^"')]+)["']?\)/.exec(cs); if (!m) return '';
+  try { const u = new URL(m[1], node.ownerDocument.baseURI); return u.pathname.replace(/^.*\/preview\//, ''); } catch { return ''; }
+}
+function hitAt(target, i) {
+  const sec = site.페이지[S.page].섹션[i], def = secDef(i); if (!sec || !def) return null;
+  const wrap = secWrap(i);
+  if (wrap?.hasAttribute('data-hole')) return null;
+  const leaves = leavesOf(sec, def, academy);
+  if (target.tagName === 'IMG' && target.getAttribute('src')) { const src = target.getAttribute('src'); return { kind: 'image', el: target, src, leaf: leaves.find((l) => l.value === src) }; }
+  // 글자
+  for (let n = target, d = 0; n && n !== wrap && n.nodeType === 1 && d < 5; n = n.parentElement, d++) {
+    const t = domText(n); if (!norm(t)) continue;
+    const leaf = findLeaf(leaves, t);
+    if (leaf) return { kind: 'text', el: n, leaf };
+  }
+  // 사진
+  for (let n = target, d = 0; n && n !== wrap && d < 6; n = n.parentElement, d++) {
+    const src = n.tagName === 'IMG' ? n.getAttribute('src') : bgUrl(n);
+    if (src) return { kind: 'image', el: n, src, leaf: leaves.find((l) => l.value === src) };
+    if (n.classList?.contains('ph')) return { kind: 'image', el: n, src: '', leaf: null };
+  }
+  return null;
+}
+function onFrameClick(e) {
+  const t = e.target;
+  if (bar?.contains(t) || t.closest?.('.ed-add')) return;
+  if (t.classList?.contains('ed-live')) return;
+  e.preventDefault();
+  const w = t.closest?.('[data-sec]'); if (!w) return;
+  const i = Number(w.dataset.sec);
+  if (w.hasAttribute('data-hole')) return openDrawer('sec', i);
+  const hit = hitAt(t, i);
+  if (!hit) { showSecBox(i); return; }
+  e.stopPropagation();
+  if (hit.kind === 'text') startTextEdit(hit.el, hit.leaf);
+  else if (hit.leaf) pickImage(hit.leaf.set);
+  else { openDrawer('sec', i); toast('이 영역의 “사진 바꾸기” 버튼으로 바꿀 수 있어요'); }
+}
+function startTextEdit(node, leaf) {
+  if (S.editing) return;
+  S.editing = true;
+  const multi = /\n/.test(leaf.value) || node.tagName === 'P' || node.tagName === 'BLOCKQUOTE' || node.tagName === 'DIV';
+  const before = domText(node);
+  node.classList.add('ed-live'); node.setAttribute('contenteditable', 'plaintext-only'); node.focus();
+  const sel = fdoc.getSelection(); sel.selectAllChildren(node); // 처음 누르면 전체 선택: 바로 치면 새 글로 바뀐다
+  const finish = (ok) => {
+    node.removeEventListener('blur', onBlur); node.removeEventListener('keydown', onKey);
+    const text = domText(node).replace(/\n+$/, '');
+    node.removeAttribute('contenteditable'); node.classList.remove('ed-live'); S.editing = false;
+    if (ok && text !== before.replace(/\n+$/, '')) act(() => leaf.set(text), { key: 'text:' + before.slice(0, 20) });
+    else if (!ok) node.textContent = before;
+    refreshPreview();
+  };
+  const onBlur = () => finish(true);
+  const onKey = (ev) => {
+    if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+    else if (ev.key === 'Enter' && (!multi || ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); node.blur(); }
+  };
+  node.addEventListener('blur', onBlur); node.addEventListener('keydown', onKey);
+}
+
+// ───────── 영역 조작 ─────────
+const cur = () => site.페이지[S.page];
+function moveSec(i, d) { const s = cur().섹션, k = i + d; if (k < 0 || k >= s.length) return; act(() => { [s[i], s[k]] = [s[k], s[i]]; }); S.focusSec = k; }
+async function delSec(i) {
+  const s = cur().섹션[i];
+  if (!(await askYes('이 영역을 지울까요?', `“${nameOf(s.type)}” 영역이 지워져요. (위쪽 “되돌리기”로 살릴 수 있어요)`, '지우기', true))) return;
+  act(() => { cur().섹션.splice(i, 1); }); if (S.drawer?.kind === 'sec') closeDrawer();
+}
+function newSection(b) {
+  const sec = { type: b.type, variant: b.variants[0].id };
+  if (b.sample) sec.props = clone(b.sample);
+  else { const req = Object.entries(b.inputs).filter(([, d]) => d.required); if (req.length) sec.props = Object.fromEntries(req.map(([k]) => [k, ''])); }
+  return sec;
+}
+
+// ───────── 고르는 창: 영역 추가 / 모양 바꾸기 ─────────
+async function thumbs(items) {
+  const r = await api('/api/thumb', { items, style: site.스타일, academy });
+  return r.docs;
+}
+// 영역 추가: 묶음 제목 없이 큰 그림 격자. 설명은 마우스를 올리면 나온다.
+function openAddPicker(at) {
+  const close = () => shade.remove();
+  const holders = new Map();
+  const blocks = schema.blocks;
+  const grid = el('div', { class: 'bigcards' }, blocks.map((b) => {
+    const th = el('div', { class: 'thumb' }); holders.set(b.type, th);
+    return el('button', { class: 'pcard big', title: b.desc, onclick: () => { close(); act(() => { cur().섹션.splice(at, 0, newSection(b)); }); S.focusSec = at; } }, th, el('div', { class: 'meta' }, el('b', {}, b.name)));
+  }));
+  const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal wide' }, el('h2', {}, el('span', {}, '어떤 영역을 넣을까요?'), el('button', { onclick: close }, '닫기')), el('div', { class: 'mb' }, grid)));
+  document.body.append(shade);
+  thumbs(blocks.map((b) => ({ type: b.type, variant: b.variants[0].id, props: b.sample }))).then((docs) => blocks.forEach((b, k) => {
+    const th = holders.get(b.type); if (th) fillThumb(th, docs[k]);
+  }));
+}
+function openShapePicker(i) {
+  const sec = cur().섹션[i], b = blockOf(sec.type); if (!b) return;
+  const close = () => shade.remove();
+  const body = el('div', { class: 'mb' });
+  const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal' }, el('h2', {}, el('span', {}, `모양 바꾸기 — ${b.name}`), el('button', { onclick: close }, '닫기')), body));
+  document.body.append(shade);
+  const holders = b.variants.map((v) => el('div', { class: 'thumb' }));
+  body.append(el('div', { class: 'cards' }, b.variants.map((v, k) => el('button', { class: `pcard${(sec.variant ?? 1) === v.id ? ' on' : ''}`, onclick: () => { close(); act(() => { sec.variant = v.id; }); S.focusSec = i; } }, holders[k],
+    el('div', { class: 'meta' }, el('b', {}, `${v.id}. ${v.name}`), el('small', {}, [usageLabel(v), (sec.variant ?? 1) === v.id ? '지금 쓰는 모양' : '눌러서 바꾸기'].filter(Boolean).join(' · ')))))));
+  thumbs(b.variants.map((v) => ({ type: b.type, variant: v.id, props: { ...(b.sample ?? {}), ...(sec.props ?? {}) } }))).then((docs) => b.variants.forEach((v, k) => fillThumb(holders[k], docs[k] || '')));
+}
+
+// ───────── 오른쪽 서랍: 내용 고치기 / 꾸미기 / 학원 정보 ─────────
+function openDrawer(kind, idx) { S.drawer = { kind, idx }; drawPanel(); if (kind === 'sec') { S.focusSec = idx; fdoc && showSecBox(idx); } }
+function closeDrawer() { S.drawer = null; drawPanel(); }
+function drawPanel() {
+  drawerEl?.remove(); drawerEl = null;
+  if (!S.drawer || !canvas) return;
+  const { kind, idx } = S.drawer;
+  const title = kind === 'style' ? '🎨 꾸미기' : kind === 'academy' ? '🏫 학원 정보' : `✏️ ${nameOf(cur().섹션[idx]?.type)} 고치기`;
+  const body = el('div', { class: 'body' });
+  drawerEl = el('div', { class: 'drawer' }, el('h3', {}, el('span', {}, title), el('button', { onclick: closeDrawer }, '닫기 ✕')), body);
+  canvas.append(drawerEl);
+  if (kind === 'style') styleForm(body); else if (kind === 'academy') academyForm(body); else if (cur().섹션[idx]) secForm(body, idx);
+}
+
+// 칸 하나 만들기: 값이 저장되는 곳(p)과 칸 종류만 알면 된다
+function field(label, input, help) { return el('div', { class: 'field' }, label ? el('label', {}, label) : null, input, help ? el('div', { class: 'help' }, help) : null); }
+function textInput(p, { long = false, ph = '', key = '', required = false } = {}) {
+  const v = p.get();
+  const onv = (e) => act(() => { const x = e.target.value; if (x === '' && !required && p.own !== false && p.optionalDelete) p.optionalDelete(); else p.set(x); }, { key: 'f:' + key, panel: false });
+  return long ? el('textarea', { placeholder: ph, oninput: onv }, typeof v === 'string' ? v : '') : el('input', { type: 'text', placeholder: ph, value: typeof v === 'string' ? v : '', oninput: onv });
+}
+function pickImage(setter) {
+  const inp = el('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: async () => {
+    const f = inp.files[0]; inp.remove(); if (!f) return;
+    if (f.size > 20e6) return toast('사진이 너무 커요 (20MB 이하로 올려 주세요)');
+    toast('사진 올리는 중…');
+    const r = await (await fetch(`${API}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).json();
+    if (r.error) return toast(r.error);
+    act(() => setter(r.path)); toast('사진을 바꿨어요 ✔');
+  } });
+  document.body.append(inp); inp.click();
+}
+function imageInput(getPath, setPath, { clearable = true } = {}) {
+  const path = getPath();
+  return el('div', { class: 'imgf' }, path ? el('img', { src: `${PREVIEW}${path}`, alt: '' }) : el('div', { class: 'none' }, '사진 없음'),
+    el('div', {}, el('button', { onclick: () => pickImage(setPath) }, '📁 사진 바꾸기'), ' ', path && clearable ? el('button', { class: 'ghost', onclick: () => act(() => setPath('')) }, '지우기') : null));
+}
+// 사진 칸이 목록(첫 장 사용)이거나 글자 하나인 경우를 모두 다룬다
+function imagePtr(p) {
+  const v = p.get();
+  if (Array.isArray(v)) {
+    return { get: () => { const f = p.get()?.[0]; return typeof f === 'string' ? f : f?.그림 ?? ''; }, set: (x) => { const a = mutableList(p); if (!a.length) a.push(x); else if (isObj(a[0])) a[0].그림 = x; else a[0] = x; } };
+  }
+  return { get: () => (typeof p.get() === 'string' ? p.get() : ''), set: (x) => p.set(x) };
+}
+
+function secForm(body, i) {
+  const sec = cur().섹션[i], b = blockOf(sec.type); if (!b) return;
+  body.append(el('div', { class: 'help', style: 'margin:0 0 6px;color:#6b7380' }, b.desc));
+  body.append(field('모양', el('select', { onchange: (e) => act(() => { sec.variant = Number(e.target.value); }), }, b.variants.map((v) => el('option', { value: v.id, selected: v.id === (sec.variant ?? 1) }, `${v.id}. ${v.name}`)))));
+  for (const [key, d] of Object.entries(b.inputs)) {
+    const p = propPtr(sec, b, academy, key);
+    const note = p.fromAcademy ? '학원 정보와 같이 쓰는 내용이에요. 여기서 고치면 학원 정보도 같이 바뀌어요.' : '';
+    const label = d.label + (d.required ? ' *' : '');
+    if (d.type === 'boolean') body.append(field('', el('label', { style: 'display:flex;gap:8px;align-items:center' }, el('input', { type: 'checkbox', checked: p.get() ?? d.default ?? false, onchange: (e) => act(() => p.set(e.target.checked), { panel: false }) }), label)));
+    else if (d.type === 'number') {
+      if (d.options) { const opts = parseOptions(d.rawLabel, d.options); body.append(field(label.replace(/:.*$/, ''), el('select', { onchange: (e) => act(() => p.set(Number(e.target.value)), { panel: false }) }, opts.map((o) => el('option', { value: o.id, selected: o.id === (p.get() ?? d.default) }, o.name))))); }
+      else body.append(field(label, el('input', { type: 'number', value: p.get() ?? '', oninput: (e) => act(() => { if (e.target.value === '') { if (sec.props) delete sec.props[key]; } else p.set(Number(e.target.value)); }, { key: 'n:' + key, panel: false }) })));
+    } else if (d.type === 'image') { const ip = imagePtr(p); body.append(field(label, imageInput(ip.get, ip.set), note)); }
+    else if (d.type === 'list') body.append(listField(label.replace(/\s*목록$/, ''), p, d, note));
+    else {
+      const ph = typeof d.default === 'string' && !REF.test(d.default) ? '' : '';
+      body.append(field(label, textInput(p, { long: d.type === 'longtext', ph: d.type === 'link' ? 'https://… 또는 #상담' : ph, key: `${i}.${key}`, required: d.required }), note));
+    }
+  }
+  body.append(el('details', { class: 'more' }, el('summary', {}, '더보기'),
+    field('', el('label', { style: 'display:flex;gap:8px;align-items:center' }, el('input', { type: 'checkbox', checked: sec.show === false, onchange: (e) => act(() => { if (e.target.checked) sec.show = false; else delete sec.show; }) }), '이 영역을 화면에서 잠시 숨기기'))));
+}
+
+function listField(label, p, d, note) {
+  const keys = parseItemKeys(d.rawLabel);
+  const noun = itemNoun(label);
+  const wrap = el('div', { class: 'field' }, el('label', {}, label));
+  if (note) wrap.append(el('div', { class: 'help' }, note));
+  const arr = p.get(); const items = Array.isArray(arr) ? arr : [];
+  const mut = () => mutableList(p);
+  items.forEach((it, i) => {
+    const card = el('div', { class: 'item' }, el('div', { class: 'ih' }, el('span', {}, `${noun} ${i + 1}`),
+      el('button', { disabled: i === 0, onclick: () => act(() => { const a = mut(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; }) }, '↑'), el('button', { disabled: i === items.length - 1, onclick: () => act(() => { const a = mut(); [a[i + 1], a[i]] = [a[i], a[i + 1]]; }) }, '↓'),
+      el('button', { class: 'danger', onclick: () => act(() => { mut().splice(i, 1); }) }, '지우기')));
+    if (!isObj(it)) card.append(el('input', { type: 'text', value: it ?? '', oninput: (e) => act(() => { mut()[i] = e.target.value; }, { key: `li:${label}${i}`, panel: false }) }));
+    else {
+      const cols = keys ?? Object.keys(it).map((k) => ({ key: k, array: Array.isArray(it[k]) }));
+      const seen = new Set(cols.map((c) => c.key)); for (const k of Object.keys(it)) if (!seen.has(k)) cols.push({ key: k, array: Array.isArray(it[k]) });
+      for (const c of cols) card.append(itemCell(c, i, mut, label));
+    }
+    wrap.append(card);
+  });
+  wrap.append(el('button', { onclick: () => act(() => { const a = mut(); a.push(keys ? Object.fromEntries(keys.filter((k) => !k.array).slice(0, 2).map((k) => [k.key, ''])) : ''); }) }, `＋ ${noun} 추가`));
+  return wrap;
+}
+function itemCell(c, i, mut, label) {
+  const type = itemFieldType(c.key, c.array);
+  const get = () => mut()[i]?.[c.key];
+  const set = (v, key) => act(() => { const o = mut()[i]; if (v === '' || v === undefined || (Array.isArray(v) && !v.length) || v === false) delete o[c.key]; else o[c.key] = v; }, { key, panel: false });
+  const o = mut()[i] ?? {}; const v = o[c.key];
+  if (type === 'bool') return el('label', { style: 'display:flex;gap:6px;align-items:center;margin:4px 0;font-size:13px' }, el('input', { type: 'checkbox', checked: !!v, onchange: (e) => set(e.target.checked, '') }), c.key);
+  if (type === 'image') return field(c.key, imageInput(() => (typeof v === 'string' ? v : ''), (x) => { const oo = mut()[i]; if (x) oo[c.key] = x; else delete oo[c.key]; }));
+  if (type === 'lines') return field(c.key + ' (한 줄에 하나씩)', el('textarea', { style: 'min-height:56px', value: Array.isArray(v) ? v.join('\n') : '', oninput: (e) => set(e.target.value.split('\n').map((s) => s.trim()).filter(Boolean), `l:${label}${i}${c.key}`) }));
+  if (type === 'number') return field(c.key, el('input', { type: 'number', value: v ?? '', oninput: (e) => set(e.target.value === '' ? '' : Number(e.target.value), `l:${label}${i}${c.key}`) }));
+  if (type === 'longtext') return field(c.key, el('textarea', { style: 'min-height:56px', value: v ?? '', oninput: (e) => set(e.target.value, `l:${label}${i}${c.key}`) }));
+  return field(c.key, el('input', { type: 'text', value: typeof v === 'string' ? v : '', oninput: (e) => set(e.target.value, `l:${label}${i}${c.key}`) }));
+}
+
+function academyForm(body) {
+  const A = schema.academy;
+  const one = (k, label, o = {}) => body.append(field(label + (A.required.includes(k) ? ' *' : ''), textInput({ get: () => academy[k], set: (v) => { if (v === '' && !A.required.includes(k)) delete academy[k]; else academy[k] = v; } }, { key: 'a:' + k, long: o.long, ph: o.ph, required: A.required.includes(k) }), o.help));
+  one('이름', '학원 이름'); one('전화', '전화번호'); one('주소', '주소');
+  one('운영시간', '운영 시간', { ph: '예: 월~금 14:00~22:00' }); one('카카오채널', '카카오톡 채널 주소', { ph: 'https://pf.kakao.com/…' });
+  one('소개', '학원 소개 글', { long: true });
+  const lp = { get: () => academy.로고, set: (x) => { if (x) academy.로고 = x; else delete academy.로고; } };
+  body.append(field('로고', imageInput(() => academy.로고 ?? '', lp.set)));
+  body.append(listField('과목', ptr(academy, '과목'), { rawLabel: '과목' }, ''));
+  body.append(el('div', { class: 'help' }, '강사·후기·공지 같은 목록은 화면에서 해당 영역의 “내용 고치기”로 고쳐요.'));
+}
+
+function styleForm(body) {
+  site.스타일 ??= {}; const s = site.스타일, def = schema.style.defaults, o = schema.style.options;
+  const val = (k) => s[k] ?? def[k];
+  const set = (k, v) => act(() => { s[k] = v; });
+  body.append(el('div', { class: 'group', style: 'margin-top:4px' }, '색 조합'));
+  body.append(el('div', { class: 'sw' }, sortByUsage(COLOR_SETS).map((c) => el('button', { class: val('대표색').toLowerCase() === c.대표색 && val('배경') === c.배경 ? 'on' : '', title: c.name, onclick: () => act(() => { s.대표색 = c.대표색; s.배경 = c.배경; }) },
+    el('i', { style: `background:linear-gradient(90deg,${c.대표색} 70%,${c.배경 === '흰색' ? '#fff' : c.배경 === '연한회색' ? '#f4f5f7' : '#fff'} 70%)` }), c.name))));
+  body.append(el('div', { class: 'group' }, '글꼴'));
+  body.append(el('div', { class: 'fonts' }, sortByUsage(FONT_SETS).map((f) => el('button', { class: val('글꼴') === f.key ? 'on' : '', style: `font-family:${f.family}`, onclick: () => set('글꼴', f.key) }, `${f.name} — 가나다 ABC`))));
+  const choice = (k, label) => field(label, el('div', { class: 'choice' }, o[k].map((v) => el('button', { class: val(k) === v ? 'on' : '', onclick: () => set(k, v) }, v))));
+  body.append(el('details', { class: 'more' }, el('summary', {}, '더보기 (세부 꾸미기)'),
+    field('직접 고른 대표 색', el('input', { type: 'color', value: val('대표색'), oninput: (e) => act(() => { s.대표색 = e.target.value; }, { key: 'color', panel: false }) })),
+    choice('모서리', '모서리 둥글기'), choice('간격', '영역 사이 간격'), choice('글자크기', '글자 크기'), choice('폭', '화면 폭'), choice('그림자', '그림자'), choice('배경', '배경색'),
+    field('', el('label', { style: 'display:flex;gap:8px;align-items:center' }, el('input', { type: 'checkbox', checked: !!s.섹션배경번갈아, onchange: (e) => set('섹션배경번갈아', e.target.checked) }), '영역마다 배경을 번갈아 칠하기'))));
+}
+
+// ───────── 내보내기 ─────────
+async function exportSite() {
+  clearTimeout(saveTimer);
+  const r = await api('/api/export', { site, academy });
+  if (!r.ok) return toast('아직 내보낼 수 없어요. 비어 있거나 잘못된 칸이 있는지 확인해 주세요.');
+  S.saving = '자동 저장됨 ✔'; updateStatus();
+  const close = () => shade.remove();
+  const shade = el('div', { class: 'shade' }, el('div', { class: 'modal small' }, el('h2', {}, '🎉 홈페이지 파일이 만들어졌어요'),
+    el('div', { class: 'mb' }, el('p', {}, `파일 ${r.count}개가 이 폴더에 들어 있어요:`), el('p', { style: 'word-break:break-all;background:#f4f5f7;padding:8px;border-radius:8px;font-size:13px' }, r.out),
+      el('p', { style: 'color:#6b7380;font-size:14px' }, '이 폴더 안의 내용을 그대로 웹 호스팅에 올리면 홈페이지가 열려요. 다시 고치고 또 내보내도 괜찮아요.')),
+    el('div', { class: 'acts' }, el('button', { onclick: async () => { await api('/api/reveal', {}); } }, '📂 폴더 열기'), el('button', { class: 'primary', onclick: close }, '닫기'))));
+  document.body.append(shade);
+}
+
+window.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
+  const t = e.target; if (t.matches?.('input,textarea,[contenteditable]')) return;
+  e.preventDefault(); e.shiftKey ? redo() : undo();
+});
+
+// ───────── 시작 ─────────
+schema = await api('/api/schema');
+// 편집 화면의 글꼴 고르기 버튼과 미리보기에서도 실제 글꼴이 보이도록, 글꼴별 스타일시트를 한 번만 넣는다.
+for (const href of new Set(Object.values(schema.style.fontLinks ?? {}).flat())) {
+  document.head.append(el('link', { rel: 'stylesheet', href }));
+}
+const st = await api('/api/state');
+if (st.error) { $app.append(el('div', { class: 'warn' }, '저장된 홈페이지 파일을 읽지 못했어요. 파일이 손상되었을 수 있어요. ' + st.error)); }
+else { ({ site, academy } = st); showEditor(); } // 저장본이 없으면 서버가 첫 화면 예시를 만들어 준다
+// 공개하기 전에 지금 내용을 먼저 저장한다 (웹 서비스의 위쪽 막대에서 씀)
+window.__editor = { get site() { return site; }, get academy() { return academy; }, hitAt, secDef, leavesOf, flush: () => { clearTimeout(saveTimer); return save(); } };

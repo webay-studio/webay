@@ -120,3 +120,53 @@
 .design-chip.is-active{border-color:#2463eb;color:#1d4ed8;box-shadow:0 0 0 2px #2463eb30}
 @media(max-width:640px){.area-stage{min-height:210px;padding:14px}.area-shot{width:100%;max-height:none}.design-chip{font-size:12px;padding:8px 12px}}
 @media(prefers-reduced-motion:reduce){.studio-site .area-shot,.studio-site .design-shot{animation:none}}
+
+/* ───── 가입·로그인·내 홈페이지·공개하기 화면 (studio-site 안에서 씀) ───── */
+.header-actions{display:flex;align-items:center;gap:18px;margin-left:auto}
+.header-login{font-size:12px;font-weight:600;color:#606677;padding:8px 2px}
+.header-login:hover{color:var(--brand)}
+.service-page{min-height:100vh;background:radial-gradient(ellipse 500px 360px at 20% 5%,#e8edff80,transparent),radial-gradient(ellipse 650px 460px at 85% 4%,#eaf2ff,transparent)}
+.service-main{display:flex;justify-content:center;padding:24px 0 96px}
+.service-card{width:min(440px,100%);background:#fff;border:1px solid #e6eaf2;border-radius:18px;padding:40px 36px 34px;box-shadow:0 18px 50px #15356812}
+.service-card h1{font-size:30px;font-weight:800;letter-spacing:-1.4px;margin:14px 0 0}
+.service-desc{font-size:13px;line-height:1.8;color:#777e8d;margin:10px 0 26px}
+.service-form{display:flex;flex-direction:column;gap:16px}
+.service-field{display:flex;flex-direction:column;gap:7px}
+.service-field>span{font-size:12px;font-weight:700;color:#3d4454}
+.service-field input{width:100%;border:1px solid #d9dfea;border-radius:10px;padding:12px 14px;font:inherit;font-size:14px;letter-spacing:0;background:#fff;color:#20242d}
+.service-field input:focus{outline:3px solid #79a6ff66;border-color:var(--brand)}
+.service-error{margin:0;color:#b4132b;font-size:12px;line-height:1.6;background:#fff1f2;border-radius:8px;padding:9px 12px}
+.service-submit{width:100%;margin-top:6px;padding:15px 24px;border:0;font:inherit;font-size:13px;letter-spacing:0}
+.service-submit:disabled{opacity:.55;cursor:default;transform:none}
+.service-switch{margin:22px 0 0;font-size:12px;color:#777e8d;text-align:center}
+.service-switch a{color:var(--brand);font-weight:700;margin-left:4px}
+.service-shade{position:fixed;inset:0;background:#0b163099;display:flex;align-items:center;justify-content:center;padding:20px;z-index:100;letter-spacing:-.02em}
+.service-modal{background:#fff;border-radius:16px;width:min(460px,100%);padding:24px 26px 26px;box-shadow:0 24px 60px #0b163040;font-family:Arial,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;color:#20242d}
+.service-modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.service-modal-head h2{font-size:18px;font-weight:750;letter-spacing:-.6px;margin:0}
+.service-icon-btn{border:0;background:transparent;cursor:pointer;color:#6b7380;padding:4px;border-radius:8px;display:flex}
+.service-icon-btn:hover{background:#f1f4fa}
+.service-modal-body .service-desc{margin:0 0 14px}
+.service-slug-row{display:flex;align-items:center;gap:6px}
+.service-slug-row input{flex:1;min-width:0}
+.service-domain{font-size:14px;color:#6b7380;white-space:nowrap}
+.service-check{font-size:12px;margin:8px 0 0;min-height:18px;color:#777e8d}
+.service-check.is-ok{color:#0f7b4b;font-weight:700}
+.service-check.is-taken,.service-check.is-bad,.service-check.is-error{color:#b4132b}
+.service-preview{font-size:12px;color:#555c6b;margin:14px 0 16px}
+.service-preview b{color:var(--brand)}
+.service-address{font-size:16px;font-weight:700;background:#f4f7fc;border-radius:10px;padding:12px 14px;margin:6px 0 16px;word-break:break-all}
+.my-page{height:100vh;height:100dvh;display:flex;flex-direction:column;background:#eef0f4}
+.my-bar{display:flex;align-items:center;gap:14px;height:60px;padding:0 20px;background:#fff;border-bottom:1px solid #e6eaf2;flex-shrink:0}
+.my-brand-logo{width:110px;height:auto;display:block}
+.my-address{flex:1;min-width:0;font-size:13px;color:#555c6b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.my-address a{color:var(--brand);font-weight:700;margin-left:4px}
+.my-actions{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.my-publish{padding:10px 18px;font-size:12px}
+.my-publish:disabled,.my-logout:disabled{opacity:.5}
+.my-logout{border:1px solid #d9dfea;background:#fff;border-radius:999px;padding:9px 14px;font:inherit;font-size:12px;color:#555c6b;cursor:pointer}
+.my-logout:hover{background:#f4f6fa}
+.my-notice{background:#fff7e0;color:#7a5200;font-size:13px;padding:9px 20px;border-bottom:1px solid #f5e3b0;flex-shrink:0}
+.my-frame{flex:1;width:100%;min-height:0;border:0;display:block}
+.my-loading{flex:1;display:flex;align-items:center;justify-content:center;color:#777e8d;font-size:14px}
+@media(max-width:640px){.service-card{padding:30px 22px 26px}.service-card h1{font-size:26px}.header-login{font-size:11px}.my-bar{height:auto;flex-wrap:wrap;padding:8px 12px;gap:8px 10px}.my-brand-logo{width:92px}.my-address{order:3;flex-basis:100%;font-size:12px}.my-publish{padding:9px 14px}.my-logout{padding:8px 11px}.service-modal{padding:20px 18px 22px}}
