@@ -91,3 +91,13 @@
 .builder-shot{width:100%;height:auto;display:block}
 .project-cover-image{padding:0;overflow:hidden}
 .project-shot{width:100%;height:100%;object-fit:cover;object-position:top;display:block}
+.studio-result{margin:0 auto 0;padding:0 0 10px;text-align:center}
+.result-shot{width:100%;height:auto;border-radius:14px;box-shadow:0 18px 50px rgba(20,40,90,.18);border:1px solid #e3e8f2;display:block}
+.studio-result figcaption{margin-top:14px;font-size:13px;color:#5c6578}
+.shape-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:28px}
+.shape-card{margin:0}
+.shape-shot{width:100%;height:auto;border-radius:12px;border:1px solid #e3e8f2;display:block;background:#fff}
+.shape-card figcaption{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px;font-size:15px}
+.shape-card figcaption b{font-weight:700}
+.shape-card figcaption span{color:#2f6fed;font-weight:600;font-size:13px}
+@media(max-width:640px){.shape-grid{grid-template-columns:1fr;gap:22px}}
