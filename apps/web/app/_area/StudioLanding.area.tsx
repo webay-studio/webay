@@ -44,7 +44,7 @@ export function StudioLanding() {
         <main id="main-content">
           <section className="studio-hero studio-container">
             <p className="studio-eyebrow">학원 홈페이지 빌더 · webay</p>
-            <h1>완전 무료로 만드는<br /><span>완성도 높은 학원 홈페이지</span></h1>
+            <h1><span className="studio-nowrap">완전 무료로 만드는</span><br /><span>완성도 높은 <span className="studio-nowrap">학원 홈페이지</span></span></h1>
             <p className="studio-description">시중 맞춤 제작은 10만원부터. webay는 무료로, 10분이면 우리 학원 홈페이지가 완성됩니다.<br />눌러서 바로 고치고, 휴대폰에서도 자동으로 예쁘게 보입니다.</p>
             <a href="#designs" className="studio-button">디자인 7종 살펴보기 <ArrowRight size={15} /></a>
             <div className="hero-stage">
