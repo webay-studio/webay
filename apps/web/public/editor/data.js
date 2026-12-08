@@ -1,0 +1,126 @@
+// 화면 없이 쓰는 계산 모음: 입력 항목이 실제로 어디에 저장되는지(학원 정보인지, 이 영역 안인지) 찾아 준다.
+export const REF = /^\{학원\.([^}.]+)\}$/;
+export const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+export const norm = (s) => String(s).replace(/\s+/g, ' ').trim();
+
+/** 값 하나를 가리키는 손잡이: get() 읽기, set(v) 쓰기. own=false 면 기본값(바꾸면 복사본이 만들어짐). */
+export const ptr = (container, key, own = true) => ({ get: () => container[key], set: (v) => { container[key] = v; }, own });
+
+/** 이 영역의 입력 항목(key)이 실제로 값을 갖는 곳 */
+export function propPtr(sec, def, academy, key) {
+  const d = def.inputs[key];
+  const raw = sec.props?.[key];
+  const src = raw !== undefined ? raw : d.default;
+  if (typeof src === 'string' && REF.test(src)) return { ...ptr(academy, src.match(REF)[1]), fromAcademy: true };
+  if (raw !== undefined) return ptr(sec.props, key);
+  return {
+    get: () => d.default, own: false,
+    set: (v) => { sec.props ??= {}; sec.props[key] = v; },
+  };
+}
+
+/** 목록 손잡이에서 바꿀 수 있는 배열을 얻는다 (없으면 만들고, 기본값이면 복사본으로 바꿔서) */
+export function mutableList(p) {
+  let v = p.get();
+  if (!Array.isArray(v)) { v = []; p.set(v); } else if (p.own === false) { v = clone(v); p.set(v); }
+  return v;
+}
+
+const IMAGE_KEYS = ['사진', '그림', '이미지', '로고'];
+const BOOL_KEYS = ['고정', '대표'];
+const NUM_KEYS = ['별점'];
+export const itemFieldType = (k, isArray) => (isArray ? 'lines' : IMAGE_KEYS.includes(k) ? 'image' : BOOL_KEYS.includes(k) ? 'bool' : NUM_KEYS.includes(k) ? 'number' : k === '글' || k === '내용' || k === '본문' ? 'longtext' : 'text');
+
+/** "강사 목록 [{이름, 사진, 약력[], 과목[], 대표}]" 같은 이름표에서 항목 칸을 읽는다 */
+export function parseItemKeys(rawLabel) {
+  const m = /\{([^}]*)\}/.exec(rawLabel ?? '');
+  if (!m) return null;
+  const keys = m[1].split(',').map((s) => s.trim()).filter(Boolean).map((s) => ({ key: s.replace(/\[\]$/, ''), array: s.endsWith('[]') }));
+  return keys.length ? keys : null;
+}
+export const itemNoun = (label) => String(label).replace(/\s*(목록|들)$/, '').replace(/\(.*\)/, '').trim() || '항목';
+
+/** 번호 옵션: "카드 모양: 1 사진 위 / 2 사진 옆" → [{id:1,name:'사진 위'}] */
+export function parseOptions(rawLabel, ids) {
+  const after = String(rawLabel ?? '').split(':').slice(1).join(':');
+  const found = after.split('/').map((s) => /^\s*(\d+)\s*(.+?)\s*$/.exec(s)).filter(Boolean).map((m) => ({ id: Number(m[1]), name: m[2] }));
+  return found.length ? found : (ids ?? []).map((n) => ({ id: n, name: `${n}번` }));
+}
+
+/** 이 영역에서 글자 하나하나가 어디에 저장돼 있는지 모두 모은다 (화면에서 눌렀을 때 찾기 위해) */
+export function leavesOf(sec, def, academy) {
+  const out = [];
+  const walk = (v, p) => {
+    if (typeof v === 'string') { if (!/\{학원\./.test(v) && v.trim()) out.push({ value: v, set: p.set, own: p.own }); return; }
+    if (Array.isArray(v)) v.forEach((x, i) => walk(x, ptr(v, i, p.own !== false)));
+    else if (isObj(v)) for (const k of Object.keys(v)) walk(v[k], ptr(v, k, p.own !== false));
+  };
+  if (def) for (const k of Object.keys(def.inputs)) {
+    let p = propPtr(sec, def, academy, k);
+    const v = p.get();
+    // 화면에서 직접 글을 고칠 땐 이 영역만 바뀌게 한다(학원 이름 등 공통 정보는 “학원 정보”에서 고침)
+    if (p.fromAcademy && typeof v === 'string') p = { ...p, set: (nv) => { sec.props ??= {}; sec.props[k] = nv; } };
+    if (p.own === false && Array.isArray(v)) continue; // 기본 목록은 복사 전에 건드리지 않는다
+    walk(v, p);
+  }
+  for (const k of Object.keys(academy)) walk(academy[k], ptr(academy, k));
+  return out;
+}
+
+/** 화면에서 읽은 글자(줄바꿈 포함)와 같은 값을 가진 저장 위치 */
+export function findLeaf(leaves, text) {
+  const t = norm(text);
+  return t ? leaves.find((l) => norm(l.value) === t) : undefined;
+}
+
+/** 스타일 묶음 */
+// 색 조합: 수집한 사이트(515곳)의 강조색(버튼·제목·배너 배경 중 채도 있는 색)을 색 계열별로 묶은 빈도순. usage = 그 색을 강조색으로 쓴 사이트 수.
+// 기존 조합은 그대로 두고, 가까운 색(RGB 거리 40 미만)이 있으면 usage만 붙였다. 배경은 화면에서 고를 수 있는 3가지로 맞췄다.
+export const COLOR_SETS = [
+  { name: '선명한 주황', 대표색: '#f29300', 배경: '흰색', usage: 41 },
+  { name: '깊은 남색', 대표색: '#09214b', 배경: '흰색', usage: 20 },
+  { name: '선명한 파랑', 대표색: '#007aff', 배경: '흰색', usage: 15 },
+  { name: '밝은 노랑', 대표색: '#ffc800', 배경: '흰색', usage: 13 },
+  { name: '선명한 빨강', 대표색: '#f9423a', 배경: '흰색', usage: 10 },
+  { name: '바다 파랑', 대표색: '#0069a6', 배경: '흰색', usage: 10 },
+  { name: '진한 빨강', 대표색: '#ca151d', 배경: '흰색', usage: 10 },
+  { name: '따뜻한 주황', 대표색: '#e0662b', 배경: '연한대표색', usage: 8 },
+  { name: '청록', 대표색: '#0f9d8a', 배경: '연한회색', usage: 8 },
+  { name: '연보라', 대표색: '#ab9aff', 배경: '연한대표색', usage: 8 },
+  { name: '하늘 파랑', 대표색: '#2f6fed', 배경: '흰색', usage: 6 },
+  { name: '진한 파랑', 대표색: '#395cc1', 배경: '흰색', usage: 6 },
+  { name: '깊은 바다 파랑', 대표색: '#004269', 배경: '흰색', usage: 6 },
+  { name: '짙은 숲 초록', 대표색: '#0d5d4c', 배경: '흰색', usage: 5 },
+  { name: '코발트', 대표색: '#003fa7', 배경: '흰색', usage: 4 },
+  { name: '로즈 핑크', 대표색: '#e0457b', 배경: '흰색', usage: 3 },
+  { name: '선명한 보라', 대표색: '#832fff', 배경: '흰색', usage: 3 },
+  { name: '숲 초록', 대표색: '#2e9d5b', 배경: '흰색', usage: 2 },
+  { name: '짙은 남색', 대표색: '#1f3a8a', 배경: '연한회색', usage: 2 },
+  { name: '라벤더 보라', 대표색: '#7a4fd6', 배경: '연한대표색' },
+  { name: '차분한 회색', 대표색: '#3d4756', 배경: '연한회색' },
+];
+// 글꼴 모음: 무료로 쓸 수 있는 글꼴만. font_combos.json 빈도순(고딕 = Pretendard 177곳 + Noto Sans KR 156곳, 같은 모음으로 묶음).
+export const FONT_SETS = [
+  { key: '고딕', name: '깔끔한 고딕', family: "'Pretendard','Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif", usage: 333 },
+  { key: '나눔고딕', name: '정돈된 나눔 고딕', family: "'Nanum Gothic','Apple SD Gothic Neo','Malgun Gothic',sans-serif", usage: 19 },
+  { key: 'S코어드림', name: '또렷한 드림 글씨', family: "'S-CoreDream-4Regular','S-Core Dream','Apple SD Gothic Neo',sans-serif", usage: 3 },
+  { key: '지마켓산스', name: '산뜻한 지마켓 글씨', family: "'GmarketSansMedium','Gmarket Sans','Apple SD Gothic Neo',sans-serif", usage: 2 },
+  { key: '명조', name: '단정한 명조', family: "'Noto Serif KR','Nanum Myeongjo','AppleMyungjo','Batang',serif" },
+  { key: '둥근고딕', name: '부드러운 둥근 글씨', family: "'나눔스퀘어라운드','NanumSquareRound','Nanum Square Round','Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif" },
+];
+
+/** usage(몇 곳에서 쓰는 모양·조합인지)는 0 이상의 정수일 때만 쓴다. 아니면 없는 셈. */
+export const cleanUsage = (n) => (Number.isInteger(n) && n >= 0 ? n : undefined);
+
+/** 모양 카드에 붙일 'N곳 사용'. usage 가 없으면 빈 문자열(표시 안 함). */
+export const usageLabel = (v) => {
+  const n = cleanUsage(v?.usage);
+  return n === undefined ? '' : `${n}곳 사용`;
+};
+
+/** usage 큰 순(빈도순)으로 정렬. usage 가 없는 항목은 원래 순서를 지키며 뒤로 간다. 원본 배열은 바꾸지 않는다. */
+export const sortByUsage = (list) => list
+  .map((x, i) => ({ x, i }))
+  .sort((a, b) => (cleanUsage(b.x.usage) ?? -1) - (cleanUsage(a.x.usage) ?? -1) || a.i - b.i)
+  .map(({ x }) => x);

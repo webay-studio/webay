@@ -38,7 +38,7 @@ export function StudioLanding() {
           <nav className={menuOpen ? 'studio-nav is-open' : 'studio-nav'} aria-label="주요 메뉴">
             {[['블록 모양', '#shapes'], ['만드는 과정', '#process'], ['디자인 7종', '#designs'], ['자주 묻는 질문', '#faq']].map(([name, href]) => <a key={href} href={href} onClick={() => setMenuOpen(false)}>{name}</a>)}
           </nav>
-          <a href="#designs" className="studio-button header-cta">디자인 보기 <ArrowUpRight size={14} /></a>
+          <div className="header-actions"><a href="/login" className="header-login">로그인</a><a href="/signup" className="studio-button header-cta">무료로 시작하기 <ArrowUpRight size={14} /></a></div>
           <button className="studio-menu" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? '메뉴 닫기' : '메뉴 열기'} aria-expanded={menuOpen}>{menuOpen ? <X /> : <Menu />}</button>
         </header>
         <main id="main-content">
