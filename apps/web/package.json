@@ -10,7 +10,8 @@
     "test": "vitest run",
     "check-types": "tsc --noEmit",
     "clean": "rm -rf .next",
-    "test:e2e": "node e2e/service-walkthrough.mjs"
+    "test:e2e": "node e2e/service-walkthrough.mjs",
+    "test:e2e:admin": "node e2e/admin-walkthrough.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
