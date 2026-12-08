@@ -34,5 +34,5 @@ export const login = (id: string, password: string) => post('/api/auth/login', {
 export const logout = () => post('/api/auth/logout');
 
 export const checkSlug = (slug: string) =>
-  call<{ ok: boolean; reason?: string }>(`/api/publish/check?slug=${encodeURIComponent(slug)}`);
+  call<{ ok: boolean; code?: 'taken' | 'bad'; reason?: string }>(`/api/publish/check?slug=${encodeURIComponent(slug)}`);
 export const publish = (slug: string) => post('/api/publish', { slug }) as Promise<ApiResult<{ ok: boolean; url: string }>>;

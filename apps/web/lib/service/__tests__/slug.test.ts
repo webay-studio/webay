@@ -46,7 +46,7 @@ describe('주소 중복 (두 사용자)', () => {
     expect(await checkSlug(store, 'alice01', 'shared-name')).toEqual({ ok: true });
     await publishSite(store, 'alice01', 'shared-name', { env: {} });
 
-    expect(await checkSlug(store, 'bobby01', 'shared-name')).toEqual({ ok: false, reason: '이미 다른 사람이 쓰는 주소예요.' });
+    expect(await checkSlug(store, 'bobby01', 'shared-name')).toEqual({ ok: false, code: 'taken', reason: '이미 다른 사람이 쓰는 주소예요.' });
     await expect(publishSite(store, 'bobby01', 'shared-name', { env: {} })).rejects.toMatchObject({ status: 409 });
   });
 

@@ -15,13 +15,16 @@ const NOT_MINE = '이미 다른 사람이 쓰는 주소예요.';
 const OTHER_SLUG = (slug: string) => `이미 정한 주소(${slug})가 있어요. 같은 주소로만 다시 공개할 수 있어요.`;
 
 /** 주소를 쓸 수 있는지 미리 본다 (저장하지 않는다). */
-export async function checkSlug(store: Store, u: string, slug: string): Promise<{ ok: boolean; reason?: string }> {
+// code: 화면이 나눠 보는 값. taken = 다른 사람이 이미 씀, bad = 쓸 수 없는 이름(형식·금지어·이미 정한 주소와 다름).
+export type SlugCheck = { ok: true } | { ok: false; code: 'taken' | 'bad'; reason: string };
+
+export async function checkSlug(store: Store, u: string, slug: string): Promise<SlugCheck> {
   const problem = slugProblem(slug);
-  if (problem) return { ok: false, reason: problem };
+  if (problem) return { ok: false, code: 'bad', reason: problem };
   const meta = await readMeta(store, u);
-  if (meta.slug) return meta.slug === slug ? { ok: true } : { ok: false, reason: OTHER_SLUG(meta.slug) };
+  if (meta.slug) return meta.slug === slug ? { ok: true } : { ok: false, code: 'bad', reason: OTHER_SLUG(meta.slug) };
   const claim = await getJson<{ owner: string }>(store, keys.claim(slug));
-  if (claim && claim.owner !== u) return { ok: false, reason: NOT_MINE };
+  if (claim && claim.owner !== u) return { ok: false, code: 'taken', reason: NOT_MINE };
   return { ok: true };
 }
 
