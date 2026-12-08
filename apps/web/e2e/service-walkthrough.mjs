@@ -164,7 +164,7 @@ try {
   await siteA.close();
 
   // 로그아웃 → 다시 로그인
-  await a.locator('.my-logout').click();
+  await a.locator('button.my-logout').click();
   await a.waitForURL('**/login');
   await shot(a, 'service-flow-07-로그아웃-로그인.png');
   await signupOrLogin(a, 'login', A_ID);
