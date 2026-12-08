@@ -35,7 +35,7 @@ export function PublishDialogAction({ existingSlug, onClose, onPublished }: Prop
       const put = (c: Check) => setResult({ ...c, slug });
       if (!r.ok) return put({ state: 'error', message: r.error });
       if (r.data.ok) return put({ state: 'ok', message: '쓸 수 있어요 ✔' });
-      if (r.data.reason === 'taken') return put({ state: 'taken', message: '이미 쓰는 주소예요. 다른 이름을 적어 주세요.' });
+      if (r.data.code === 'taken') return put({ state: 'taken', message: '이미 쓰는 주소예요. 다른 이름을 적어 주세요.' });
       put({ state: 'bad', message: '쓸 수 없는 이름이에요. 다른 이름을 적어 주세요.' });
     }, 350);
     return () => { stale = true; window.clearTimeout(timer); };
