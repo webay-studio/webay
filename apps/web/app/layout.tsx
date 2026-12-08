@@ -2,22 +2,29 @@ import type {Metadata} from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'webay | 1인 모던 웹 개발 스튜디오',
-  description: '매달 나가는 유지보수비 0원, 완성도 높은 코드로 100% 소유하는 모던 웹. 비개발자 창업가와 소상공인을 위한 투명한 1인 개발 스튜디오 webay입니다.',
+  metadataBase: new URL('https://www.webay.art'),
+  title: 'webay | 학원 홈페이지 빌더, 블록을 골라 10분이면 완성하는 학원 홈페이지',
+  description: 'webay가 만든 학원 홈페이지 빌더. 들어오자마자 예시 학원 홈페이지가 뜨고, 디자인 7종 중 골라 글과 사진을 눌러 바로 고칩니다. 색 21가지, 글꼴 6종.',
+  alternates: { canonical: 'https://www.webay.art/' },
   icons: {
     icon: '/webay-symbol.png',
     shortcut: '/webay-symbol.png',
     apple: '/webay-symbol.png',
   },
   openGraph: {
-    title: 'webay | 1인 모던 웹 개발 스튜디오',
-    description: '매달 나가는 유지보수비 0원, 완성도 높은 코드로 100% 소유하는 모던 웹. 비개발자 창업가와 소상공인을 위한 투명한 1인 개발 스튜디오 webay입니다.',
+    title: 'webay | 학원 홈페이지 빌더, 블록을 골라 10분이면 완성하는 학원 홈페이지',
+    description: 'webay가 만든 학원 홈페이지 빌더. 들어오자마자 예시 학원 홈페이지가 뜨고, 디자인 7종 중 골라 글과 사진을 눌러 바로 고칩니다. 색 21가지, 글꼴 6종.',
     type: 'website',
+    url: 'https://www.webay.art/',
+    siteName: 'webay',
+    locale: 'ko_KR',
+    images: [{ url: '/builder/og.png', width: 1440, height: 900, alt: 'webay 학원 홈페이지 빌더 편집 화면' }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'webay | 1인 모던 웹 개발 스튜디오',
-    description: '매달 나가는 유지보수비 0원, 완성도 높은 코드로 100% 소유하는 모던 웹. 비개발자 창업가와 소상공인을 위한 투명한 1인 개발 스튜디오 webay입니다.',
+    title: 'webay | 학원 홈페이지 빌더, 블록을 골라 10분이면 완성하는 학원 홈페이지',
+    description: 'webay가 만든 학원 홈페이지 빌더. 들어오자마자 예시 학원 홈페이지가 뜨고, 디자인 7종 중 골라 글과 사진을 눌러 바로 고칩니다. 색 21가지, 글꼴 6종.',
+    images: ['/builder/og.png'],
   },
 };
 
