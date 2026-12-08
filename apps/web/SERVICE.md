@@ -41,6 +41,8 @@ pnpm --filter @webay/web start
   - `api/editor/[action]` — 편집기 뒷단 (화면 정의, 저장, 디자인 바꾸기, 미리보기 그리기, 사진 올리기)
   - `api/editor/preview/...` — 미리보기 파일과 사진 (로그인한 본인 것만)
   - `api/publish`, `api/publish/check` — 공개와 주소 확인
+  - `api/admin/*` — 내 학원 관리 (기본정보·문구·사진·공지·상담·비밀번호). 계약은 [`ADMIN_API.md`](./ADMIN_API.md)
+  - `api/consult/[slug]` — 공개 사이트의 상담 폼이 보내는 곳 (로그인 없음)
   - `sites/[slug]/...` — 공개된 홈페이지 파일 보내기 (서브도메인이 여기로 연결됨)
 - `middleware.ts` — `saebom.localhost` / `saebom.webay.art` 주소를 `/sites/saebom/...` 으로 바꿔 줘요.
 - `lib/service/` — 서비스 로직
@@ -49,6 +51,7 @@ pnpm --filter @webay/web start
   - `publish.ts` — 주소 확인·공개 (주소는 처음 공개할 때 한 번 차지하고, 이후에는 같은 주소에 덮어써요)
   - `slug.ts` — 주소 규칙과 금지어 (`www`, `admin` 등)
   - `serve.ts`, `host.ts` — 공개 파일 찾기, 주소에서 이름 뽑기
+  - `academy/` — 내 학원 관리 자료·로직. 자료 접근은 `repository.ts`(AcademyRepo) 한 곳, 상담 전달은 `InquirySink`
   - `store/` — 저장소 (`STORE=file` 기본, 운영은 `STORE=blob`)
 - `public/editor/` — 편집 화면 (정적 파일). `/my` 안의 iframe 으로 열려요. 뒷단은 `/api/editor/*` 로 불러요.
 - `../../packages/site-builder/` — 블록을 조립해 정적 HTML 을 만드는 곳. 편집 화면의 디자인·블록 정의도 여기서 와요.

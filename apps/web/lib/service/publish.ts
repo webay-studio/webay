@@ -1,6 +1,7 @@
 // 공개: 저장본을 정적 파일로 만들어 published/<주소>/ 에 두고, <주소>.<루트도메인> 을 Vercel 에 붙인다.
 // 주소 이름은 처음 공개할 때 '없을 때만' 써서 차지한다. 다시 공개하면 같은 주소에 덮어쓴다.
 import { isHosted, rootDomain } from './config';
+import { prepareForPublish } from './academy/publicize';
 import { attachSubdomain, type AttachResult } from './domains';
 import { ApiError } from './errors';
 import { mimeOf } from './files';
@@ -43,7 +44,8 @@ export async function publishSite(store: Store, u: string, slug: string, opts: {
   if (meta.slug && meta.slug !== slug) throw new ApiError(400, OTHER_SLUG(meta.slug));
 
   const { site, academy } = await loadState(store, u);
-  const r = safeRender(site, academy, {});
+  // 상담폼 접수 주소·공지 블록 등 공개용으로 다듬은 사본을 그린다 (저장본은 그대로)
+  const r = safeRender(prepareForPublish(site, academy, slug), academy, {});
   if (!r.ok) throw new ApiError(400, `공개 전에 고칠 곳이 있어요: ${r.errors[0] ?? ''}`.trim());
 
   if (!meta.slug) {
