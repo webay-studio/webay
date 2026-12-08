@@ -25,6 +25,7 @@ pnpm --filter @webay/web start
 | 가입 | http://localhost:3000/signup |
 | 로그인 | http://localhost:3000/login |
 | 내 홈페이지 편집 (로그인 후) | http://localhost:3000/my |
+| 내 학원 관리 (로그인 후, 기본정보·문구·사진·공지·상담·계정) | http://localhost:3000/my/manage |
 | 공개된 학원 홈페이지 | http://saebom.localhost:3000 |
 
 **`saebom.localhost` 설명**: 공개할 때 정한 주소 이름(여기서는 `saebom`)이 앞에 붙은 주소예요. 운영에서는 `saebom.webay.art` 가 되고, 내 컴퓨터에서는 `saebom.localhost:3000` 이 돼요. `.localhost` 는 따로 설정하지 않아도 Chrome 같은 브라우저가 내 컴퓨터(127.0.0.1)로 연결해 줘요.
@@ -37,6 +38,7 @@ pnpm --filter @webay/web start
 
 - `app/` — 화면과 API
   - `signup`, `login`, `my` — 가입·로그인·내 홈페이지 편집 화면
+  - `my/manage` — 내 학원 관리 화면 (`_area/Manage.area.tsx`, 메뉴별 `_area/manage/*`, 호출은 `_api/admin.api.ts`). 컴퓨터는 왼쪽 메뉴, 휴대폰은 아래 탭
   - `api/auth/*` — 가입·로그인·로그아웃·내 정보
   - `api/editor/[action]` — 편집기 뒷단 (화면 정의, 저장, 디자인 바꾸기, 미리보기 그리기, 사진 올리기)
   - `api/editor/preview/...` — 미리보기 파일과 사진 (로그인한 본인 것만)

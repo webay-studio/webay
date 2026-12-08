@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @source "../../packages/ui/src";
 @import "./studio.css";
+@import "./manage.css";
 
 @layer utilities {
   .perspective-1000 {

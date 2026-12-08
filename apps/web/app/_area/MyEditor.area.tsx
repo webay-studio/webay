@@ -68,6 +68,19 @@ export function MyEditorArea() {
           )}
         </div>
         <div className="my-actions">
+          <a
+            href="/my/manage"
+            className="my-logout my-manage-link"
+            onClick={async (e) => {
+              // 편집 중인 내용을 먼저 저장하고 관리 화면으로 간다
+              e.preventDefault();
+              const editor = (frameRef.current?.contentWindow as EditorWindow | null | undefined)?.__editor;
+              if (editor) await editor.flush().catch(() => null);
+              router.push('/my/manage');
+            }}
+          >
+            내 학원 관리
+          </a>
           <button type="button" className="studio-button my-publish" onClick={openPublish} disabled={!checked}>공개하기</button>
           <button type="button" className="my-logout" onClick={onLogout} disabled={!checked}>로그아웃</button>
         </div>
