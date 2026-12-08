@@ -4,7 +4,7 @@ import './globals.css';
 export const metadata: Metadata = {
   metadataBase: new URL('https://www.webay.art'),
   title: 'webay | 학원 홈페이지 빌더, 블록을 골라 10분이면 완성하는 학원 홈페이지',
-  description: 'webay가 만든 학원 홈페이지 빌더. 들어오자마자 예시 학원 홈페이지가 뜨고, 디자인 7종 중 골라 글과 사진을 눌러 바로 고칩니다. 색 21가지, 글꼴 6종.',
+  description: 'webay가 만든 학원 홈페이지 빌더. 들어오자마자 예시 학원 홈페이지가 뜨고, 디자인 11종 중 골라 글과 사진을 눌러 바로 고칩니다. 색 21가지, 글꼴 6종.',
   alternates: { canonical: 'https://www.webay.art/' },
   icons: {
     icon: '/webay-symbol.png',
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: 'webay | 학원 홈페이지 빌더, 블록을 골라 10분이면 완성하는 학원 홈페이지',
-    description: 'webay가 만든 학원 홈페이지 빌더. 들어오자마자 예시 학원 홈페이지가 뜨고, 디자인 7종 중 골라 글과 사진을 눌러 바로 고칩니다. 색 21가지, 글꼴 6종.',
+    description: 'webay가 만든 학원 홈페이지 빌더. 들어오자마자 예시 학원 홈페이지가 뜨고, 디자인 11종 중 골라 글과 사진을 눌러 바로 고칩니다. 색 21가지, 글꼴 6종.',
     type: 'website',
     url: 'https://www.webay.art/',
     siteName: 'webay',
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'webay | 학원 홈페이지 빌더, 블록을 골라 10분이면 완성하는 학원 홈페이지',
-    description: 'webay가 만든 학원 홈페이지 빌더. 들어오자마자 예시 학원 홈페이지가 뜨고, 디자인 7종 중 골라 글과 사진을 눌러 바로 고칩니다. 색 21가지, 글꼴 6종.',
+    description: 'webay가 만든 학원 홈페이지 빌더. 들어오자마자 예시 학원 홈페이지가 뜨고, 디자인 11종 중 골라 글과 사진을 눌러 바로 고칩니다. 색 21가지, 글꼴 6종.',
     images: ['/builder/og.png'],
   },
 };
