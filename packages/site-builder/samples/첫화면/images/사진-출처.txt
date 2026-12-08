@@ -1,0 +1,9 @@
+이 폴더의 사진(jpg)은 Unsplash 라이선스(상업적 사용 가능, 출처 표기 의무 없음) 사진입니다. picsum.photos 를 통해 받았습니다.
+main.jpg   Alejandro Escamilla  https://unsplash.com/photos/y83Je1OC6Wc
+room1.jpg  Luke Chesser         https://unsplash.com/photos/KR2mdHJ5qMg
+room2.jpg  Adam Przewoski       https://unsplash.com/photos/umchkHwkdyM
+class1.jpg Galymzhan Abdugalimov https://unsplash.com/photos/ICW6QYOcdlg
+class2.jpg Aleks Dorohovich     https://unsplash.com/photos/nJdwUHmaY8A
+book.jpg   Alejandro Escamilla  https://unsplash.com/photos/cZhUxIQjILg
+campus.jpg Vadim Sherbakov      https://unsplash.com/photos/d6ebY-faOO0
+logo.svg   직접 그림

@@ -1,0 +1,15 @@
+import { editorRoute } from '@/lib/service/editor';
+import { requireUser, withApi } from '@/lib/service/http';
+import { getStore } from '@/lib/service/store';
+
+type Ctx = { params: Promise<{ action: string }> };
+
+const handle = (req: Request, ctx: Ctx) =>
+  withApi(async () => {
+    const u = requireUser(req);
+    const { action } = await ctx.params;
+    return editorRoute(req, action, getStore(), u);
+  });
+
+export const GET = handle;
+export const POST = handle;

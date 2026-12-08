@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { checkSlug, publishSite, publicUrl } from '../publish';
+import { readPreview, loadState, renderPreview, saveSite, uploadImage, keys, readMeta } from '../sites';
+import { serveSite } from '../serve';
+import { tempStore } from './helpers';
+
+const ENV = {};
+
+describe('사용자별 사이트 (남의 것 막기)', () => {
+  it('처음에는 첫 화면 예시(새봄학원)가 나온다', async () => {
+    const store = await tempStore();
+    const s = await loadState(store, 'alice01');
+    expect(s.has).toBe(true);
+    expect(JSON.stringify(s.academy)).toContain('새봄');
+  });
+
+  it('한 사람이 고친 내용은 다른 사람 화면에 나오지 않는다', async () => {
+    const store = await tempStore();
+    const a = await loadState(store, 'alice01');
+    const edited = { ...a.site, 페이지: [{ id: 'home', 제목: '앨리스 전용 홈', 섹션: [] }] };
+    expect((await saveSite(store, 'alice01', edited, a.academy)).ok).toBe(true);
+
+    const bob = await loadState(store, 'bobby01');
+    expect(JSON.stringify(bob.site)).not.toContain('앨리스 전용 홈');
+    const alice = await loadState(store, 'alice01');
+    expect(JSON.stringify(alice.site)).toContain('앨리스 전용 홈');
+  });
+
+  it('사진은 올린 사람만 본다 (남의 사진 경로로는 못 받는다)', async () => {
+    const store = await tempStore();
+    await loadState(store, 'alice01');
+    const up = await uploadImage(store, 'alice01', 'my photo.png', new Uint8Array([137, 80, 78, 71]));
+    expect(up.path).toBe('images/my-photo.png');
+
+    expect(await readPreview(store, 'alice01', up.path)).not.toBeNull();
+    expect(await readPreview(store, 'bobby01', up.path)).toBeNull();
+    expect(await readPreview(store, 'bobby01', '../alice01/images/my-photo.png')).toBeNull();
+  });
+
+  it('사진 이름이 겹치면 번호를 붙이고, 확장자가 아니면 거부한다', async () => {
+    const store = await tempStore();
+    const bytes = new Uint8Array([1, 2, 3]);
+    expect((await uploadImage(store, 'alice01', 'a.jpg', bytes)).path).toBe('images/a.jpg');
+    expect((await uploadImage(store, 'alice01', 'a.jpg', bytes)).path).toBe('images/a-2.jpg');
+    await expect(uploadImage(store, 'alice01', 'evil.html', bytes)).rejects.toMatchObject({ status: 400 });
+    await expect(uploadImage(store, 'alice01', 'a.png', new Uint8Array())).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('미리보기는 사용자의 미리보기 자리에 저장돼 다시 읽힌다', async () => {
+    const store = await tempStore();
+    const s = await loadState(store, 'alice01');
+    const r = await renderPreview(store, 'alice01', s.site, s.academy);
+    expect(r.ok).toBe(true);
+    const index = await readPreview(store, 'alice01', 'index.html');
+    expect(index).not.toBeNull();
+    expect(new TextDecoder().decode(index!.body)).toContain('<html');
+    expect(await readPreview(store, 'bobby01', 'index.html')).toBeNull();
+  });
+
+  it('검사에 걸리는 내용은 저장하지 않는다', async () => {
+    const store = await tempStore();
+    const s = await loadState(store, 'alice01');
+    const broken = { 스타일: {}, 페이지: 'not-a-list' };
+    const r = await saveSite(store, 'alice01', broken, s.academy);
+    expect(r.ok).toBe(false);
+    expect(r.errors?.length).toBeGreaterThan(0);
+    const again = await loadState(store, 'alice01');
+    expect(JSON.stringify(again.site)).not.toContain('not-a-list');
+  });
+});
+
+describe('공개와 다시 공개', () => {
+  it('공개하면 정적 파일이 생기고, 밖에서 읽을 수 있다', async () => {
+    const store = await tempStore();
+    await loadState(store, 'alice01');
+    const r = await publishSite(store, 'alice01', 'soo-academy', { env: ENV });
+    expect(r.slug).toBe('soo-academy');
+    expect(r.mode).toBe('local');
+    expect(await store.get(keys.published('soo-academy', 'index.html'))).not.toBeNull();
+    expect((await store.list(keys.publishedPrefix('soo-academy'))).some((k) => k.endsWith('style.css'))).toBe(true);
+
+    const res = await serveSite(store, 'soo-academy', '');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(await serveSite(store, 'soo-academy', 'no-such-page')).toBeInstanceOf(Response);
+    expect((await serveSite(store, 'soo-academy', 'no-such-page')).status).toBe(404);
+    expect((await serveSite(store, 'nobody-here', '')).status).toBe(404);
+    expect((await serveSite(store, 'soo-academy', '../../users/alice01')).status).toBe(404);
+  });
+
+  it('다시 공개하면 같은 주소에 새 내용이 반영된다', async () => {
+    const store = await tempStore();
+    const s = await loadState(store, 'alice01');
+    await publishSite(store, 'alice01', 'soo-academy', { env: ENV });
+    const before = new TextDecoder().decode(await store.get(keys.published('soo-academy', 'index.html')) ?? new Uint8Array());
+
+    const changed = { ...s.site, 페이지: [{ id: 'home', 제목: '바뀐 홈', 섹션: [{ type: '상단메뉴', variant: 1 }, { type: '푸터', variant: 1 }] }] };
+    await saveSite(store, 'alice01', changed, s.academy);
+    const again = await publishSite(store, 'alice01', 'soo-academy', { env: ENV });
+    expect(again.slug).toBe('soo-academy');
+    const after = new TextDecoder().decode(await store.get(keys.published('soo-academy', 'index.html')) ?? new Uint8Array());
+    expect(after).not.toBe(before);
+    expect(after).toContain('바뀐 홈');
+    expect((await readMeta(store, 'alice01')).slug).toBe('soo-academy');
+  });
+
+  it('한 번 정한 주소는 바꿔서 공개할 수 없다', async () => {
+    const store = await tempStore();
+    await publishSite(store, 'alice01', 'first-name', { env: ENV });
+    await expect(publishSite(store, 'alice01', 'second-name', { env: ENV })).rejects.toMatchObject({ status: 400 });
+    expect((await checkSlug(store, 'alice01', 'second-name')).ok).toBe(false);
+  });
+
+  it('다른 사람이 쓰는 주소로 공개하면 막히고, 그 주소의 파일은 바뀌지 않는다', async () => {
+    const store = await tempStore();
+    await publishSite(store, 'alice01', 'taken-name', { env: ENV });
+    const before = await store.get(keys.published('taken-name', 'index.html'));
+    await loadState(store, 'bobby01');
+    await expect(publishSite(store, 'bobby01', 'taken-name', { env: ENV })).rejects.toMatchObject({ status: 409 });
+    expect(await store.get(keys.published('taken-name', 'index.html'))).toEqual(before);
+    expect((await readMeta(store, 'bobby01')).slug).toBeNull();
+  });
+
+  it('운영이면 주소는 https, 로컬이면 http://<slug>.localhost:<포트>', () => {
+    expect(publicUrl('soo', '3000', {})).toBe('http://soo.localhost:3000');
+    expect(publicUrl('soo', '3000', { VERCEL: '1', ROOT_DOMAIN: 'webay.art' })).toBe('https://soo.webay.art');
+  });
+});
