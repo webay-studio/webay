@@ -1,0 +1,19 @@
+{
+  "name": "@webay/site-builder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "학원 홈페이지 블록 조립기 (사이트.json + 학원.json → 정적 HTML). 웹 앱의 편집기 뒷단이 쓴다.",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./src/*": "./src/*",
+    "./editor/*": "./editor/*"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

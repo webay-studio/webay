@@ -1,0 +1,58 @@
+// 편집기 API 의 분기: 기존 editor/server.js 와 같은 이름·같은 요청/응답 모양.
+// export·reveal 은 웹에서 필요 없어 뺐다(저장 후 공개를 쓴다).
+import { ApiError } from './errors';
+import { readBytes, readJson } from './http';
+import type { Store } from './store/types';
+import * as sites from './sites';
+
+const ROUTES: Record<string, 'GET' | 'POST'> = {
+  schema: 'GET',
+  state: 'GET',
+  designs: 'GET',
+  reset: 'POST',
+  'design-previews': 'POST',
+  'design-apply': 'POST',
+  render: 'POST',
+  thumb: 'POST',
+  upload: 'POST',
+  save: 'POST',
+};
+
+export async function editorRoute(req: Request, action: string, store: Store, u: string): Promise<Response> {
+  const method = ROUTES[action];
+  if (!method) throw new ApiError(404, '없는 기능이에요.');
+  if (req.method !== method) throw new ApiError(405, '지원하지 않는 요청 방식이에요.');
+  switch (action) {
+    case 'schema':
+      return Response.json(sites.schema());
+    case 'state':
+      return Response.json(await sites.loadState(store, u));
+    case 'reset':
+      return Response.json(await sites.resetSite(store, u));
+    case 'designs':
+      return Response.json(sites.designs());
+    case 'design-previews': {
+      const b = await readJson(req);
+      return Response.json(sites.designPreviews(b.site, b.academy, b.ids));
+    }
+    case 'design-apply': {
+      const b = await readJson(req);
+      return Response.json(sites.designApply(b.site, b.id, { 영역순서: b.영역순서, 지워도됨: b.지워도됨 }));
+    }
+    case 'render': {
+      const b = await readJson(req);
+      return Response.json(await sites.renderPreview(store, u, b.site, b.academy));
+    }
+    case 'thumb':
+      return Response.json(await sites.thumbs(await readJson(req)));
+    case 'upload': {
+      const name = new URL(req.url).searchParams.get('name') ?? 'image.png';
+      return Response.json(await sites.uploadImage(store, u, name, await readBytes(req)));
+    }
+    case 'save': {
+      const b = await readJson(req);
+      return Response.json(await sites.saveSite(store, u, b.site, b.academy));
+    }
+  }
+  throw new ApiError(404, '없는 기능이에요.');
+}

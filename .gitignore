@@ -9,3 +9,6 @@ coverage/
 *.tsbuildinfo
 .env*
 !.env.example
+
+# 로컬 저장소 (STORE=file) 데이터
+.data/

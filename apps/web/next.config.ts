@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
     ],
   },
   output: 'standalone',
-  transpilePackages: ['@webay/ui', 'motion'],
+  transpilePackages: ['@webay/ui', '@webay/site-builder', 'motion'],
   webpack: (config, {dev}) => {
     if (dev && process.env.DISABLE_HMR === 'true') {
       config.watchOptions = {
