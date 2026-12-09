@@ -5,7 +5,10 @@ import { mimeOf, isSafeRelPath } from './files';
 import { keys } from './sites';
 import type { Store } from './store/types';
 
-const CACHE = 'public, max-age=0, must-revalidate';
+// CDN은 60초 동안 저장본을 들고 있고(s-maxage), 그 뒤에도 옛 내용을 잠깐 보여 주며 새 내용을 다시 받는다(stale-while-revalidate).
+// 그래서 다시 공개하면 1분 안에 새 내용이 보인다. 사진도 같은 값을 쓴다: 같은 주소에 다른 사진이 덮어써지거나
+// 지웠다가 같은 이름으로 다시 올라올 수 있어(sites.ts·academy/repository.ts), 사진만 길게 캐시하면 옛 사진이 오래 남는다.
+const CACHE ='public, max-age=0, s-maxage=60, stale-while-revalidate=86400';
 
 /** 찾는 순서: 정확한 파일 → 확장자 없으면 <경로>.html → <경로>/index.html. 폴더 끝은 index.html. */
 export function candidatesOf(rel: string): string[] {

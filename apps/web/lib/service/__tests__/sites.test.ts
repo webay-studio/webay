@@ -82,6 +82,9 @@ describe('공개와 다시 공개', () => {
     const res = await serveSite(store, 'soo-academy', '');
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=60, stale-while-revalidate=86400');
+    const css = await serveSite(store, 'soo-academy', 'style.css');
+    expect(css.headers.get('cache-control')).toContain('s-maxage=60');
     expect(await serveSite(store, 'soo-academy', 'no-such-page')).toBeInstanceOf(Response);
     expect((await serveSite(store, 'soo-academy', 'no-such-page')).status).toBe(404);
     expect((await serveSite(store, 'nobody-here', '')).status).toBe(404);
