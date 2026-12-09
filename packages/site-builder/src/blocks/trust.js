@@ -79,7 +79,7 @@ export const 강사소개 = {
 .sec-teachers .tr-lead { margin-bottom: 24px; }
 .sec-teachers .tr-lead .tc { font-size: 1.1rem; }
 .sec-teachers .tr-lead .tc img, .sec-teachers .tr-lead .tc .ph { width: 220px; }
-.tc { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+.tc { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
 .tc img, .tc .ph { width: 100%; aspect-ratio: 1/1; object-fit: cover; background: var(--brand-soft); display: flex; align-items: center; justify-content: center; font-size: 3rem; color: var(--brand); font-weight: 800; }
 .tc-body { padding: 16px 18px; }
 .tc h4 { margin: 0 0 6px; font-size: 1.15rem; }
@@ -178,7 +178,7 @@ export const 합격실적 = {
 .sec-results .rs-num b { display: block; font-size: 2.6rem; color: var(--brand); line-height: 1.2; }
 .sec-results .rs-num span { color: var(--muted); }
 .sec-results .tr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
-.sec-results .rs-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+.sec-results .rs-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
 .sec-results .rs-card h4 { margin: .3em 0; font-size: 1.1rem; }
 .sec-results .rs-card b { color: var(--brand); font-size: 1.6rem; }
 .sec-results .rs-card p { margin: .3em 0 0; color: var(--muted); }
@@ -267,7 +267,7 @@ export const 후기 = {
 .sec-reviews .rv { margin: 0; }
 .sec-reviews .rv1 { background: var(--brand-soft); border-radius: var(--radius); padding: 18px 20px; position: relative; }
 .sec-reviews .rv1::after { content: ''; position: absolute; left: 28px; bottom: -10px; border: 10px solid transparent; border-top-color: var(--brand-soft); border-bottom: 0; }
-.sec-reviews .rv2 { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+.sec-reviews .rv2 { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
 .sec-reviews .rv p { margin: .4em 0; }
 .sec-reviews .rv footer { color: var(--muted); font-size: .88rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sec-reviews .rv3 { border-bottom: 1px solid var(--line); padding: 10px 0; margin: 0; }
@@ -366,7 +366,7 @@ export const 갤러리 = {
 .sec-gallery .gl-row figcaption { margin: 0; font-size: 1rem; color: var(--text); }
 .sec-gallery .gl-stack { display: grid; gap: 26px; }
 .sec-gallery .gl-stack img { aspect-ratio: 16 / 9; }
-.sec-gallery .gl-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px; }
+.sec-gallery .gl-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px; }
 .sec-gallery .gl-card img { border-radius: calc(var(--radius) - 2px); }
 @media (max-width: 900px) { .sec-gallery .gl-five { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .sec-gallery .gl-three, .sec-gallery .gl-five { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sec-gallery .gl-row { grid-template-columns: 1fr; } }`,
@@ -438,12 +438,12 @@ export const 지도 = {
 .sec-map .mp-way { width: 100%; }
 @media (max-width: 700px) { .sec-map .mp-two { grid-template-columns: 1fr; } }
 .sec-map .mp-cells { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 18px; }
-.sec-map .mp-cell { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+.sec-map .mp-cell { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
 .sec-map .mp-cell b { display: block; color: var(--brand); font-size: .85rem; }
 .sec-map .mp-cell span { font-size: .95rem; }
 .sec-map .mp-grid { display: grid; gap: 14px; }
 .sec-map .mp-2x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }
-.sec-map .mp-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px 24px; }
+.sec-map .mp-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px 24px; }
 .sec-map .mp-hero { position: relative; min-height: 420px; display: flex; align-items: flex-end; border-radius: var(--radius); overflow: hidden; background: var(--brand-soft); }
 .sec-map .mp-bgimg { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; object-fit: cover; }
 .sec-map .mp-over { position: relative; margin: 24px; padding: 20px 22px; max-width: 520px; background: rgba(255, 255, 255, .95); border-radius: var(--radius); }

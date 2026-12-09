@@ -45,7 +45,7 @@ export const 커리큘럼 = {
 .sec-curri ol { list-style: none; margin: 0; padding: 0; }
 .sec-curri .cu-stairs li { display: flex; gap: 14px; align-items: flex-start; background: var(--brand-soft); border-radius: var(--radius); padding: 14px 18px; margin-bottom: 10px; }
 .sec-curri .cu-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
-.sec-curri .cu-cards article { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+.sec-curri .cu-cards article { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
 .sec-curri .cu-cards .no { margin-bottom: 10px; }
 .sec-curri .cu-line { position: relative; padding-left: 8px; }
 .sec-curri .cu-line::before { content: ''; position: absolute; left: calc(1.1em + 8px); top: 10px; bottom: 10px; width: 3px; background: var(--line); }
@@ -62,10 +62,10 @@ export const 커리큘럼 = {
 .sec-curri .cu-grid .tc { padding: 16px 0 0; border-top: 3px solid var(--brand); }
 .sec-curri .cu-grid .no { margin-bottom: 8px; }
 .sec-curri .cu-tint { background: var(--brand-soft); border-top: 0 !important; border-radius: var(--radius); padding: 20px !important; }
-.sec-curri .cu-box { background: #fff; border: 1px solid var(--line); border-top: 0 !important; border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px !important; }
+.sec-curri .cu-box { background: var(--surface); border: 1px solid var(--line); border-top: 0 !important; border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px !important; }
 .sec-curri .cu-grid .ph.cu-top { aspect-ratio: 16 / 9; margin-bottom: 12px; }
 .sec-curri .cu-five { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-.sec-curri .cu-mini { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+.sec-curri .cu-mini { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
 .sec-curri .cu-mini h4 { margin: 6px 0 0; font-size: 1rem; }
 .sec-curri .cu-band li { display: flex; gap: 14px; align-items: flex-start; background: linear-gradient(120deg, var(--brand-soft), #fff); border-radius: var(--radius); padding: 16px 20px; margin-bottom: 10px; }
 .sec-curri.v13 .cu-band { padding: 0; }`,
@@ -126,7 +126,7 @@ export const 시간표 = {
 .sec-timetable .tt-cell { background: var(--brand-soft); border-radius: calc(var(--radius) / 2); padding: 8px 10px; margin-bottom: 8px; display: grid; font-size: .9rem; }
 .sec-timetable .tt-cell em { color: var(--muted); font-style: normal; font-size: .85em; }
 .sec-timetable .tt-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
-.sec-timetable .tt-cards article { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+.sec-timetable .tt-cards article { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
 .sec-timetable h4 { margin: 0 0 6px; }
 .sec-timetable .tt-list { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--text); }
 .sec-timetable .tt-list li { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 12px 4px; border-bottom: 1px solid var(--line); }
@@ -138,7 +138,7 @@ export const 시간표 = {
 .sec-timetable .tt-rows em { color: var(--muted); font-style: normal; }
 .sec-timetable .tt-ph { flex: none; width: 96px; height: 96px; border-radius: var(--radius); background: linear-gradient(135deg, var(--brand-soft), #eef1f5); }
 .sec-timetable .tt-grid { display: grid; gap: 20px; }
-.sec-timetable .tt-box { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
+.sec-timetable .tt-box { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; }
 .sec-timetable .tt-flat { border-top: 3px solid var(--brand); padding-top: 14px; }
 .sec-timetable .tt-box h4, .sec-timetable .tt-flat h4 { margin: 0 0 6px; }
 .sec-timetable .tt-center { list-style: none; margin: 0; padding: 0; }
@@ -188,7 +188,7 @@ export const 수강료 = {
 .sec-fees .amt { font-weight: 800; color: var(--brand); }
 .sec-fees small { color: var(--muted); }
 .sec-fees .fe-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 20px; }
-.sec-fees .fe-cards article { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 24px; text-align: center; }
+.sec-fees .fe-cards article { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 24px; text-align: center; }
 .sec-fees .fe-cards h4 { margin: 0 0 8px; }
 .sec-fees .fe-cards .amt { font-size: 1.8rem; }
 .sec-fees .fe-cards .cnt { color: var(--muted); }
@@ -274,7 +274,7 @@ export const 학원소개 = {
 .sec-about .ab-two:not(:has(.ab-img)) { grid-template-columns: 1fr; }
 .sec-about .ab-img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: var(--radius); }
 .sec-about .ab-feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; margin-top: 20px; }
-.sec-about .ab-feats article { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; }
+.sec-about .ab-feats article { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; }
 .sec-about .ab-feats h4 { margin: 0 0 4px; font-size: 1.1rem; }
 .sec-about .ab-feats p { margin: 0; color: var(--muted); }
 .sec-about .ab-feats .ic { display: inline-flex; width: 2.4em; height: 2.4em; border-radius: 50%; background: var(--brand-soft); color: var(--brand); align-items: center; justify-content: center; font-weight: 800; margin-bottom: 10px; }

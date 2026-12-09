@@ -33,11 +33,11 @@ export async function editorRoute(req: Request, action: string, store: Store, u:
       return Response.json(sites.designs());
     case 'design-previews': {
       const b = await readJson(req);
-      return Response.json(sites.designPreviews(b.site, b.academy));
+      return Response.json(sites.designPreviews(b.site, b.academy, b.ids));
     }
     case 'design-apply': {
       const b = await readJson(req);
-      return Response.json(sites.designApply(b.site, b.id));
+      return Response.json(sites.designApply(b.site, b.id, { 영역순서: b.영역순서, 지워도됨: b.지워도됨 }));
     }
     case 'render': {
       const b = await readJson(req);

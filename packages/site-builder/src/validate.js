@@ -1,11 +1,12 @@
 import { REGISTRY } from './blocks/index.js';
 import { checkStyle } from './style.js';
+import { SECTION_COMMON_INPUTS, checkCommonProp } from './blocks/common.js';
 import { findRefs, isPlainObject } from './util.js';
 
 // 학원.json에서 쓸 수 있는 항목 이름 (문서 3-3)
 export const ACADEMY_KEYS = ['이름', '과목', '로고', '전화', '주소', '운영시간', '카카오채널', 'SNS', '소개', '특징', '강사', '커리큘럼', '시간표', '수강료', '실적', '후기', '사진', '영상', '공지', '자료'];
 const ACADEMY_LISTS = ['과목', 'SNS', '특징', '강사', '커리큘럼', '시간표', '수강료', '실적', '후기', '사진', '영상', '공지', '자료'];
-const SECTION_KEYS = ['type', 'variant', 'props', 'show', 'id'];
+const SECTION_KEYS = ['type', 'variant', 'props', '디자인값', 'show', 'id'];
 
 export function validateAcademy(a) {
   const p = [];
@@ -35,15 +36,15 @@ function checkRefs(value, where, out) {
   else if (isPlainObject(value)) for (const [k, v] of Object.entries(value)) checkRefs(v, `${where}.${k}`, out);
 }
 
-function checkPropType(def, key, val, where, out) {
+function checkPropType(def, key, val, where, out, field = 'props') {
   if (typeof val === 'string' && findRefs(val).length) return;
-  if (def.options && !def.options.includes(val)) return out.push(`${where} › props.${key}: ${JSON.stringify(val)}은(는) 고를 수 없는 값입니다. 고를 수 있는 값: ${def.options.join(' / ')}`); // 참조는 값이 정해진 뒤에 쓰인다
+  if (def.options && !def.options.includes(val)) return out.push(`${where} › ${field}.${key}: ${JSON.stringify(val)}은(는) 고를 수 없는 값입니다. 고를 수 있는 값: ${def.options.join(' / ')}`); // 참조는 값이 정해진 뒤에 쓰인다
   const ok = {
     text: typeof val === 'string', longtext: typeof val === 'string', image: typeof val === 'string', link: typeof val === 'string',
     number: typeof val === 'number', boolean: typeof val === 'boolean', list: Array.isArray(val),
   }[def.type];
   const typeName = { text: '글자', longtext: '글자', image: '그림 파일 경로(글자)', link: '주소(글자)', number: '숫자', boolean: 'true/false', list: '[ ] 목록' }[def.type];
-  if (!ok) out.push(`${where} › props.${key}: ${typeName}여야 합니다 (지금 값: ${JSON.stringify(val)}).`);
+  if (!ok) out.push(`${where} › ${field}.${key}: ${typeName}여야 합니다 (지금 값: ${JSON.stringify(val)}).`);
 }
 
 export function validateSite(site, academy) {
@@ -77,16 +78,21 @@ export function validateSite(site, academy) {
       const vid = sec.variant ?? 1;
       if (!def.variants.some((v) => v.id === vid)) p.push(`${name}: variant ${JSON.stringify(sec.variant)}는 없습니다. 고를 수 있는 값: ${def.variants.map((v) => `${v.id}(${v.name})`).join(', ')}`);
       if (sec.show !== undefined && typeof sec.show !== 'boolean') p.push(`${name}: show는 true 또는 false여야 합니다.`);
-      if (sec.props !== undefined) {
-        if (!isPlainObject(sec.props)) return p.push(`${name}: props는 { } 객체여야 합니다.`);
-        for (const [k, v] of Object.entries(sec.props)) {
-          if (!(k in def.inputs)) p.push(`${name}: props.${k}는 없는 입력 항목입니다. 쓸 수 있는 항목: ${Object.keys(def.inputs).join(', ')}`);
-          else checkPropType(def.inputs[k], k, v, name, p);
+      // props(사용자 값)와 디자인값(디자인이 정한 값)은 같은 규칙으로 검사한다
+      for (const field of ['props', '디자인값']) {
+        const obj = sec[field];
+        if (obj === undefined) continue;
+        if (!isPlainObject(obj)) { p.push(`${name}: ${field}는 { } 객체여야 합니다.`); continue; }
+        for (const [k, v] of Object.entries(obj)) {
+          if (def.kind === 'section' && !(k in def.inputs) && k in SECTION_COMMON_INPUTS) { if (!(typeof v === 'string' && findRefs(v).length)) p.push(...checkCommonProp(k, v, name).map((m) => m.replace('› props.', `› ${field}.`))); }
+          else if (!(k in def.inputs)) p.push(`${name}: ${field}.${k}는 없는 입력 항목입니다. 쓸 수 있는 항목: ${[...Object.keys(def.inputs), ...(def.kind === 'section' ? Object.keys(SECTION_COMMON_INPUTS) : [])].join(', ')}`);
+          else checkPropType(def.inputs[k], k, v, name, p, field);
         }
-        checkRefs(sec.props, `${name} › props`, p);
+        checkRefs(obj, `${name} › ${field}`, p);
       }
       if (def.kind === 'atom' && sec.show !== false) {
-        for (const [k, d] of Object.entries(def.inputs)) if (d.required && !(sec.props && k in sec.props)) p.push(`${name}: 꼭 필요한 입력 "${k}"(${d.label})가 props에 없습니다.`);
+        const has = (k) => (sec.props && k in sec.props) || (isPlainObject(sec.디자인값) && k in sec.디자인값);
+        for (const [k, d] of Object.entries(def.inputs)) if (d.required && !has(k)) p.push(`${name}: 꼭 필요한 입력 "${k}"(${d.label})가 props에 없습니다.`);
       }
     });
   });

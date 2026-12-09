@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { buildSchema, tryRender, thumbDocs, oneDoc, pageList, DESIGNS, applyDesign } from '../editor/core.js';
+import { buildSchema, tryRender, thumbDocs, oneDoc, pageList, DESIGNS, applyDesign, designsPayload, designPreviews, designApply, RESEARCH_SITES } from '../editor/core.js';
 import { REGISTRY } from '../src/blocks/index.js';
 import { leavesOf, findLeaf, norm } from '../editor/public/data.js';
 import { validateAcademy, validateSite } from '../src/validate.js';
@@ -76,14 +76,32 @@ test('data.js: 값 찾기·글 수정 손잡이', () => {
   assert.equal(norm(' a \n b '), 'a b');
 });
 
-test('디자인 적용은 원본을 바꾸지 않고, 첫 디자인 모양은 첫 화면 예시와 같다', () => {
-  const first = DESIGNS[0];
-  const shapes = Object.fromEntries(FIRST_SITE.페이지[0].섹션.map((s) => [s.type, s.variant]));
-  for (const [type, v] of Object.entries(first.모양)) {
-    if (shapes[type] !== undefined) assert.equal(v, shapes[type], `${type}: 디자인 ${v} ≠ 예시 ${shapes[type]}`);
-  }
+test('디자인 적용은 원본을 바꾸지 않고, 적용한 대표색이 그대로 들어간다', () => {
   const before = JSON.stringify(FIRST_SITE);
   const next = applyDesign(FIRST_SITE, DESIGNS[1]);
   assert.equal(JSON.stringify(FIRST_SITE), before);
   assert.equal(next.스타일.대표색, DESIGNS[1].스타일.대표색);
+});
+
+test('디자인 목록: 등록된 디자인이 모두 나오고 묶음·칩·조사 곳 수가 붙는다', () => {
+  const p = designsPayload();
+  assert.equal(p.count, DESIGNS.length);
+  assert.equal(p.researchSites, RESEARCH_SITES);
+  assert.ok(p.designs.every((d) => d.묶음 && d.이름 && d.스타일));
+  assert.ok(p.chips.length > 0);
+});
+
+test('디자인 미리보기: ids 를 주면 그 디자인만, 빼면 전체를 같은 순서로 그린다', () => {
+  const all = designPreviews(FIRST_SITE, FIRST_ACADEMY, undefined, '/api/editor/preview/');
+  assert.equal(all.docs.length, DESIGNS.length);
+  const some = designPreviews(FIRST_SITE, FIRST_ACADEMY, [DESIGNS[1].id, DESIGNS[0].id], '/api/editor/preview/');
+  assert.deepEqual(some.ids, [DESIGNS[1].id, DESIGNS[0].id]);
+  assert.equal(some.docs.length, 2);
+  assert.match(some.docs[0], /<base href="\/api\/editor\/preview\/">/);
+});
+
+test('디자인 적용: 없는 디자인은 null, 기본 적용은 사이트를 돌려준다', () => {
+  assert.equal(designApply(FIRST_SITE, 'no-such-design'), null);
+  const r = designApply(FIRST_SITE, DESIGNS[0].id);
+  assert.ok(r.site && !r.warning);
 });

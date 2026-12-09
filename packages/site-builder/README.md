@@ -28,7 +28,7 @@ node src/cli.js edit [폴더] [--port 4174] [--no-open]
 4. 영역 사이의 **“＋ 영역 추가”** → 그림 미리보기가 큰 격자로 나오는 목록(강사 소개, 합격 실적 등)에서 고릅니다. 묶음 제목은 없습니다.
 5. **🎨 꾸미기**: 색 조합 8개·글꼴 4개 중에서 고릅니다(세부 값은 “더보기”).
 6. 자동 저장, 되돌리기/다시, **📦 홈페이지 파일로 내보내기**(`<폴더>/dist/`), 컴퓨터/휴대폰 보기 전환. **⋯ 처음부터**는 첫 화면 예시로 되돌립니다.
-- 디자인 목록(`editor/designs.js`)의 모양 번호는 모두 `src/blocks/`에 실제 있는 번호여야 하며, `test/editor.test.js`가 이를 검사합니다. 블록 정의(`src/blocks/`)는 지금처럼 자동으로 읽습니다. 화면용 쉬운 이름·설명·대표 그림 내용은 `editor/block-info.js`에서 블록마다 적습니다(없으면 블록 정의의 이름을 그대로 씁니다).
+- 디자인 목록(`editor/designs.js`가 `editor/designs/*.js`를 모음)의 모양 번호는 모두 `src/blocks/`에 실제 있는 번호여야 하며, `test/editor.test.js`가 이를 검사합니다. 블록 정의(`src/blocks/`)는 지금처럼 자동으로 읽습니다. 화면용 쉬운 이름·설명·대표 그림 내용은 `editor/block-info.js`에서 블록마다 적습니다(없으면 블록 정의의 이름을 그대로 씁니다).
 - 편집기는 내 컴퓨터(127.0.0.1)에서만 열리며 외부 패키지가 필요 없습니다. 코드: `editor/server.js`(API·미리보기), `editor/designs.js`(디자인 목록·적용), `editor/public/`(화면).
 - 실제 브라우저로 처음부터 끝까지 시험하고 캡처(`docs/screens/editor-*.png`)를 남기는 스크립트: `PW_DIR=<playwright-core 폴더> node editor/e2e/walkthrough.mjs` (npm test에는 포함되지 않음). 흐름: 첫 화면 → 디자인 바꾸기 → 글 고치기 → 영역 추가 → 꾸미기 → 휴대폰 → 내보내기 → 처음으로.
 
@@ -69,11 +69,20 @@ node src/cli.js edit <폴더> [--port 4174]      # 클릭 편집 화면
 | 배경 | 흰색 / 연한회색 / 연한대표색 |
 | 글꼴 | 고딕 / 명조 / 둥근고딕 (웹폰트는 불러오지 않고, 기기에 있는 글꼴로 대체) |
 | 글자크기 | 작게 / 보통 / 크게 |
-| 모서리 | 각지게 / 둥글게 / 많이둥글게 |
+| 모서리 | 각지게 / 둥글게 / 조금둥글게(16) / 많이둥글게 |
 | 그림자 | 없음 / 약하게 |
 | 간격 | 촘촘 / 보통 / 넉넉 |
 | 폭 | 좁게 / 보통 / 넓게 |
 | 섹션배경번갈아 | `true` 면 섹션 배경을 번갈아 칠함 |
+
+### 섹션 공통 props (모든 섹션 블록, 안 쓰면 지금 모양 그대로)
+| props | 값 | 하는 일 |
+|---|---|---|
+| `머리배치` | `위아래`(기본) / `왼쪽제목` | 넓은 화면에서 왼쪽에 제목, 오른쪽에 소개글 |
+| `바탕` | `흰색` / `미색` / `대표색` / `어두움` | 영역 하나의 바탕 톤. 대표색·어두움은 글·선·카드·버튼 색을 뒤집는다(대비 4.5:1 이상) |
+| `더보기` | `{ "글자": "과정 전체 보기", "링크": "course.html" }` | 영역 아래에 `글자 ↗` 링크 줄. 글자를 빼면 `자세히 보기` |
+
+바탕 규칙은 하나다: **섹션 `바탕` > 스타일 `다크영역` > 스타일 `바탕교차`·`섹션배경번갈아`**. 바탕을 고른 영역도 교차 순번은 세므로 나머지 영역의 교차는 그대로다.
 
 ## 학원.json
 꼭 필요: `이름`, `전화`, `주소`. 나머지는 선택: `과목`, `로고`, `운영시간`, `카카오채널`, `SNS`, `소개`, `사진`, `공지`, 그리고 앞으로 쓸 `특징`, `강사`, `커리큘럼`, `시간표`, `수강료`, `실적`, `후기`, `영상`.
@@ -143,6 +152,23 @@ node src/cli.js preview samples/시작용-입시교과
 - 블록 `warn(props)` — 켜져 있을 때 보여 줄 경고 글, `prepare(props, academy)` — 기본값 해석 뒤 값 보정(지도 링크).
 - 학원.json에 `자료` 항목 추가.
 
+## 여럿이 동시에 블록·모양 더하기 (TOP 10 작업)
+`src/blocks/index.js`가 `src/blocks/top10/w1-*.js` ~ `w9-*.js` 묶음 파일을 모아 등록합니다. 작업자는 **자기 묶음 파일 하나만** 고칩니다(파일을 새로 만들 때만 `index.js`에 import 한 줄).
+```js
+// src/blocks/top10/w3-features.js
+export default {
+  blocks: [ { type: '특장점', kind: 'section', slug: 'feat', label: '특장점', inputs: { ... }, variants: [ ... ], css: `...` } ],
+  shapes: [
+    { type: '학원소개', variants: [ { id: 11, name: '새 모양', html: (c) => c.wrap('…') } ], css: '.sec-about.v11 { … }' },
+    { type: '학원소개', variants: [ { id: 3, replace: true, name: '고친 3', html: (c) => c.wrap('…') } ] }, // 기존 모양 고치기
+  ],
+};
+```
+- `shapes`는 기존 블록(다른 묶음이 만든 새 블록 포함)에 모양과 CSS를 뒤에 붙입니다. 원래 블록 파일은 고치지 않습니다.
+- 블록 이름이나 모양 번호가 겹치면 등록할 때 바로 에러가 납니다(`npm test`에서 드러남). 기존 번호를 고치려면 `replace: true`.
+- 다른 곳에서 붙일 때는 `addShapes(REGISTRY, { type, variants, css }, '내 파일')`(`src/blocks/extend.js`).
+- 디자인(`editor/designs.js`)의 `모양` 값은 번호 하나 또는 배열입니다. 배열이면 한 페이지에서 그 종류가 나온 순서대로 쓰고, 모자라면 마지막 번호를 씁니다. 권장 섹션 구성은 `영역순서`입니다.
+
 ## 오류 안내
 틀린 곳은 한꺼번에 모아서 위치와 고칠 방법을 알려 줍니다. 예:
 ```
@@ -154,11 +180,36 @@ JSON 문법 오류(쉼표·괄호 빠짐)는 줄·칸 번호로 알려 줍니다
 
 ## 새 블록 추가하기
 1. `src/blocks/` 에 블록 정의 객체 하나를 만듭니다: `type`(이름), `kind`(`atom`/`section`), `slug`(CSS 클래스용 영문), `inputs`(입력 항목: 종류·필수·기본값 `{학원.xxx}`), `variants`(변형 번호·이름·`html(ctx)`), `css`.
-2. `src/blocks/atoms.js` 또는 `sections.js` 의 목록에 넣습니다. 이것만으로 검사·그리기·오류 안내·README 표 대상(목록)에 나타납니다.
+2. `src/blocks/atoms.js` 또는 `sections.js` 의 목록(TOP 10 작업은 `top10/` 묶음 파일)에 넣습니다. 이것만으로 검사·그리기·오류 안내·README 표 대상(목록)에 나타납니다.
 3. 색·글꼴·모서리는 직접 쓰지 말고 `var(--brand)`, `var(--radius)` 같은 변수를 씁니다.
 4. `test/` 에 테스트를 추가합니다 (모든 블록·변형은 자동으로 그려지는지 검사됨).
 
 `ctx` 로 쓸 수 있는 것: `ctx.props`(기본값·참조가 해석된 입력), `ctx.academy`, `ctx.atom(타입, 변형, props)`(원자 끼워 넣기), `ctx.wrap(안쪽HTML)`(섹션 틀).
+
+## 디자인 하나 만들기 (TOP 10 디자인 11종 작업)
+디자인 하나 = `editor/designs/<id>.js` 파일 하나입니다. `editor/designs.js`는 정해진 순서(`DESIGN_FILES`)로 모아 `DESIGNS`를 내보낼 뿐이라, 작업자는 **자기 디자인 파일 하나만** 고칩니다.
+설계표: [docs/plans/top10-designs-spec.md](../../docs/plans/top10-designs-spec.md) 4-2(최종 11종). 각 파일 맨 위 주석에 그 디자인의 조합 번호·스타일·첫 화면·영역 순서를 옮겨 두었습니다.
+
+| 순서 | 파일 | 조합 | 이어받은 옛 디자인 id |
+|---|---|---|---|
+| 1 | `charcoal.js` 숫자로 말하기 | 4 | charcoal (첫화면 예시와 같은 디자인) |
+| 2 | `navy.js` 반듯한 입시 | 1 | navy |
+| 3 | `deepgreen.js` 딥그린 실사 | 5 | deepgreen |
+| 4 | `burgundy.js` 후기로 증명 | 6 | brown (id가 brown → burgundy로 바뀜) |
+| 5 | `sky.js` 말하는 영어 | 7 | sky |
+| 6 | `black.js` 코딩 랩 | 2 | black |
+| 7 | `mint.js` 새싹 놀이터 | 남김(보완) | mint |
+| 8~11 | `olive.js` 아틀리에 · `yellow.js` 한눈에 쏙 · `mono.js` 강사 프로필 · `orange.js` 소식·지점 카드 | 3 · 8 · 9 · 10 | 없음 (새 디자인) |
+
+11종 모두 등록돼 있고, 옛 7종(`legacy/`)은 지웠습니다.
+
+1. 파일의 `스타일`·`모양`·`영역순서`를 채웁니다. 모양 번호와 영역순서의 블록은 `src/blocks/`에 실제 있어야 합니다(없는 번호면 `npm test`가 파일 이름과 함께 알려 줍니다).
+   - 영역순서 칸의 `props`(윗띠·바탕·라벨 등)는 섹션의 `디자인값`으로 들어갑니다. 홈에 그 종류 섹션이 이미 있어도 입혀지고, 그릴 때 `{ ...디자인값, ...props }`라 사용자가 고친 값이 이깁니다. 디자인을 바꾸면 디자인값은 새 디자인 것으로 통째로 바뀝니다.
+2. 찍어 봅니다: `node scripts/shot-design.mjs <id>` → `shots/design-<id>-pc.png`(1440×900 첫 화면), `-m.png`(390×844). 첫화면 예시(`samples/첫화면`)에 디자인과 영역순서를 입혀 맥 크롬 헤드리스로 찍습니다.
+3. 근거와 비교: `--compare` → `shots/design-<id>-compare.png`(왼쪽 우리 것, 오른쪽 근거 캡처). 근거는 파일의 `근거` 첫 칸이고 `--compare shots/xxxx/p0_s02.jpg`처럼 직접 줄 수 있습니다(경로는 `.prism/crawler-data/design-assets/` 기준, 폴더는 `PRISM_DESIGN_ASSETS`로 바꿈).
+4. 다 되면 `등록: true`로 바꿉니다. 그 순간 목록에 나옵니다(`조합`·`등록`·`대체`·`근거`는 파일 관리용이라 화면·API에는 나가지 않습니다).
+- **`charcoal`을 등록할 때만** `samples/첫화면/사이트.json`의 스타일·홈 모양도 새 디자인에 맞춰야 합니다(`DESIGNS[0]` = 첫화면 예시 검사).
+- `test/design-base.test.js`는 11종이 모두 등록돼 있는지 검사합니다.
 
 ## 폴더 구조
 ```
@@ -170,6 +221,8 @@ src/build.js      읽기·검사·내보내기
 src/preview.js    미리보기 서버 (휴대폰·PC 폭)
 src/blocks/       블록 정의 (atoms 원자 7, sections 뼈대 5, trust·info·extra 14, parts 공용 조각)
 editor/           클릭 편집 화면 (server.js, run.js, public/)
+editor/designs/   디자인 파일 (디자인 하나 = 파일 하나, 11종)
+scripts/          shot-design.mjs (디자인 첫 화면 캡처)
 samples/예시학원/  샘플 (사이트.json, 학원.json, images/)
 samples/시작용-*/  시작용 예시 4종
 ```

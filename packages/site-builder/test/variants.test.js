@@ -1,10 +1,10 @@
 // 변형 늘리기 준비: 모든 변형 렌더·모양 바꾸기 목록, usage(N곳 사용) 표시, 빈도순 정렬, 파라미터 변형 도우미.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REGISTRY } from '../src/blocks/index.js';
+import { REGISTRY, ALL_PACKS as PACKS } from '../src/blocks/index.js';
 import { renderBlock } from '../src/render.js';
 import { paramVariant, PARAM_CSS } from '../src/blocks/variants.js';
-import { buildSchema } from '../editor/core.js';
+import { buildSchema } from '../editor/server.js';
 import { usageLabel, sortByUsage, cleanUsage, COLOR_SETS, FONT_SETS } from '../editor/public/data.js';
 
 // 모든 섹션이 빈 목록 없이 그려지도록 내용이 채워진 학원 정보(site-builder.test.js 와 같은 모양)
@@ -26,7 +26,8 @@ const env = { academy, pages: [], page: { id: 'home', 제목: '홈' }, alt: fals
 const sections = [...REGISTRY.values()].filter((b) => b.kind === 'section');
 
 test('섹션 19종의 모든 변형이 렌더되고 모양 바꾸기 목록에 그대로 나온다', () => {
-  assert.equal(sections.length, 19);
+  // 기본 19종 + TOP 10 묶음(src/blocks/top10)이 더한 새 블록
+  assert.equal(sections.length, 19 + PACKS.flatMap(([, p]) => p.blocks ?? []).filter((b) => b.kind === 'section').length);
   const schema = buildSchema();
   for (const def of sections) {
     const shown = schema.blocks.find((b) => b.type === def.type);

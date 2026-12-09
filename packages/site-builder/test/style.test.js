@@ -72,3 +72,28 @@ test('색 조합 모음의 모든 대표색은 위 글자와 대비 4.5 이상�
     assert.ok(contrastRatio(text, c.대표색) >= 4.5, `${c.name} ${c.대표색} → ${text}`);
   }
 });
+
+test('숫자띠 강조:단위 — 단위만 보조색(흰 바탕 4.5 미만이면 대표색), 강조 없으면 그대로', async () => {
+  const { resolveColors } = await import('../src/style.js');
+  const { REGISTRY } = await import('../src/blocks/index.js');
+  const { renderBlock } = await import('../src/render.js');
+  const env = { academy: { 이름: '테스트학원' }, pages: [], page: { id: 'home', 제목: '홈' }, alt: false, inner: false };
+  const 항목 = [{ 숫자: '96', 단위: '%', 라벨: '재등록률' }];
+  // 단위 강조면 st-unit-em, 아니면 붙지 않는다 (기존 모양 그대로)
+  assert.match(renderBlock('숫자띠', 1, { 항목, 강조: '단위' }, env), /st-num st-unit-em"><b>96<\/b><span>%<\/span>/);
+  assert.match(renderBlock('숫자띠', 1, { 항목 }, env), /class="st-num"><b>96<\/b><span>%<\/span>/);
+  // 단위 글자는 --accent-text, 기본 단위·숫자 색 규칙은 그대로
+  const css = REGISTRY.get('숫자띠').css;
+  assert.match(css, /\.st-num\.st-unit-em span \{ color: var\(--accent-text, var\(--brand-text\)\); \}/);
+  assert.match(css, /\.st-num span \{[^}]*color: var\(--text\);/);
+  // 대비 충분한 보조색(보라)은 그대로, 흐린 보조색(노랑)은 대표색 글자색으로
+  const ok = resolveColors({ 대표색: '#191f28', 보조색: '#6a3df0' });
+  assert.ok(contrastRatio('#6a3df0', '#ffffff') >= 4.5);
+  assert.equal(ok.accentText, '#6a3df0');
+  assert.match(styleCss({ 대표색: '#191f28', 보조색: '#6a3df0' }), /--accent-text: #6a3df0;/);
+  const weak = resolveColors({ 대표색: '#191f28', 보조색: '#ffd400' });
+  assert.ok(contrastRatio(weak.accent, '#ffffff') < 4.5);
+  assert.equal(weak.accentText, weak.brandText);
+  // 보조색이 없으면 대표색 글자색
+  assert.equal(resolveColors({ 대표색: '#191f28' }).accentText, resolveColors({ 대표색: '#191f28' }).brandText);
+});

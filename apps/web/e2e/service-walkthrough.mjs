@@ -131,6 +131,11 @@ try {
 
   // 디자인 하나 바꾸기
   await editor(a).getByRole('button', { name: '✨ 디자인 바꾸기' }).click();
+  // 디자인 목록은 서버가 세는 개수(등록된 디자인 전부)만큼 나와야 한다
+  const expectDesigns = (await (await a.request.get(`${BASE}/api/editor/designs`)).json()).count;
+  await editor(a).locator('#designs button.design').first().waitFor();
+  assert.equal(await editor(a).locator('#designs button.design').count(), expectDesigns, '편집 화면 디자인 개수가 등록 개수와 달라요');
+  await shot(a, 'service-flow-02b-디자인-목록.png');
   const designSaved = a.waitForResponse((r) => r.url().includes('/api/editor/save') && r.request().method() === 'POST');
   await editor(a).locator('#designs button.design:not(.on)').first().click();
   assert.equal((await designSaved).status(), 200);
@@ -162,6 +167,23 @@ try {
   assert.ok((await pubPage.innerText('body')).includes(TITLE_1), '처음 공개 주소에 고친 글이 없어요');
   log(`5 ${SITE}/ 에서 고친 글 확인 OK`);
   await siteA.close();
+
+  // 휴대폰(390px) 공개 사이트: ☰ 로 접고 펼친다
+  const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  const phone = await phoneCtx.newPage();
+  watch(phone);
+  await phone.goto(SITE + '/');
+  const menuBtn = phone.locator('.sec-nav .fold-btn').first();
+  await menuBtn.waitFor();
+  assert.equal(await menuBtn.getAttribute('aria-expanded'), 'false', '휴대폰 메뉴가 처음부터 펼쳐져 있어요');
+  await phone.screenshot({ path: path.join(SHOTS, 'phone-390-01-접힘.png') });
+  await menuBtn.click();
+  await phone.waitForFunction(() => document.querySelector('.sec-nav .fold-btn')?.getAttribute('aria-expanded') === 'true');
+  await phone.screenshot({ path: path.join(SHOTS, 'phone-390-02-펼침.png') });
+  await menuBtn.click();
+  assert.equal(await menuBtn.getAttribute('aria-expanded'), 'false', '☰ 를 다시 눌러도 접히지 않아요');
+  await phoneCtx.close();
+  log('5b 휴대폰 390px ☰ 접기·펼치기 OK');
 
   // 로그아웃 → 다시 로그인
   await a.locator('button.my-logout').click();
@@ -239,9 +261,15 @@ try {
   bBanner.props.제목 = TITLE_B;
   const bRes = await apiB.post(BASE + '/api/editor/save', { data: { site: bSite, academy: bAcademy } });
   assert.equal((await bRes.json()).ok, true, 'B 저장 실패');
-  const aPub = await (await fetch(SITE + '/')).text();
+  // 브라우저로 A 의 공개 주소를 다시 열어 확인한다 (Node fetch 는 *.localhost 를 못 찾는 환경이 있다)
+  const siteCheck = await newCtx();
+  const aPage = await siteCheck.newPage();
+  watch(aPage);
+  await aPage.goto(SITE + '/');
+  const aPub = await aPage.innerText('body');
   assert.ok(!aPub.includes('B가 바꾼 글'), 'B 의 저장이 A 의 공개 사이트에 나타남');
   assert.ok(aPub.includes(TITLE_2), 'A 공개 사이트에 A 의 최신 글이 없음');
+  await siteCheck.close();
   log('11 원장 B: 로그인 없는 요청 401, A 주소 409, 금지어 400, B 저장은 A 사이트에 안 보임 OK');
 
   assert.deepEqual(pageErrors, [], `브라우저 오류: ${pageErrors.join(' | ')}`);

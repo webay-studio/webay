@@ -1,5 +1,5 @@
 // 학원 홈페이지 만들기 — 누구나 쓰는 편집 화면. 블록 목록·입력 칸은 /api/schema(= src/blocks 정의)에서 자동으로 읽는다.
-import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel } from './data.js';
+import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape, freeShapesLine, surveyLabel, designHeadline, designMatches } from './data.js';
 
 const $app = document.getElementById('app');
 const el = (tag, attrs = {}, ...kids) => {
@@ -27,7 +27,8 @@ let lastKey = '', lastAt = 0, saveTimer, renderTimer;
 const snap = () => JSON.stringify({ site, academy });
 function act(fn, { key = '', panel = true } = {}) {
   const now = Date.now();
-  if (!(key && key === lastKey && now - lastAt < 1500)) { undoStack.push(snap()); if (undoStack.length > 150) undoStack.shift(); }
+  // 같은 key 는 1.5초 안이면 한 번의 되돌리기로 묶는다. 'flip:' (같은 영역 모양 넘기기)는 사이에 다른 일이 없으면 시간과 상관없이 묶는다.
+  if (!(key && key === lastKey && (key.startsWith('flip:') || now - lastAt < 1500))) { undoStack.push(snap()); if (undoStack.length > 150) undoStack.shift(); }
   lastKey = key; lastAt = now; redoStack.length = 0;
   fn();
   afterChange(panel);
@@ -74,30 +75,71 @@ function showEditor() {
   if (S.designsOpen) openDesigns();
 }
 
-// ───────── 디자인 바꾸기: 가로로 넘기는 큰 썸네일 줄 (분류 없음) ─────────
-let designList = null, designHolders = [], designBtns = [], designTimer;
+// ───────── 디자인 바꾸기: 묶음 칩 + 가로로 넘기는 큰 썸네일 줄 ─────────
+// 디자인이 많아도(수십 개) 매끄럽게: 썸네일은 화면에 보이는(곧 보일) 것만, 몇 개씩 나눠 그린다.
+let designList = null, designInfo = null, designFilter = null, designHolders = [], designBtns = [], designTimer, designObs;
+let designVer = 0, designDrawn = [], designBusy = false, designAgain = false;
+const designVisible = new Set();
 async function toggleDesigns() {
   S.designsOpen = !S.designsOpen;
   buildTop();
-  if (S.designsOpen) openDesigns(); else document.getElementById('designs')?.replaceChildren();
+  if (S.designsOpen) openDesigns(); else { designObs?.disconnect(); designVisible.clear(); document.getElementById('designs')?.replaceChildren(); }
 }
 async function openDesigns() {
   const box = document.getElementById('designs'); if (!box) return;
-  designList ??= (await api('/api/designs')).designs;
-  designHolders = designList.map(() => el('div', { class: 'thumb' }));
-  designBtns = designList.map((d, k) => el('button', { class: 'design', title: '눌러서 이 디자인으로 바꿔요 (내용은 그대로예요)', onclick: () => useDesign(d) }, designHolders[k], el('div', { class: 'nm' }, d.이름)));
-  box.replaceChildren(...designBtns);
-  markDesigns(); fillDesigns();
+  if (!designList) { designInfo = await api('/api/designs'); designList = designInfo.designs; }
+  designHolders = designList.map(() => el('div', { class: 'thumb' }, el('div', { class: 'loading' }, '미리보기 준비 중…')));
+  designDrawn = designList.map(() => -1);
+  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: '눌러서 이 디자인으로 바꿔요 (내용은 그대로예요)', onclick: () => useDesign(d) }, designHolders[k], el('div', { class: 'nm' }, d.이름)));
+  const row = el('div', { class: 'drow' }, ...designBtns);
+  box.replaceChildren(el('div', { class: 'dhead' }, el('b', { class: 'dtitle' }, designHeadline(designInfo)), el('div', { class: 'chips' }, designChips())), row);
+  designObs?.disconnect(); designVisible.clear();
+  // 줄 안에서 보이는(양옆 한 장쯤 미리) 디자인만 그린다
+  designObs = new IntersectionObserver((ents) => {
+    for (const e of ents) { const k = designBtns.indexOf(e.target); if (e.isIntersecting) designVisible.add(k); else designVisible.delete(k); }
+    drawVisibleDesigns();
+  }, { root: row, rootMargin: '0px 320px' });
+  designBtns.forEach((b) => designObs.observe(b));
+  showDesignFilter(); markDesigns();
+}
+function designChips() {
+  const chip = (label, f, n) => el('button', { class: `chip${sameFilter(designFilter, f) ? ' on' : ''}`, onclick: () => { designFilter = f; showDesignFilter(); } }, `${label} ${n}`);
+  const out = [chip('전체', null, designInfo.count)];
+  let axis = '';
+  for (const c of designInfo.chips ?? []) {
+    if (c.축 !== axis) { axis = c.축; out.push(el('span', { class: 'axis' }, c.축)); }
+    out.push(chip(c.이름, { 축: c.축, 이름: c.이름 }, c.수));
+  }
+  return out;
+}
+const sameFilter = (a, b) => (a?.축 ?? '') === (b?.축 ?? '') && (a?.이름 ?? '') === (b?.이름 ?? '');
+function showDesignFilter() {
+  designList.forEach((d, k) => { designBtns[k].hidden = !designMatches(d, designFilter); });
+  document.querySelector('#designs .chips')?.replaceChildren(...designChips());
+  const row = document.querySelector('#designs .drow'); if (row) row.scrollLeft = 0;
 }
 // 지금 스타일과 같은 디자인을 강조한다
 function markDesigns() {
   designList?.forEach((d, k) => designBtns[k]?.classList.toggle('on', Object.entries(d.스타일).every(([key, v]) => site.스타일?.[key] === v)));
 }
-// 지금 내용에 디자인을 입힌 썸네일 (내용이 바뀌면 조금 뒤에 다시 그린다)
-async function fillDesigns() {
+// 내용이 바뀌면 모든 썸네일을 '옛 그림'으로 보고, 보이는 것부터 다시 그린다 (안 보이는 것은 보일 때 그린다)
+function fillDesigns() {
   if (!S.designsOpen || !designHolders.length) return;
-  const r = await api('/api/design-previews', { site, academy });
-  designHolders.forEach((th, k) => fillThumb(th, r.docs?.[k]));
+  designVer++; drawVisibleDesigns();
+}
+// 지금 내용에 디자인을 입힌 썸네일. 한 번에 몇 개씩만 서버에 부탁한다.
+async function drawVisibleDesigns() {
+  if (!S.designsOpen) return;
+  if (designBusy) { designAgain = true; return; }
+  const todo = [...designVisible].filter((k) => !designBtns[k]?.hidden && designDrawn[k] !== designVer).sort((a, b) => a - b).slice(0, 4);
+  if (!todo.length) return;
+  designBusy = true; const ver = designVer, holders = designHolders;
+  try {
+    const r = await api('/api/design-previews', { site, academy, ids: todo.map((k) => designList[k].id) });
+    if (holders === designHolders) todo.forEach((k, i) => { fillThumb(designHolders[k], r.docs?.[i]); designDrawn[k] = ver; });
+  } finally { designBusy = false; }
+  // 남은 것·그사이 바뀐 것을 이어서 그린다 (화면이 멈추지 않게 한 숨 쉬고)
+  if (designAgain || todo.length === 4 || ver !== designVer) { designAgain = false; setTimeout(drawVisibleDesigns, 30); }
 }
 async function useDesign(d) {
   const r = await api('/api/design-apply', { id: d.id, site });
@@ -111,7 +153,8 @@ function buildTop() {
     const b = el('button', { class: `tab${i === S.page ? ' on' : ''}`, onclick: (e) => { if (i === S.page) pageMenu(e.currentTarget); else { S.page = i; S.drawer = null; buildTop(); drawPanel(); refreshPreview(); } } }, p.제목 + (i === S.page ? ' ▾' : ''));
     return b;
   }), el('button', { class: 'tab', style: 'background:#fff;border:1px dashed #9aa3b2', onclick: addPage }, '+ 페이지 추가'));
-  top.replaceChildren(el('span', { class: 'brand' }, '🏠 홈페이지 만들기'), tabs, el('span', { class: 'sp' }),
+  top.replaceChildren(el('span', { class: 'brand' }, '🏠 홈페이지 만들기'),
+    el('span', { class: 'free', title: `${freeShapesLine(schema)}을 무료로 마음대로 조합할 수 있어요` }, `✨ 무료 모양 ${schema.shapeCount.toLocaleString('ko-KR')}가지`), tabs, el('span', { class: 'sp' }),
     el('button', { id: 'undo', title: '방금 한 일을 취소해요 (Ctrl+Z)', onclick: undo }, '↶ 되돌리기'), el('button', { id: 'redo', title: '다시 하기', onclick: redo }, '↷ 다시'),
     el('button', { class: S.designsOpen ? 'on' : '', title: '완성된 디자인 중에서 골라 한 번에 바꿔요', onclick: toggleDesigns }, '✨ 디자인 바꾸기'),
     el('button', { onclick: () => openDrawer('style') }, '🎨 꾸미기'), el('button', { onclick: () => openDrawer('academy') }, '🏫 학원 정보'),
@@ -238,12 +281,34 @@ function showSecBox(i) {
   const hole = !!w.querySelector('[data-hole]') || w.hasAttribute('data-hole');
   const btn = (t, title, fn, cls = '', dis = false) => el('button', { class: cls, title, disabled: dis, onclick: (e) => { e.stopPropagation(); e.preventDefault(); fn(); } }, t);
   bar.replaceChildren(btn('↑ 위로', '이 영역을 위로 옮겨요', () => moveSec(i, -1), '', i === 0), btn('↓ 아래로', '이 영역을 아래로 옮겨요', () => moveSec(i, 1), '', i === secs.length - 1),
-    btn('🎨 모양 바꾸기', '같은 내용을 다른 모양으로', () => openShapePicker(i)), btn('✏️ 내용 고치기', '이 영역의 글·사진·목록을 한곳에서 고쳐요', () => openDrawer('sec', i)), btn('🗑 삭제', '이 영역을 지워요', () => delSec(i), 'del'));
+    ...shapeNav(i, btn), btn('✏️ 내용 고치기', '이 영역의 글·사진·목록을 한곳에서 고쳐요', () => openDrawer('sec', i)), btn('🗑 삭제', '이 영역을 지워요', () => delSec(i), 'del'));
   void hole;
   const sy = fdoc.defaultView.scrollY, vw = fdoc.documentElement.clientWidth;
   bar.style.display = 'flex';
   const bw = bar.offsetWidth;
   Object.assign(bar.style, { top: Math.max(r.top, sy) + 8 + 'px', left: Math.max(4, Math.min(r.right - bw - 10, vw - bw - 4)) + 'px' });
+}
+// 영역 도구줄의 '◀ ▶ 다른 모양 보기'(같은 묶음 안에서 창 없이 바로 바꾸기)와 '모양 N가지 보기'
+function shapeNav(i, btn) {
+  const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b) return [];
+  const n = b.variants.length;
+  const out = [];
+  if (neighborShape(b.variants, sec.variant ?? 1, 1) != null) {
+    out.push(btn('◀', '같은 묶음의 이전 모양으로 바로 바꿔요 (되돌리기 가능)', () => flipShape(i, -1), 'flip'),
+      btn('다른 모양 보기 ▶', '같은 묶음의 다음 모양으로 바로 바꿔요 (되돌리기 가능)', () => flipShape(i, 1), 'flip'));
+  }
+  out.push(btn(`🎨 모양 ${n.toLocaleString('ko-KR')}가지 보기`, '이 영역의 모든 모양을 그림으로 보고 골라요', () => openShapePicker(i)));
+  return out;
+}
+function flipShape(i, dir) {
+  const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b) return;
+  const id = neighborShape(b.variants, sec.variant ?? 1, dir); if (id == null) return;
+  const v = b.variants.find((x) => x.id === id);
+  // 같은 영역을 연달아 넘기면 되돌리기 한 번에 처음 모양으로 돌아간다
+  act(() => { sec.variant = id; }, { key: `flip:${S.page}:${i}` });
+  S.focusSec = i;
+  const ring = b.variants.filter((x) => groupOf(x) === groupOf(v));
+  toast(`‘${groupOf(v)}’ ${sortShapes(ring).indexOf(v) + 1}/${ring.length} · ${v.id}. ${v.name}`);
 }
 function onFrameOver(e) {
   const t = e.target; if (bar?.contains(t) || t === box) return;
@@ -355,22 +420,85 @@ function openAddPicker(at) {
     const th = el('div', { class: 'thumb' }); holders.set(b.type, th);
     return el('button', { class: 'pcard big', title: b.desc, onclick: () => { close(); act(() => { cur().섹션.splice(at, 0, newSection(b)); }); S.focusSec = at; } }, th, el('div', { class: 'meta' }, el('b', {}, b.name)));
   }));
-  const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal wide' }, el('h2', {}, el('span', {}, '어떤 영역을 넣을까요?'), el('button', { onclick: close }, '닫기')), el('div', { class: 'mb' }, grid)));
+  const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal wide' }, el('h2', {}, el('span', {}, '어떤 영역을 넣을까요?'), el('button', { onclick: close }, '닫기')),
+    el('p', { class: 'sub' }, `${freeShapesLine(schema)}을 무료로 마음대로 조합해요. 넣은 뒤 영역 위 ‘◀ ▶ 다른 모양 보기’로 모양을 바로 바꿔 볼 수 있어요.`), el('div', { class: 'mb' }, grid)));
   document.body.append(shade);
   thumbs(blocks.map((b) => ({ type: b.type, variant: b.variants[0].id, props: b.sample }))).then((docs) => blocks.forEach((b, k) => {
     const th = holders.get(b.type); if (th) fillThumb(th, docs[k]);
   }));
 }
+// 모양 바꾸기 창: 묶음 칩(개수) · 많이 쓰는 순/번호 순 · 지금 모양 표시 · 한 번에 PAGE 개씩 '더 보기'.
+// 모양이 1,000개를 넘어도 느려지지 않게 카드는 보여 줄 때 만들고, 미리보기 그림은 창 안에서 보일 때만 몇 개씩 모아 그린다.
+const PAGE = 24;
 function openShapePicker(i) {
   const sec = cur().섹션[i], b = blockOf(sec.type); if (!b) return;
-  const close = () => shade.remove();
+  const now = sec.variant ?? 1;
+  const close = () => { io.disconnect(); clearTimeout(flushTimer); shade.remove(); };
   const body = el('div', { class: 'mb' });
-  const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal' }, el('h2', {}, el('span', {}, `모양 바꾸기 — ${b.name}`), el('button', { onclick: close }, '닫기')), body));
+  const view = { tab: '전체', sort: 'usage', limit: PAGE };
+  const props = { ...(b.sample ?? {}), ...(sec.디자인값 ?? {}), ...(sec.props ?? {}) };
+  // 보일 때만 그리기
+  const holders = new Map(), asked = new Set(), waiting = new Set();
+  let flushTimer;
+  const flush = async () => {
+    const ids = [...waiting].slice(0, 8); ids.forEach((id) => waiting.delete(id));
+    if (waiting.size) flushTimer = setTimeout(flush, 30);
+    if (!ids.length || !shade.isConnected) return;
+    const docs = await thumbs(ids.map((id) => ({ type: b.type, variant: id, props })));
+    if (shade.isConnected) ids.forEach((id, k) => fillThumb(holders.get(id), docs?.[k] || ''));
+  };
+  const io = new IntersectionObserver((ents) => {
+    for (const e of ents) {
+      if (!e.isIntersecting) continue;
+      const id = Number(e.target.dataset.id); io.unobserve(e.target);
+      if (asked.has(id)) continue;
+      asked.add(id); waiting.add(id);
+    }
+    clearTimeout(flushTimer); flushTimer = setTimeout(flush, 40);
+  }, { root: body, rootMargin: '200px 0px' });
+  const cards = new Map();
+  const cardOf = (v) => {
+    if (cards.has(v.id)) return cards.get(v.id);
+    const th = el('div', { class: 'thumb', 'data-id': v.id }, el('div', { class: 'loading' }, '그림 준비 중…')); holders.set(v.id, th);
+    const on = v.id === now;
+    const card = el('button', { class: `pcard${on ? ' on' : ''}`, 'data-id': v.id, title: v.source ? `참고: ${v.source}` : '', onclick: () => { close(); if (!on) { act(() => { sec.variant = v.id; }); toast(`“${v.name}” 모양으로 바꿨어요`); } S.focusSec = i; } },
+      on ? el('span', { class: 'now' }, '✔ 지금 모양') : null, th,
+      el('div', { class: 'meta' }, el('b', {}, `${v.id}. ${v.name}`), el('small', {}, [groupOf(v), surveyLabel(v), on ? '지금 쓰는 모양' : '눌러서 바꾸기'].filter(Boolean).join(' · '))));
+    cards.set(v.id, card);
+    return card;
+  };
+  const grid = el('div', { class: 'cards' });
+  const more = el('button', { class: 'more-shapes', onclick: () => { view.limit += PAGE; draw(false); } });
+  const count = el('span', { class: 'scount' });
+  const tabsBox = el('div', { class: 'stabs' });
+  const draw = (top = true) => {
+    const all = sortShapes(b.variants, view.sort).filter((v) => view.tab === '전체' || groupOf(v) === view.tab);
+    const list = all.slice(0, view.limit);
+    // 지금 모양이 아직 안 보이는 뒤쪽에 있으면 맨 앞에 붙여 둔다
+    const curV = all.find((v) => v.id === now);
+    if (curV && !list.includes(curV)) list.unshift(curV);
+    grid.replaceChildren(...list.map(cardOf));
+    for (const v of list) if (!asked.has(v.id)) io.observe(holders.get(v.id));
+    const left = all.length - Math.min(view.limit, all.length);
+    more.textContent = `더 보기 (${Math.min(PAGE, left)}개 더 · 남은 모양 ${left}개)`;
+    more.style.display = left > 0 ? '' : 'none';
+    count.textContent = `${Math.min(view.limit, all.length)} / ${all.length}개 보는 중`;
+    tabsBox.querySelectorAll('button').forEach((t) => t.classList.toggle('on', t.dataset.tab === view.tab));
+    sortSel.value = view.sort;
+    if (top) body.scrollTop = 0;
+  };
+  const tabs = shapeTabs(b.variants);
+  if (tabs.length > 1) tabsBox.append(...tabs.map((t) => el('button', { 'data-tab': t.name, onclick: () => { view.tab = t.name; view.limit = PAGE; draw(); } }, el('span', {}, t.name), el('em', {}, String(t.count)))));
+  const sortSel = el('select', { class: 'ssort', title: '정렬', onchange: (e) => { view.sort = e.target.value; view.limit = PAGE; draw(); } },
+    el('option', { value: 'usage' }, '많이 쓰는 순'), el('option', { value: 'id' }, '번호 순'));
+  const cv = b.variants.find((v) => v.id === now);
+  const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal shapes' },
+    el('h2', {}, el('span', {}, `모양 바꾸기 — ${b.name}`), el('button', { onclick: close }, '닫기')),
+    el('p', { class: 'sub' }, `이 영역은 모양 ${b.variants.length.toLocaleString('ko-KR')}가지 · 지금 모양: ${cv ? `${cv.id}. ${cv.name}` : now}. ${freeShapesLine(schema)}을 무료로 마음대로 조합해요.`),
+    el('div', { class: 'sbar' }, tabsBox, el('div', { class: 'sside' }, sortSel, count)), body));
+  body.append(grid, more);
   document.body.append(shade);
-  const holders = b.variants.map((v) => el('div', { class: 'thumb' }));
-  body.append(el('div', { class: 'cards' }, b.variants.map((v, k) => el('button', { class: `pcard${(sec.variant ?? 1) === v.id ? ' on' : ''}`, onclick: () => { close(); act(() => { sec.variant = v.id; }); S.focusSec = i; } }, holders[k],
-    el('div', { class: 'meta' }, el('b', {}, `${v.id}. ${v.name}`), el('small', {}, [usageLabel(v), (sec.variant ?? 1) === v.id ? '지금 쓰는 모양' : '눌러서 바꾸기'].filter(Boolean).join(' · ')))))));
-  thumbs(b.variants.map((v) => ({ type: b.type, variant: v.id, props: { ...(b.sample ?? {}), ...(sec.props ?? {}) } }))).then((docs) => b.variants.forEach((v, k) => fillThumb(holders[k], docs[k] || '')));
+  draw();
 }
 
 // ───────── 오른쪽 서랍: 내용 고치기 / 꾸미기 / 학원 정보 ─────────

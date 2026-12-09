@@ -7,17 +7,19 @@ export const 제목 = {
   type: '제목', kind: 'atom', slug: 'title', label: '제목',
   inputs: { 글: { label: '제목 글', type: 'text', required: true }, 단계: { label: '제목 크기(1~3)', type: 'number', default: 2 } },
   variants: [
-    { id: 1, name: '크게', html: ({ props }) => `<h2 class="a-title t1">${esc(props.글)}</h2>` },
-    { id: 2, name: '중간', html: ({ props }) => `<h3 class="a-title t2">${esc(props.글)}</h3>` },
-    { id: 3, name: '밑줄 강조', html: ({ props }) => `<h3 class="a-title t3"><span>${esc(props.글)}</span></h3>` },
+    { id: 1, name: '크게', html: ({ props }) => `<h2 class="a-title t1">${hl(props.글)}</h2>` },
+    { id: 2, name: '중간', html: ({ props }) => `<h3 class="a-title t2">${hl(props.글)}</h3>` },
+    { id: 3, name: '밑줄 강조', html: ({ props }) => `<h3 class="a-title t3"><span>${hl(props.글)}</span></h3>` },
   ],
-  css: `.a-title { margin: 0 0 .5em; line-height: 1.3; }
-.a-title.t1 { font-size: 2.2rem; font-weight: 800; }
-.a-title.t2 { font-size: 1.5rem; font-weight: 700; }
-.a-title.t3 { font-size: 1.5rem; font-weight: 700; }
-.a-title.t3 span { background: linear-gradient(transparent 62%, color-mix(in srgb, var(--brand) 30%, transparent) 62%); }
-@media (max-width: 600px) { .a-title.t1 { font-size: 1.7rem; } }`,
+  // 크기·굵기·자간·줄간격은 공통 수치(style.js TOKENS) 변수를 쓴다: 메인배너 56~72 / 영역 40~48 (좁은 화면은 clamp 로 줄어듦)
+  css: `.a-title { margin: 0 0 .5em; font-family: var(--font-head); font-weight: var(--h-weight); letter-spacing: var(--h-tracking); line-height: var(--h-leading); }
+.a-title.t1 { font-size: var(--h-hero); }
+.a-title.t2 { font-size: var(--h-sec); }
+.a-title.t3 { font-size: var(--h-sec); }
+.a-title.t3 span { background: linear-gradient(transparent 62%, color-mix(in srgb, var(--brand) 30%, transparent) 62%); }`,
 };
+/** 제목 글: *낱말* 은 강조색 글자(<em>)로 보여 준다. 나머지는 그대로 이스케이프. */
+const hl = (s) => esc(s).replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
 
 export const 본문 = {
   type: '본문', kind: 'atom', slug: 'text', label: '본문 글',
@@ -60,11 +62,13 @@ export const 버튼 = {
     { id: 2, name: '테두리', html: ({ props }) => btn(props, 'line') },
     { id: 3, name: '글자만', html: ({ props }) => btn(props, 'text') },
   ],
-  css: `.a-btn { display: inline-block; padding: .7em 1.4em; border-radius: var(--radius); font-weight: 700; text-decoration: none; border: 2px solid var(--brand); transition: filter .15s; }
+  // 버튼 공통 수치: 높이 48~56, radius 8 (모서리 '각지게'면 0). 주색 채운 버튼 + 테두리 버튼
+  css: `.a-btn { display: inline-flex; align-items: center; justify-content: center; gap: .4em; min-height: var(--btn-h); padding: 0 1.6em; border-radius: var(--btn-radius); font-weight: 700; line-height: 1.2; text-decoration: none; border: 1.5px solid var(--brand); transition: filter .15s; }
 .a-btn:hover { filter: brightness(.93); }
 .a-btn.fill { background: var(--brand); color: var(--brand-contrast); }
-.a-btn.line { background: transparent; color: var(--brand); }
-.a-btn.text { border-color: transparent; color: var(--brand); padding-left: 0; padding-right: 0; text-decoration: underline; }`,
+.a-btn.line { background: transparent; color: var(--brand-text); border-color: var(--brand-text); }
+.a-btn.text { min-height: 0; border-color: transparent; color: var(--brand-text); padding-left: 0; padding-right: 0; text-decoration: underline; }
+@media (max-width: 600px) { .a-btn { min-height: 48px; } }`,
 };
 const btn = (props, cls) => `<a class="a-btn ${cls}" href="${esc(safeUrl(props.링크))}">${esc(props.글자)}</a>`;
 

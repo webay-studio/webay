@@ -220,7 +220,9 @@ describe('공개하기 반영', () => {
     expect(index).toContain('02-999-8888');
     expect(index).toContain('예시 공개 배너 문구');
     expect(index).toContain('images/new-banner.jpg');
-    expect(index).toContain('예시 새 소식 공지');
+    // 공지·소식 블록은 팀 최신 첫 화면 예시에서 공지(board) 쪽에 있다
+    const board = text(await store.get(keys.published('saebom', 'board.html')));
+    expect(board).toContain('예시 새 소식 공지');
     const contact = text(await store.get(keys.published('saebom', 'contact.html')));
     expect(contact).toContain('action="/api/consult/saebom"');
     const img = await store.get(keys.published('saebom', 'images/new-banner.jpg'));

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, compile } from '../src/build.js';
-import { REGISTRY } from '../src/blocks/index.js';
+import { REGISTRY, ALL_PACKS as PACKS } from '../src/blocks/index.js';
 import { renderSite, renderBlock } from '../src/render.js';
 import { validateSite, validateAcademy } from '../src/validate.js';
 import { parseJson, SiteError } from '../src/errors.js';
@@ -33,7 +33,9 @@ test('원자 7종·뼈대 섹션 5종 + 신뢰·정보·보조 섹션 14종이 �
   const secs = [...REGISTRY.values()].filter((b) => b.kind === 'section').map((b) => b.type);
   assert.deepEqual(atoms.sort(), ['로고', '버튼', '본문', '사진', '전화', '제목', '주소'].sort());
   const expected = ['공지소식', '메인배너', '상단메뉴', '상담신청', '푸터', '강사소개', '합격실적', '후기', '갤러리', '지도', '커리큘럼', '시간표', '수강료', '학원소개', '카카오상담', '영상', '자료실', '팝업', '상담폼'];
-  assert.deepEqual(secs.sort(), expected.sort());
+  // TOP 10 묶음(src/blocks/top10)이 더한 새 블록은 기본 19종 목록과 따로 센다
+  const packed = PACKS.flatMap(([, p]) => (p.blocks ?? []).map((b) => b.type));
+  assert.deepEqual(secs.filter((t) => !packed.includes(t)).sort(), expected.sort());
 });
 
 const atomProps = {
@@ -185,8 +187,8 @@ test('깨진 json 을 넣으면 SiteError', async () => {
 });
 
 test('샘플 학원이 그대로 빌드된다', async () => {
-  const r = await compile(fileURLToPath(new URL('../samples/첫화면', import.meta.url)));
-  assert.ok(r.files['index.html'].includes('새봄학원'));
+  const r = await compile(fileURLToPath(new URL('../samples/예시학원', import.meta.url)));
+  assert.ok(r.files['index.html'].includes('별빛수학학원'));
   assert.deepEqual(r.warnings, []);
 });
 
@@ -252,3 +254,16 @@ test('카드 모양 값이 범위 밖이면 오류', () => {
   assert.match(validateSite(mk([{ type: '강사소개', props: { 카드: 7 } }]), academy).join(), /고를 수 있는 값: 1 \/ 2 \/ 3/);
 });
 
+// ── 시작용 예시 6종 ──
+import { readdirSync } from 'node:fs';
+const samplesDir = fileURLToPath(new URL('../samples/', import.meta.url));
+const starters = readdirSync(samplesDir).filter((d) => d.startsWith('시작용-'));
+test('시작용 예시 6종이 있고 모두 경고 없이 빌드된다', async () => {
+  assert.equal(starters.length, 6);
+  for (const d of starters) {
+    const r = await compile(join(samplesDir, d));
+    assert.equal(r.site.페이지.length, 6, d);
+    assert.deepEqual(r.warnings.filter((w) => !/상담폼|보낼주소/.test(w)), [], d);
+    assert.deepEqual(Object.keys(r.files).filter((f) => f.endsWith('.html')).length, 6, d);
+  }
+});

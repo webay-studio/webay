@@ -11,11 +11,13 @@ export const ptr = (container, key, own = true) => ({ get: () => container[key],
 export function propPtr(sec, def, academy, key) {
   const d = def.inputs[key];
   const raw = sec.props?.[key];
-  const src = raw !== undefined ? raw : d.default;
+  // 사용자 값이 없으면 디자인값(디자인이 정한 값), 그것도 없으면 블록 기본값. 디자인값·기본값을 고치면 props 에 복사본이 생긴다.
+  const base = sec.디자인값?.[key] !== undefined ? sec.디자인값[key] : d.default;
+  const src = raw !== undefined ? raw : base;
   if (typeof src === 'string' && REF.test(src)) return { ...ptr(academy, src.match(REF)[1]), fromAcademy: true };
   if (raw !== undefined) return ptr(sec.props, key);
   return {
-    get: () => d.default, own: false,
+    get: () => base, own: false,
     set: (v) => { sec.props ??= {}; sec.props[key] = v; },
   };
 }
@@ -124,3 +126,48 @@ export const sortByUsage = (list) => list
   .map((x, i) => ({ x, i }))
   .sort((a, b) => (cleanUsage(b.x.usage) ?? -1) - (cleanUsage(a.x.usage) ?? -1) || a.i - b.i)
   .map(({ x }) => x);
+
+// ───────── 모양 바꾸기: 묶음 탭 · 정렬 · 빠른 넘기기 ─────────
+/** 묶음이 없는 모양이 들어가는 칸 이름 */
+export const NO_GROUP = '기본';
+export const groupOf = (v) => (typeof v?.묶음 === 'string' && v.묶음 ? v.묶음 : NO_GROUP);
+
+/** 묶음 탭 목록: [{ name: '전체', count }, …묶음별(모양 많은 순, 같으면 먼저 나온 순)]. 묶음이 하나뿐이면 '전체'만. */
+export function shapeTabs(variants) {
+  const counts = new Map();
+  for (const v of variants) counts.set(groupOf(v), (counts.get(groupOf(v)) ?? 0) + 1);
+  const groups = [...counts].map(([name, count], i) => ({ name, count, i }))
+    .sort((a, b) => (a.name === NO_GROUP) - (b.name === NO_GROUP) || b.count - a.count || a.i - b.i)
+    .map(({ name, count }) => ({ name, count }));
+  return [{ name: '전체', count: variants.length }, ...(groups.length > 1 ? groups : [])];
+}
+
+/** 모양 정렬: 'usage' = 많이 쓰는 순(usage 없는 건 번호 순으로 뒤), 'id' = 번호 순. 원본은 그대로 둔다. */
+export const sortShapes = (variants, mode = 'usage') => (mode === 'id' ? [...variants].sort((a, b) => a.id - b.id) : sortByUsage(variants));
+
+/** 같은 묶음 안에서 이전(-1)/다음(+1) 모양 번호. 많이 쓰는 순으로 돌고, 끝에서는 처음으로 돌아간다. 같은 묶음에 하나뿐이면 null. */
+export function neighborShape(variants, curId, dir) {
+  const cur = variants.find((v) => v.id === curId) ?? variants[0];
+  if (!cur) return null;
+  const ring = sortShapes(variants.filter((v) => groupOf(v) === groupOf(cur)));
+  if (ring.length < 2) return null;
+  const k = ring.findIndex((v) => v.id === cur.id);
+  return ring[(k + (dir < 0 ? -1 : 1) + ring.length) % ring.length].id;
+}
+
+/** 편집 화면 문구: '학원 419곳을 분석한 416가지 모양' (숫자는 서버가 센 실제 값) */
+export const freeShapesLine = (schema) => `학원 ${schema.researchSites}곳을 분석한 ${Number(schema.shapeCount).toLocaleString('ko-KR')}가지 모양`;
+
+/** 모양 카드의 '조사 N곳'(조사한 학원 중 이 모양을 쓴 곳 수). usage 가 없으면 빈 문자열. */
+export const surveyLabel = (v) => {
+  const n = cleanUsage(v?.usage);
+  return n === undefined ? '' : `조사 ${n.toLocaleString('ko-KR')}곳`;
+};
+
+/** 디자인 줄 머리 문구. 조사 곳 수는 '400여 곳'처럼 백 단위로 내려 말한다. N 은 서버가 센 실제 등록 개수. */
+export const designHeadline = ({ count = 0, researchSites = 0 } = {}) => {
+  const sites = researchSites >= 100 ? `${Math.floor(researchSites / 100) * 100}여 곳` : `${researchSites}곳`;
+  return `학원 ${sites} 조사로 만든 디자인 ${count.toLocaleString('ko-KR')}가지 · 모두 무료`;
+};
+/** 디자인이 묶음 칩(null = 전체)에 맞는가. 칩 축 '첫 화면' → 묶음.첫화면, '색' → 묶음.색 */
+export const designMatches = (d, f) => !f || d?.묶음?.[f.축 === '첫 화면' ? '첫화면' : f.축] === f.이름;

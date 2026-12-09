@@ -3,13 +3,14 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { applyDesign, buildSchema, checkProject, DESIGNS, designList, oneDoc, pageList, thumbDocs, tryRender } from '@webay/site-builder';
+import {
+  buildSchema, checkProject, designApply as designApplyOf, designPreviews as designPreviewsOf, designsPayload, pageList, thumbDocs, tryRender,
+} from '@webay/site-builder';
 import { ApiError } from './errors';
 import { IMAGE_EXT, MAX_UPLOAD_BYTES, isSafeFileName, mimeOf } from './files';
 import { getJson, putJson, type Store } from './store/types';
 
 type Doc = Record<string, unknown>;
-type Design = { id: string };
 
 /** 미리보기 그림·링크의 기준 주소 (편집기 화면이 이 경로로 미리보기를 불러온다) */
 export const PREVIEW_BASE = '/api/editor/preview/';
@@ -105,20 +106,24 @@ export function schema(): Record<string, unknown> {
   return { ...buildSchema(), dir: null };
 }
 
-export function designs(): { designs: unknown } {
-  return { designs: designList() };
+/** 디자인 목록: 목록 + 묶음 + 묶음 칩 + 등록 개수 (편집기 디자인 줄) */
+export function designs(): Record<string, unknown> {
+  return designsPayload() as Record<string, unknown>;
 }
 
-export function designPreviews(site: unknown, academy: unknown): { docs: string[] } {
+/** 지금 내용에 디자인을 입힌 미리보기. ids 를 주면 그 디자인만 그린다(화면에 보이는 것만). */
+export function designPreviews(site: unknown, academy: unknown, ids?: unknown): { docs: string[]; ids: string[] } {
   needDocs(site, academy);
-  return { docs: (DESIGNS as Design[]).map((d) => oneDoc(applyDesign(site, d), academy, PREVIEW_BASE)) };
+  const list = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : undefined;
+  return designPreviewsOf(site, academy, list, PREVIEW_BASE) as { docs: string[]; ids: string[] };
 }
 
-export function designApply(site: unknown, id: unknown): { site: unknown } {
-  const d = (DESIGNS as Design[]).find((x) => x.id === id);
-  if (!d) throw new ApiError(400, '없는 디자인입니다.');
+/** 디자인 하나를 입힌 사이트. 영역순서·지워도됨은 편집기 확인 뒤에만 true 로 온다. 경고면 warning·lost 를 돌려준다. */
+export function designApply(site: unknown, id: unknown, opts: { 영역순서?: unknown; 지워도됨?: unknown } = {}): Record<string, unknown> {
   if (!isObj(site)) throw new ApiError(400, '보내 주신 사이트 내용이 올바르지 않아요.');
-  return { site: applyDesign(site, d) };
+  const r = designApplyOf(site, typeof id === 'string' ? id : '', { 영역순서: opts.영역순서 === true, 지워도됨: opts.지워도됨 === true });
+  if (!r) throw new ApiError(400, '없는 디자인입니다.');
+  return r as Record<string, unknown>;
 }
 
 export async function thumbs(body: Doc): Promise<{ docs: string[] }> {
