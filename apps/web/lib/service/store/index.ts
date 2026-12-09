@@ -15,7 +15,7 @@ export function getStore(): Store {
   if (storeKind() === 'blob') {
     const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
     if (!token) throw new Error('STORE=blob 이면 BLOB_READ_WRITE_TOKEN 환경변수가 필요해요.');
-    current = new BlobStore(token);
+    current = new BlobStore(token, { baseUrl: process.env.BLOB_BASE_URL });
   } else {
     current = new FileStore(process.env.WEBAY_DATA_DIR?.trim() || path.resolve(process.cwd(), '.data'));
   }
