@@ -1,6 +1,8 @@
 // 내 학원 관리 뒷단(/api/admin/*) 호출 모음. 계약: apps/web/ADMIN_API.md
 // 실패는 { error: '한국어 문장' } + 상태 코드. 401 이면 화면이 /login 으로 보낸다.
 
+import { shrinkForUpload } from '../../lib/image/shrink';
+
 export type AdminResult<T> = { ok: true; data: T } | { ok: false; error: string; status: number };
 
 export type Profile = { 이름: string; 전화: string; 주소: string; 운영시간?: string | null; 로고: string | null };
@@ -72,13 +74,17 @@ export const getTexts = () => call<{ fields: TextField[] }>('/api/admin/texts');
 export const putTexts = (changes: { id: string; value: string | null }[]) =>
   call<{ fields: TextField[] }>('/api/admin/texts', { method: 'PUT', json: { changes } });
 
-// 3. 사진 (본문에 파일 그대로)
+// 3. 사진 (본문에 파일 그대로). 보내기 전에 브라우저에서 줄인다 (긴 변 1920px, WebP/JPEG 0.8 — lib/image/shrink)
 type PhotoSaved = { photo: Photo; resized?: boolean };
 export const getPhotos = () => call<{ photos: Photo[] }>('/api/admin/photos');
-export const uploadPhoto = (file: File) =>
-  call<PhotoSaved>(`/api/admin/photos?name=${enc(file.name)}`, { method: 'POST', body: file });
-export const replacePhoto = (id: string, file: File) =>
-  call<PhotoSaved>(`/api/admin/photos/${enc(id)}?name=${enc(file.name)}`, { method: 'PUT', body: file });
+export const uploadPhoto = async (picked: File) => {
+  const { file } = await shrinkForUpload(picked);
+  return call<PhotoSaved>(`/api/admin/photos?name=${enc(file.name)}`, { method: 'POST', body: file });
+};
+export const replacePhoto = async (id: string, picked: File) => {
+  const { file } = await shrinkForUpload(picked);
+  return call<PhotoSaved>(`/api/admin/photos/${enc(id)}?name=${enc(file.name)}`, { method: 'PUT', body: file });
+};
 export const deletePhoto = (id: string) => call<{ ok: true }>(`/api/admin/photos/${enc(id)}`, { method: 'DELETE' });
 
 // 4. 공지·소식
