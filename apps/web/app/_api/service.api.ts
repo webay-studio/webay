@@ -29,8 +29,6 @@ const post = (url: string, body?: unknown) =>
   call(url, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
 
 export const getMe = () => call<Me>('/api/auth/me');
-export const signup = (id: string, password: string) => post('/api/auth/signup', { id, password });
-export const login = (id: string, password: string) => post('/api/auth/login', { id, password });
 export const logout = () => post('/api/auth/logout');
 
 export const checkSlug = (slug: string) =>

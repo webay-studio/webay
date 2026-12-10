@@ -22,8 +22,7 @@ pnpm --filter @webay/web start
 
 | 무엇 | 주소 |
 | --- | --- |
-| 가입 | http://localhost:3000/signup |
-| 로그인 | http://localhost:3000/login |
+| 로그인 (구글 계정, 시험용 가짜 로그인은 아래 참고) | http://localhost:3000/login |
 | 내 홈페이지 편집 (로그인 후) | http://localhost:3000/my |
 | 내 학원 관리 (로그인 후, 기본정보·문구·사진·공지·상담·계정) | http://localhost:3000/my/manage |
 | 공개된 학원 홈페이지 | http://saebom.localhost:3000 |
@@ -37,18 +36,18 @@ pnpm --filter @webay/web start
 ## 2. 구조 요약
 
 - `app/` — 화면과 API
-  - `signup`, `login`, `my` — 가입·로그인·내 홈페이지 편집 화면
+  - `login`, `my` — 로그인(구글)·내 홈페이지 편집 화면 (`/signup` 은 `/login` 으로 보냄)
   - `my/manage` — 내 학원 관리 화면 (`_area/Manage.area.tsx`, 메뉴별 `_area/manage/*`, 호출은 `_api/admin.api.ts`). 컴퓨터는 왼쪽 메뉴, 휴대폰은 아래 탭
-  - `api/auth/*` — 가입·로그인·로그아웃·내 정보
+  - `api/auth/*` — 로그아웃·내 정보·시험용 가짜 로그인(`fake-login`). `auth/callback` 은 구글 로그인 돌아오는 곳
   - `api/editor/[action]` — 편집기 뒷단 (화면 정의, 저장, 디자인 바꾸기, 미리보기 그리기, 사진 올리기)
   - `api/editor/preview/...` — 미리보기 파일과 사진 (로그인한 본인 것만)
   - `api/publish`, `api/publish/check` — 공개와 주소 확인
-  - `api/admin/*` — 내 학원 관리 (기본정보·문구·사진·공지·상담·비밀번호). 계약은 [`ADMIN_API.md`](./ADMIN_API.md)
+  - `api/admin/*` — 내 학원 관리 (기본정보·문구·사진·공지·상담). 계약은 [`ADMIN_API.md`](./ADMIN_API.md)
   - `api/consult/[slug]` — 공개 사이트의 상담 폼이 보내는 곳 (로그인 없음)
   - `sites/[slug]/...` — 공개된 홈페이지 파일 보내기 (서브도메인이 여기로 연결됨)
 - `middleware.ts` — `saebom.localhost` / `saebom.webay.art` 주소를 `/sites/saebom/...` 으로 바꿔 줘요.
 - `lib/service/` — 서비스 로직
-  - `accounts.ts`, `password.ts`, `session.ts` — 계정과 로그인 세션
+  - `supabase/` — Supabase 로그인 클라이언트(브라우저·서버·미들웨어), `auth-fake.ts` — 시험용 가짜 로그인, `auth-paths.ts` — 로그인 필요 화면·돌아갈 주소
   - `sites.ts` — 사용자별 편집 내용·사진·미리보기 (다른 사람 자료에 닿을 길이 없게 사용자 id 로만 접근)
   - `publish.ts` — 주소 확인·공개 (주소는 처음 공개할 때 한 번 차지하고, 이후에는 같은 주소에 덮어써요)
   - `slug.ts` — 주소 규칙과 금지어 (`www`, `admin` 등)

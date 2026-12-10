@@ -1,11 +1,10 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import {
-  changePassword, createNotice, deleteNotice, deletePhoto, getProfile, listInquiries, listNotices, listPhotos, listTexts,
+  createNotice, deleteNotice, deletePhoto, getProfile, listInquiries, listNotices, listPhotos, listTexts,
   markInquiry, prepareForPublish, replacePhoto, repoFor, submitInquiry, updateNotice, updateProfile, updateTexts, uploadPhoto,
   type InquirySink, type Inquiry,
 } from '../academy';
-import { login, signup } from '../accounts';
 import { publishSite } from '../publish';
 import { keys } from '../sites';
 import { tempStore } from './helpers';
@@ -190,18 +189,6 @@ describe('상담 신청', () => {
     expect(got).toHaveLength(1);
     expect(got[0]![0]).toBe('alice01');
     expect((await listInquiries(repo, 'alice01')).inquiries).toHaveLength(0);
-  });
-});
-
-describe('계정', () => {
-  it('지금 비밀번호가 맞아야 바꾸고, 바꾼 뒤엔 새 비밀번호로 로그인된다', async () => {
-    const { store, repo } = await setup();
-    await signup(store, 'alice01', 'old-password-1');
-    await expect(changePassword(repo, 'alice01', 'wrong-pass', 'new-password-1')).rejects.toMatchObject({ status: 400 });
-    await expect(changePassword(repo, 'alice01', 'old-password-1', 'short')).rejects.toMatchObject({ status: 400 });
-    expect(await changePassword(repo, 'alice01', 'old-password-1', 'new-password-1')).toEqual({ ok: true });
-    await expect(login(store, 'alice01', 'old-password-1')).rejects.toMatchObject({ status: 401 });
-    expect(await login(store, 'alice01', 'new-password-1')).toEqual({ id: 'alice01' });
   });
 });
 

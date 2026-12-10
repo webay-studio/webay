@@ -7,15 +7,12 @@ import * as inquiryOne from '@/app/api/admin/inquiries/[id]/route';
 import * as inquiries from '@/app/api/admin/inquiries/route';
 import * as noticeOne from '@/app/api/admin/notices/[id]/route';
 import * as notices from '@/app/api/admin/notices/route';
-import * as password from '@/app/api/admin/password/route';
 import * as photoOne from '@/app/api/admin/photos/[id]/route';
 import * as photos from '@/app/api/admin/photos/route';
 import * as profile from '@/app/api/admin/profile/route';
 import * as texts from '@/app/api/admin/texts/route';
-import { signup } from '../accounts';
-import { sessionSecret, SESSION_COOKIE } from '../config';
+import { FAKE_AUTH_COOKIE } from '../auth-fake';
 import { publishSite } from '../publish';
-import { signSession } from '../session';
 import { setStoreForTest } from '../store';
 import type { FileStore } from '../store/file';
 import { tempStore } from './helpers';
@@ -24,15 +21,19 @@ const BASE = 'http://localhost:3000';
 let store: FileStore;
 
 beforeEach(async () => {
+  process.env.WEBAY_FAKE_AUTH = '1'; // 시험용 가짜 로그인 (Supabase 없이 쿠키 id 로 로그인)
   store = await tempStore();
   setStoreForTest(store);
 });
-afterEach(() => setStoreForTest(undefined));
+afterEach(() => {
+  setStoreForTest(undefined);
+  delete process.env.WEBAY_FAKE_AUTH;
+});
 
 type Opt = { user?: string; method?: string; body?: unknown; raw?: Uint8Array; origin?: string; type?: string };
 function req(path: string, o: Opt = {}): Request {
   const headers: Record<string, string> = { host: 'localhost:3000' };
-  if (o.user) headers.cookie = `${SESSION_COOKIE}=${signSession(o.user, sessionSecret())}`;
+  if (o.user) headers.cookie = `${FAKE_AUTH_COOKIE}=${o.user}`;
   if (o.origin) headers.origin = o.origin;
   let body: BodyInit | undefined;
   if (o.raw) body = o.raw as unknown as BodyInit;
@@ -62,7 +63,6 @@ describe('로그인 확인 (401)', () => {
       noticeOne.DELETE(req('/api/admin/notices/x', { method: 'DELETE' }), ctx({ id: 'x' })),
       inquiries.GET(req('/api/admin/inquiries')),
       inquiryOne.PATCH(req('/api/admin/inquiries/x', { method: 'PATCH', body: { read: true } }), ctx({ id: 'x' })),
-      password.POST(req('/api/admin/password', { method: 'POST', body: { current: 'a', next: 'bbbbbbbb' } })),
     ];
     for (const r of await Promise.all(calls)) {
       expect(r.status).toBe(401);
@@ -70,8 +70,8 @@ describe('로그인 확인 (401)', () => {
     }
   });
 
-  it('위조한 세션도 401', async () => {
-    const r = await profile.GET(new Request(BASE + '/api/admin/profile', { headers: { cookie: `${SESSION_COOKIE}=eyJ1IjoiYWxpY2UwMSJ9.fake` } }));
+  it('알 수 없는 쿠키(옛 세션 쿠키 등)는 401', async () => {
+    const r = await profile.GET(new Request(BASE + '/api/admin/profile', { headers: { cookie: `webay_session=eyJ1IjoiYWxpY2UwMSJ9.fake` } }));
     expect(r.status).toBe(401);
   });
 });
@@ -81,7 +81,6 @@ describe('다른 사이트에서 보낸 변경 (403)', () => {
     const evil = 'http://evil.localhost:3000';
     expect((await profile.PUT(req('/api/admin/profile', { user: 'alice01', method: 'PUT', body: { 이름: '바뀜' }, origin: evil }))).status).toBe(403);
     expect((await notices.POST(req('/api/admin/notices', { user: 'alice01', method: 'POST', body: { 제목: 'x' }, origin: evil }))).status).toBe(403);
-    expect((await password.POST(req('/api/admin/password', { user: 'alice01', method: 'POST', body: {}, origin: 'null' }))).status).toBe(403);
     expect((await profile.GET(req('/api/admin/profile', { user: 'alice01', origin: evil }))).status).toBe(200);
     // 같은 주소에서 보낸 것은 된다
     const ok = await profile.PUT(req('/api/admin/profile', { user: 'alice01', method: 'PUT', body: { 이름: '예시학원' }, origin: BASE }));
@@ -153,18 +152,6 @@ describe('다른 학원 계정은 남의 자료에 닿지 못한다', () => {
     expect((await inquiryOne.PATCH(req(`/api/admin/inquiries/${id}`, { user: 'bobby01', method: 'PATCH', body: { read: true } }), ctx({ id }))).status).toBe(404);
     const marked = await json(await inquiryOne.PATCH(req(`/api/admin/inquiries/${id}`, { user: 'alice01', method: 'PATCH', body: { read: true } }), ctx({ id })));
     expect(marked.body.inquiry.read).toBe(true);
-  });
-
-  it('비밀번호: 세션의 본인 것만 바뀐다', async () => {
-    await signup(store, 'alice01', 'alice-pass-1');
-    await signup(store, 'bobby01', 'bobby-pass-1');
-    // B 가 A 의 비밀번호를 알아도, 바뀌는 건 B 자신의 기록 (A 의 비밀번호로는 B 확인을 통과 못함)
-    const r = await json(await password.POST(req('/api/admin/password', { user: 'bobby01', method: 'POST', body: { current: 'alice-pass-1', next: 'hacked-pass-1' } })));
-    expect(r.status).toBe(400);
-    const ok = await json(await password.POST(req('/api/admin/password', { user: 'bobby01', method: 'POST', body: { current: 'bobby-pass-1', next: 'bobby-pass-2' } })));
-    expect(ok.body).toEqual({ ok: true });
-    const { login } = await import('../accounts');
-    expect(await login(store, 'alice01', 'alice-pass-1')).toEqual({ id: 'alice01' });
   });
 });
 

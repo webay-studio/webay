@@ -22,7 +22,7 @@ const MENUS = [
   { id: 'photos', label: '사진 모음', short: '사진', icon: Images, desc: '사진 올리기·바꾸기·지우기' },
   { id: 'notices', label: '공지·소식', short: '소식', icon: Bell, desc: '공지 글쓰기·고치기' },
   { id: 'inquiries', label: '상담 신청', short: '상담', icon: MessageSquareText, desc: '홈페이지로 들어온 상담' },
-  { id: 'account', label: '계정', short: '계정', icon: UserRound, desc: '비밀번호·로그아웃' },
+  { id: 'account', label: '계정', short: '계정', icon: UserRound, desc: '로그인 정보·로그아웃' },
 ] as const;
 
 type MenuId = (typeof MENUS)[number]['id'];
@@ -177,7 +177,7 @@ export function ManageArea() {
             {menu === 'photos' ? <PhotosArea /> : null}
             {menu === 'notices' ? <NoticesArea /> : null}
             {menu === 'inquiries' ? <InquiriesArea /> : null}
-            {menu === 'account' ? <AccountArea userId={me.user?.id ?? ''} /> : null}
+            {menu === 'account' ? <AccountArea /> : null}
           </main>
         </div>
 
