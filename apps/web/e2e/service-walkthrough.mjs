@@ -1,5 +1,5 @@
 // 학원 홈페이지 서비스 시연 (실제 브라우저 + 실제 서버, 저장소는 임시 파일 폴더)
-// 흐름: 가입(원장 A) → 편집 화면 예시 → 디자인 바꾸기 → 글 고치기 → 공개(saebom) → 주소에서 확인
+// 흐름: 비로그인 /my → /login?next= (구글 단추만) → 시험용 가짜 로그인(원장 A) → 편집 화면 예시 → 디자인 바꾸기 → 글 고치기 → 공개(saebom) → 주소에서 확인
 //       → 로그아웃 → 다시 로그인 → 글 또 고치기 → 다시 공개(이름 입력 없이) → 같은 주소에 반영
 //       원장 B: saebom 은 '이미 쓰는 주소', www 는 '쓸 수 없는 이름', API 로 A 사이트를 못 고침
 // 실행: pnpm build:web 을 먼저 한 뒤  →  pnpm --filter @webay/web test:e2e
@@ -21,7 +21,6 @@ const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Conte
 
 const A_ID = 'boss1234';
 const B_ID = 'boss5678';
-const PW = 'webay-demo-1234';
 const SLUG = 'saebom';
 const TITLE_1 = '새봄에서 함께 자라요 (1차 고침)';
 const TITLE_2 = '새봄에서 함께 자라요 (2차 고침)';
@@ -86,12 +85,21 @@ try {
   const editor = (page) => page.frameLocator('iframe[title="내 홈페이지 편집 화면"]');
   const preview = (page) => editor(page).frameLocator('iframe[title="내 홈페이지 화면"]');
 
-  const signupOrLogin = async (page, mode, id) => {
-    await page.goto(`${BASE}/${mode}`);
-    await page.fill('input[name=id]', id);
-    await page.fill('input[name=password]', PW);
-    if (mode === 'signup') await page.fill('input[name=confirm]', PW);
-    return page;
+  // 로그인 화면: '구글로 시작하기' 단추 하나만 있고 아이디·비밀번호 칸은 없어야 한다
+  const expectGoogleOnlyLogin = async (page) => {
+    await page.goto(`${BASE}/login`);
+    await page.getByRole('button', { name: '구글로 시작하기' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '구글로 시작하기' }).count(), 1, '구글 단추가 하나가 아니에요');
+    assert.equal(await page.locator('input[name=id], input[name=password], input[name=confirm]').count(), 0, '로그인 화면에 아이디·비밀번호 칸이 남아 있어요');
+  };
+  // 시험용 가짜 로그인: 로그인 화면을 확인한 뒤 GET /api/auth/fake-login 으로 쿠키를 심고 /my 로 간다
+  const loginAs = async (page, id, shotFile) => {
+    await expectGoogleOnlyLogin(page);
+    if (shotFile) await shot(page, shotFile);
+    const r = await page.request.get(`${BASE}/api/auth/fake-login?user=${encodeURIComponent(id)}`);
+    assert.equal(r.status(), 200, '가짜 로그인 실패');
+    await page.goto(`${BASE}/my`);
+    await page.waitForURL('**/my');
   };
 
   // 글 고치기: 미리보기에서 메인 배너 제목을 누르면 바로 고칠 수 있다 (Ctrl+Enter 로 끝냄)
@@ -120,14 +128,21 @@ try {
   const a = await ctxA.newPage();
   watch(a);
 
-  await signupOrLogin(a, 'signup', A_ID);
-  await shot(a, 'service-flow-01-가입.png');
-  await a.click('button[type=submit]');
-  await a.waitForURL('**/my');
+  // 비로그인으로 /my 가면 /login?next=/my 로 보낸다
+  const guestCtx = await newCtx();
+  const guest = await guestCtx.newPage();
+  watch(guest);
+  await guest.goto(`${BASE}/my`);
+  await guest.waitForURL((u) => u.pathname === '/login');
+  assert.ok(new URL(guest.url()).searchParams.get('next') === '/my', '/my 에서 /login?next=/my 로 안 보내요');
+  await guestCtx.close();
+  log('0 비로그인 /my → /login?next=/my OK');
+
+  await loginAs(a, A_ID, 'service-flow-01-로그인-구글단추.png');
   await a.locator('.my-frame').waitFor();
   await preview(a).getByText('스스로 공부하는 힘').first().waitFor();
   await shot(a, 'service-flow-02-편집화면-예시.png');
-  log('1 가입 → /my 예시 편집 화면 OK');
+  log('1 로그인 화면(구글 단추만) → 가짜 로그인 → /my 예시 편집 화면 OK');
 
   // 디자인 하나 바꾸기
   await editor(a).getByRole('button', { name: '✨ 디자인 바꾸기' }).click();
@@ -188,10 +203,7 @@ try {
   // 로그아웃 → 다시 로그인
   await a.locator('button.my-logout').click();
   await a.waitForURL('**/login');
-  await shot(a, 'service-flow-07-로그아웃-로그인.png');
-  await signupOrLogin(a, 'login', A_ID);
-  await a.click('button[type=submit]');
-  await a.waitForURL('**/my');
+  await loginAs(a, A_ID, 'service-flow-07-로그아웃-로그인.png');
   await a.locator('.my-frame').waitFor();
   await preview(a).getByText(TITLE_1).first().waitFor();
   log('6 로그아웃 후 다시 로그인 → 저장한 글이 그대로 있음 OK');
@@ -221,9 +233,7 @@ try {
   const ctxB = await newCtx();
   const b = await ctxB.newPage();
   watch(b);
-  await signupOrLogin(b, 'signup', B_ID);
-  await b.click('button[type=submit]');
-  await b.waitForURL('**/my');
+  await loginAs(b, B_ID);
   await b.locator('.my-frame').waitFor();
   await preview(b).getByText('스스로 공부하는 힘').first().waitFor();
 
