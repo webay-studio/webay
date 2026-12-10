@@ -6,7 +6,6 @@ import { randomUUID } from 'node:crypto';
 import { buildSchema, checkProject } from '@webay/site-builder';
 import { ApiError } from '../errors';
 import { IMAGE_EXT, MAX_UPLOAD_BYTES, isSafeFileName } from '../files';
-import { hashPassword, passwordProblem, verifyPassword } from '../password';
 import { PREVIEW_BASE } from '../sites';
 import { shrinkImage } from './image';
 import type { AcademyRepo } from './repository';
@@ -87,7 +86,7 @@ export async function updateProfile(repo: AcademyRepo, u: string, body: Doc): Pr
     }
   }
   mustBeValid(site, next);
-  await repo.saveAcademy(u, next);
+  await repo.saveDocs(u, { site, academy: next });
   return profileOf(next);
 }
 
@@ -165,7 +164,7 @@ export async function updateTexts(repo: AcademyRepo, u: string, changes: unknown
     } else sec.props = { ...(sec.props ?? {}), [key]: value };
   }
   mustBeValid(next, academy);
-  await repo.saveSite(u, next);
+  await repo.saveDocs(u, { site: next, academy });
   return { fields: textFieldsOf(next, academy) };
 }
 
@@ -310,7 +309,7 @@ async function saveNotices(repo: AcademyRepo, u: string, list: Notice[]): Promis
   const next = { ...academy, 공지: sorted.map((n) => ({ 날짜: n.날짜, 제목: n.제목, ...(n.글 ? { 글: n.글 } : {}), ...(n.고정 ? { 고정: true } : {}) })) };
   mustBeValid(site, next);
   await repo.putNotices(u, sorted);
-  await repo.saveAcademy(u, next);
+  await repo.saveDocs(u, { site, academy: next });
   return sorted;
 }
 
@@ -377,14 +376,7 @@ export async function markInquiry(repo: AcademyRepo, u: string, id: string, read
 
 // ───────── 계정 ─────────
 
-export async function changePassword(repo: AcademyRepo, u: string, current: unknown, next: unknown): Promise<{ ok: true }> {
-  if (typeof current !== 'string' || !current) throw new ApiError(400, '지금 비밀번호를 적어 주세요.');
-  const problem = passwordProblem(next);
-  if (problem) throw new ApiError(400, problem);
-  const rec = await repo.getUser(u);
-  if (!rec) throw new ApiError(401, '로그인이 필요해요.');
-  if (!(await verifyPassword(current, rec.hash))) throw new ApiError(400, '지금 비밀번호가 맞지 않아요.');
-  if (current === next) throw new ApiError(400, '새 비밀번호가 지금 비밀번호와 같아요.');
-  await repo.putUser(u, { ...rec, hash: await hashPassword(next as string) });
-  return { ok: true };
+/** 비밀번호 바꾸기는 구글 로그인으로 바뀌면서 여기서 하지 않는다. 호출하면 안내만 돌려준다. (api/admin/password 는 로그인 쪽에서 정리) */
+export async function changePassword(_repo: AcademyRepo, _u: string, _current: unknown, _next: unknown): Promise<{ ok: true }> {
+  throw new ApiError(410, '비밀번호는 구글 로그인 계정에서 바꿔 주세요.');
 }

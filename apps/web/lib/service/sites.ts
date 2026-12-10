@@ -1,4 +1,4 @@
-// 사용자별 사이트 상태: 편집 내용(사이트·학원 json), 사진, 미리보기, 공개 기록을 저장소에 둔다.
+// 사용자별 사이트 상태. 편집 내용·공개 기록(주소 등)은 Records(표), 사진·미리보기는 Store(파일)에 둔다.
 // 모든 함수는 세션에서 얻은 사용자 id(u)만 받는다 → 다른 사람의 자료에 닿을 길이 없다.
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
@@ -8,31 +8,25 @@ import {
 } from '@webay/site-builder';
 import { ApiError } from './errors';
 import { IMAGE_EXT, MAX_UPLOAD_BYTES, isSafeFileName, mimeOf } from './files';
-import { getJson, putJson, type Store } from './store/types';
+import type { Records, SiteMeta } from './db/types';
+import type { Store } from './store/types';
 
 type Doc = Record<string, unknown>;
 
 /** 미리보기 그림·링크의 기준 주소 (편집기 화면이 이 경로로 미리보기를 불러온다) */
 export const PREVIEW_BASE = '/api/editor/preview/';
 
-/** 저장소 키 모음 */
+/** 파일 저장소 키 모음 (편집 내용·공개 기록은 db/ 의 Records 가 맡는다) */
 export const keys = {
-  site: (u: string) => `sites/${u}/site.json`,
-  academy: (u: string) => `sites/${u}/academy.json`,
-  meta: (u: string) => `sites/${u}/meta.json`,
   imagesPrefix: (u: string) => `sites/${u}/images/`,
   image: (u: string, name: string) => `sites/${u}/images/${name}`,
   previewPrefix: (u: string) => `sites/${u}/preview/`,
   preview: (u: string, name: string) => `sites/${u}/preview/${name}`,
   publishedPrefix: (slug: string) => `published/${slug}/`,
   published: (slug: string, rel: string) => `published/${slug}/${rel}`,
-  claim: (slug: string) => `slugs/${slug}.json`,
 };
 
-export interface SiteMeta {
-  slug: string | null;
-  publishedAt: string | null;
-}
+export type { SiteMeta };
 
 const isObj = (v: unknown): v is Doc => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -40,8 +34,8 @@ function needDocs(site: unknown, academy: unknown): void {
   if (!isObj(site) || !isObj(academy)) throw new ApiError(400, '보내 주신 사이트 내용이 올바르지 않아요.');
 }
 
-export async function readMeta(store: Store, u: string): Promise<SiteMeta> {
-  return (await getJson<SiteMeta>(store, keys.meta(u))) ?? { slug: null, publishedAt: null };
+export async function readMeta(records: Records, u: string): Promise<SiteMeta> {
+  return (await records.getMeta(u)) ?? { slug: null, publishedAt: null };
 }
 
 /** prefix 아래에서 keep 에 없는 것을 지운다 (keep 은 prefix 를 뗀 이름) */
@@ -77,12 +71,11 @@ async function readSampleDocs(): Promise<{ site: Doc; academy: Doc; dir: string 
 }
 
 /** 처음 시작하거나 '처음부터'를 누르면: 예시 내용과 사진으로 되돌린다. 사용자가 올린 사진은 지운다. */
-export async function resetSite(store: Store, u: string): Promise<{ has: true; site: Doc; academy: Doc }> {
+export async function resetSite(store: Store, records: Records, u: string): Promise<{ has: true; site: Doc; academy: Doc }> {
   const { site, academy, dir } = await readSampleDocs();
   await removeUnder(store, keys.imagesPrefix(u), new Set());
   await removeUnder(store, keys.previewPrefix(u), new Set());
-  await putJson(store, keys.site(u), site);
-  await putJson(store, keys.academy(u), academy);
+  await records.putDocs(u, { site, academy });
   const imgDir = path.join(dir, 'images');
   const names = existsSync(imgDir) ? await readdir(imgDir) : [];
   for (const name of names) {
@@ -94,11 +87,10 @@ export async function resetSite(store: Store, u: string): Promise<{ has: true; s
 }
 
 /** 편집 화면이 처음 여는 내용: 저장본이 있으면 그것, 없으면 예시 */
-export async function loadState(store: Store, u: string): Promise<{ has: true; site: Doc; academy: Doc }> {
-  const site = await getJson<Doc>(store, keys.site(u));
-  const academy = await getJson<Doc>(store, keys.academy(u));
-  if (site && academy) return { has: true, site, academy };
-  return resetSite(store, u);
+export async function loadState(store: Store, records: Records, u: string): Promise<{ has: true; site: Doc; academy: Doc }> {
+  const saved = await records.getDocs(u);
+  if (saved) return { has: true, ...saved };
+  return resetSite(store, records, u);
 }
 
 export function schema(): Record<string, unknown> {
@@ -152,12 +144,11 @@ export function safeRender(site: unknown, academy: unknown, opts: Record<string,
   }
 }
 
-export async function saveSite(store: Store, u: string, site: unknown, academy: unknown): Promise<{ ok: boolean; errors?: string[] }> {
+export async function saveSite(records: Records, u: string, site: unknown, academy: unknown): Promise<{ ok: boolean; errors?: string[] }> {
   needDocs(site, academy);
   const errors = safeCheck(site, academy);
   if (errors.length) return { ok: false, errors };
-  await putJson(store, keys.site(u), site);
-  await putJson(store, keys.academy(u), academy);
+  await records.putDocs(u, { site: site as Doc, academy: academy as Doc });
   return { ok: true };
 }
 

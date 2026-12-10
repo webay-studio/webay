@@ -1,20 +1,17 @@
-// 학원 관리 자료의 '저장소 한 곳'. 학원 관리 모듈은 저장소(Store)를 직접 만지지 않고 이 인터페이스만 쓴다.
-// 지금 구현은 기존 Store(STORE=file 기본 / blob) 위의 json 파일이다. 나중에 Neon(Postgres)으로 바꿀 때는
-// 이 인터페이스를 구현한 PgAcademyRepo 하나만 새로 만들면 된다.
+// 학원 관리 자료의 '저장소 한 곳'. 학원 관리 모듈은 Store·Records 를 직접 만지지 않고 이 인터페이스만 쓴다.
+// 표로 가는 것(편집 내용·공지·상담·주소 주인)은 Records(Supabase 또는 파일 json), 사진 파일은 Store 가 맡는다.
 // 모든 메서드는 첫 인자로 사용자 id(u)를 받는다 → 호출하는 쪽이 세션의 id 만 넘기면 남의 자료에 닿을 길이 없다.
-import { userKey, type UserRecord } from '../accounts';
+import type { Records, SiteDocs, SiteMeta } from '../db/types';
 import { isSafeFileName, mimeOf } from '../files';
-import { keys, loadState, readMeta, type SiteMeta } from '../sites';
-import { getJson, putJson, type Store } from '../store/types';
+import { keys, loadState, readMeta } from '../sites';
+import type { Store } from '../store/types';
 import type { Inquiry, Notice } from './types';
-
-type Doc = Record<string, unknown>;
 
 export interface AcademyRepo {
   /** 편집 내용(사이트·학원 json). 처음이면 예시로 채워서 돌려준다. */
-  loadDocs(u: string): Promise<{ site: Doc; academy: Doc }>;
-  saveSite(u: string, site: Doc): Promise<void>;
-  saveAcademy(u: string, academy: Doc): Promise<void>;
+  loadDocs(u: string): Promise<SiteDocs>;
+  /** 편집 내용을 통째로 저장한다 (공개 기록은 그대로) */
+  saveDocs(u: string, docs: SiteDocs): Promise<void>;
   readMeta(u: string): Promise<SiteMeta>;
 
   listImages(u: string): Promise<string[]>;
@@ -33,37 +30,29 @@ export interface AcademyRepo {
   getInquiry(u: string, id: string): Promise<Inquiry | null>;
   putInquiry(u: string, inq: Inquiry): Promise<void>;
 
-  getUser(u: string): Promise<UserRecord | null>;
-  putUser(u: string, rec: UserRecord): Promise<void>;
-
-  /** 공개 주소(slug)의 주인. 차지만 하고 공개 기록이 다르면 null (상담 접수는 공개된 사이트만 받는다) */
+  /** 공개된 주소(slug)의 주인. 공개 기록이 없으면 null (상담 접수는 공개된 사이트만 받는다) */
   ownerOfPublished(slug: string): Promise<string | null>;
 }
 
-const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+export const isSafeId = (id: string) => SAFE_ID.test(id);
 
-export const academyKeys = {
-  notices: (u: string) => `sites/${u}/notices.json`,
-  inquiriesPrefix: (u: string) => `inquiries/${u}/`,
-  inquiry: (u: string, id: string) => `inquiries/${u}/${id}.json`,
-};
-
-/** 지금 쓰는 구현: 기존 Store(파일·Blob) 위의 json */
-export class StoreAcademyRepo implements AcademyRepo {
-  constructor(private readonly store: Store) {}
+/** 지금 구현: 편집·공개·공지·상담은 Records, 사진은 Store */
+export class AcademyRepository implements AcademyRepo {
+  constructor(
+    private readonly store: Store,
+    private readonly records: Records,
+  ) {}
 
   async loadDocs(u: string) {
-    const { site, academy } = await loadState(this.store, u);
+    const { site, academy } = await loadState(this.store, this.records, u);
     return { site, academy };
   }
-  saveSite(u: string, site: Doc) {
-    return putJson(this.store, keys.site(u), site);
-  }
-  saveAcademy(u: string, academy: Doc) {
-    return putJson(this.store, keys.academy(u), academy);
+  saveDocs(u: string, docs: SiteDocs) {
+    return this.records.putDocs(u, docs);
   }
   readMeta(u: string) {
-    return readMeta(this.store, u);
+    return readMeta(this.records, u);
   }
 
   async listImages(u: string) {
@@ -85,44 +74,28 @@ export class StoreAcademyRepo implements AcademyRepo {
   }
 
   getNotices(u: string) {
-    return getJson<Notice[]>(this.store, academyKeys.notices(u));
+    return this.records.getNotices(u);
   }
   putNotices(u: string, list: Notice[]) {
-    return putJson(this.store, academyKeys.notices(u), list);
+    return this.records.putNotices(u, list);
   }
 
-  async listInquiries(u: string) {
-    const out: Inquiry[] = [];
-    for (const key of await this.store.list(academyKeys.inquiriesPrefix(u))) {
-      if (!key.endsWith('.json')) continue;
-      const inq = await getJson<Inquiry>(this.store, key);
-      if (inq) out.push(inq);
-    }
-    return out;
+  listInquiries(u: string) {
+    return this.records.listInquiries(u);
   }
   getInquiry(u: string, id: string) {
     if (!SAFE_ID.test(id)) return Promise.resolve(null);
-    return getJson<Inquiry>(this.store, academyKeys.inquiry(u, id));
+    return this.records.getInquiry(u, id);
   }
   putInquiry(u: string, inq: Inquiry) {
     if (!SAFE_ID.test(inq.id)) throw new Error('잘못된 상담 id');
-    return putJson(this.store, academyKeys.inquiry(u, inq.id), inq);
+    return this.records.putInquiry(u, inq);
   }
 
-  getUser(u: string) {
-    return getJson<UserRecord>(this.store, userKey(u));
-  }
-  putUser(u: string, rec: UserRecord) {
-    return putJson(this.store, userKey(u), rec);
-  }
-
-  async ownerOfPublished(slug: string) {
-    const claim = await getJson<{ owner: string }>(this.store, keys.claim(slug));
-    if (!claim?.owner) return null;
-    const meta = await readMeta(this.store, claim.owner);
-    return meta.slug === slug ? claim.owner : null;
+  ownerOfPublished(slug: string) {
+    return this.records.publishedOwner(slug);
   }
 }
 
-export const repoFor = (store: Store): AcademyRepo => new StoreAcademyRepo(store);
-export const isSafeId = (id: string) => SAFE_ID.test(id);
+/** 저장소 두 곳(파일 Store, 기록 Records)으로 저장소 한 곳을 만든다. */
+export const repoFor = (store: Store, records: Records): AcademyRepo => new AcademyRepository(store, records);
