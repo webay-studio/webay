@@ -66,3 +66,10 @@ pnpm dev:demo
 # 전체 프로젝트 빌드 테스트
 pnpm build
 ```
+
+---
+
+## 5. Supabase 기록 저장 (webay-web)
+
+`webay-web` 프로젝트에는 Supabase 환경 변수 세 가지가 필요합니다 (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`).
+DB 표 만들기, 구글 로그인 설정, 환경 변수 넣는 순서는 [`apps/web/SUPABASE_SETUP.md`](apps/web/SUPABASE_SETUP.md) 를 따라 하세요.

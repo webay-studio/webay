@@ -86,7 +86,7 @@ export async function updateProfile(repo: AcademyRepo, u: string, body: Doc): Pr
     }
   }
   mustBeValid(site, next);
-  await repo.saveAcademy(u, next);
+  await repo.saveDocs(u, { site, academy: next });
   return profileOf(next);
 }
 
@@ -164,7 +164,7 @@ export async function updateTexts(repo: AcademyRepo, u: string, changes: unknown
     } else sec.props = { ...(sec.props ?? {}), [key]: value };
   }
   mustBeValid(next, academy);
-  await repo.saveSite(u, next);
+  await repo.saveDocs(u, { site: next, academy });
   return { fields: textFieldsOf(next, academy) };
 }
 
@@ -309,7 +309,7 @@ async function saveNotices(repo: AcademyRepo, u: string, list: Notice[]): Promis
   const next = { ...academy, 공지: sorted.map((n) => ({ 날짜: n.날짜, 제목: n.제목, ...(n.글 ? { 글: n.글 } : {}), ...(n.고정 ? { 고정: true } : {}) })) };
   mustBeValid(site, next);
   await repo.putNotices(u, sorted);
-  await repo.saveAcademy(u, next);
+  await repo.saveDocs(u, { site, academy: next });
   return sorted;
 }
 

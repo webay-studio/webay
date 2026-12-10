@@ -13,20 +13,25 @@ import * as profile from '@/app/api/admin/profile/route';
 import * as texts from '@/app/api/admin/texts/route';
 import { FAKE_AUTH_COOKIE } from '../auth-fake';
 import { publishSite } from '../publish';
+import { setRecordsForTest, StoreRecords } from '../db';
 import { setStoreForTest } from '../store';
 import type { FileStore } from '../store/file';
 import { tempStore } from './helpers';
 
 const BASE = 'http://localhost:3000';
 let store: FileStore;
+let records: StoreRecords;
 
 beforeEach(async () => {
   process.env.WEBAY_FAKE_AUTH = '1'; // 시험용 가짜 로그인 (Supabase 없이 쿠키 id 로 로그인)
   store = await tempStore();
+  records = new StoreRecords(store);
   setStoreForTest(store);
+  setRecordsForTest(records);
 });
 afterEach(() => {
   setStoreForTest(undefined);
+  setRecordsForTest(undefined);
   delete process.env.WEBAY_FAKE_AUTH;
 });
 
@@ -135,7 +140,7 @@ describe('다른 학원 계정은 남의 자료에 닿지 못한다', () => {
   });
 
   it('상담: A 의 학원으로 온 상담은 A 만 보고, B 가 읽음 표시하면 404', async () => {
-    await publishSite(store, 'alice01', 'saebom', { env: {} });
+    await publishSite(store, records, 'alice01', 'saebom', { env: {} });
     const form = new URLSearchParams({ name: '예시 학부모', phone: '010-0000-0000', grade: '중1', message: '예시 문의' });
     const sent = await consult.POST(
       new Request(BASE + '/api/consult/saebom', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form.toString() }),
@@ -160,7 +165,7 @@ describe('상담 접수 API (로그인 없음)', () => {
     const post = (slug: string, body: unknown) =>
       consult.POST(new Request(`${BASE}/api/consult/${slug}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), ctx({ slug }));
     expect((await post('saebom', { name: 'a', phone: '010-0000-0000' })).status).toBe(404);
-    await publishSite(store, 'alice01', 'saebom', { env: {} });
+    await publishSite(store, records, 'alice01', 'saebom', { env: {} });
     expect((await json(await post('saebom', { name: '예시', phone: '010-0000-0000' }))).body.ok).toBe(true);
     expect((await post('saebom', { name: '', phone: '010-0000-0000' })).status).toBe(400);
     expect((await post('nobody-here', { name: 'a', phone: '010-0000-0000' })).status).toBe(404);

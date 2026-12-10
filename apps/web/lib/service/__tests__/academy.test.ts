@@ -6,6 +6,7 @@ import {
   type InquirySink, type Inquiry,
 } from '../academy';
 import { publishSite } from '../publish';
+import { StoreRecords } from '../db';
 import { keys } from '../sites';
 import { tempStore } from './helpers';
 
@@ -15,8 +16,9 @@ const jpeg = (w: number, h: number) => sharp({ create: { width: w, height: h, ch
 
 async function setup() {
   const store = await tempStore();
-  const repo = repoFor(store);
-  return { store, repo };
+  const records = new StoreRecords(store);
+  const repo = repoFor(store, records);
+  return { store, records, repo };
 }
 
 describe('기본 정보', () => {
@@ -160,9 +162,9 @@ describe('공지·소식', () => {
 
 describe('상담 신청', () => {
   it('공개된 학원 주소로만 받고, 관리자 목록·읽음 표시가 된다', async () => {
-    const { store, repo } = await setup();
+    const { store, records, repo } = await setup();
     await expect(submitInquiry(repo, 'saebom', { name: '홍길동', phone: '010-0000-0000' })).rejects.toMatchObject({ status: 404 });
-    await publishSite(store, 'alice01', 'saebom', { env: ENV });
+    await publishSite(store, records, 'alice01', 'saebom', { env: ENV });
 
     const r = await submitInquiry(repo, 'saebom', { name: '예시 학부모', phone: '010-0000-0000', grade: '중2', message: '상담 원해요' });
     expect(r.ok).toBe(true);
@@ -181,8 +183,8 @@ describe('상담 신청', () => {
   });
 
   it('전달자(sink)를 바꿔 끼울 수 있다', async () => {
-    const { store, repo } = await setup();
-    await publishSite(store, 'alice01', 'saebom', { env: ENV });
+    const { store, records, repo } = await setup();
+    await publishSite(store, records, 'alice01', 'saebom', { env: ENV });
     const got: [string, Inquiry][] = [];
     const sink: InquirySink = { deliver: async (owner, inq) => void got.push([owner, inq]) };
     await submitInquiry(repo, 'saebom', { name: '예시', phone: '010-1111-2222' }, sink);
@@ -194,14 +196,14 @@ describe('상담 신청', () => {
 
 describe('공개하기 반영', () => {
   it('기본정보·문구·사진·공지 변경이 공개 사이트 파일에 들어가고, 상담폼은 접수 API 로 보낸다', async () => {
-    const { store, repo } = await setup();
+    const { store, records, repo } = await setup();
     await updateProfile(repo, 'alice01', { 이름: '예시하늘학원', 전화: '02-999-8888' });
     await updateTexts(repo, 'alice01', [{ id: 'home/1/제목', value: '예시 공개 배너 문구' }]);
     const up = await uploadPhoto(repo, 'alice01', 'new-banner.jpg', await jpeg(2400, 1200));
     await updateProfile(repo, 'alice01', { 로고: up.photo.id });
     await createNotice(repo, 'alice01', { 제목: '예시 새 소식 공지', 날짜: '2026.12.30' });
 
-    await publishSite(store, 'alice01', 'saebom', { env: ENV });
+    await publishSite(store, records, 'alice01', 'saebom', { env: ENV });
     const index = text(await store.get(keys.published('saebom', 'index.html')));
     expect(index).toContain('예시하늘학원');
     expect(index).toContain('02-999-8888');

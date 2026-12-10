@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RESERVED_SLUGS, slugProblem, isSlugShape } from '../slug';
 import { checkSlug, publishSite } from '../publish';
-import { tempStore } from './helpers';
+import { tempEnv } from './helpers';
 
 describe('주소 이름 규칙', () => {
   it('소문자 영문·숫자·하이픈, 3~30자는 통과', () => {
@@ -42,17 +42,17 @@ describe('주소 이름 규칙', () => {
 
 describe('주소 중복 (두 사용자)', () => {
   it('처음 공개한 사람이 주소를 갖고, 다른 사람은 확인에서도 공개에서도 막힌다', async () => {
-    const store = await tempStore();
-    expect(await checkSlug(store, 'alice01', 'shared-name')).toEqual({ ok: true });
-    await publishSite(store, 'alice01', 'shared-name', { env: {} });
+    const { store, records } = await tempEnv();
+    expect(await checkSlug(records, 'alice01', 'shared-name')).toEqual({ ok: true });
+    await publishSite(store, records, 'alice01', 'shared-name', { env: {} });
 
-    expect(await checkSlug(store, 'bobby01', 'shared-name')).toEqual({ ok: false, code: 'taken', reason: '이미 다른 사람이 쓰는 주소예요.' });
-    await expect(publishSite(store, 'bobby01', 'shared-name', { env: {} })).rejects.toMatchObject({ status: 409 });
+    expect(await checkSlug(records, 'bobby01', 'shared-name')).toEqual({ ok: false, code: 'taken', reason: '이미 다른 사람이 쓰는 주소예요.' });
+    await expect(publishSite(store, records, 'bobby01', 'shared-name', { env: {} })).rejects.toMatchObject({ status: 409 });
   });
 
   it('금지어는 공개도 막는다', async () => {
-    const store = await tempStore();
-    await expect(publishSite(store, 'alice01', 'www', { env: {} })).rejects.toMatchObject({ status: 400 });
-    expect((await checkSlug(store, 'alice01', 'api')).ok).toBe(false);
+    const { store, records } = await tempEnv();
+    await expect(publishSite(store, records, 'alice01', 'www', { env: {} })).rejects.toMatchObject({ status: 400 });
+    expect((await checkSlug(records, 'alice01', 'api')).ok).toBe(false);
   });
 });
