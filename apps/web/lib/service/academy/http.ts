@@ -32,7 +32,7 @@ export function assertSameOrigin(req: Request): void {
 
 export function adminApi(req: Request, fn: (ctx: AdminCtx) => Promise<unknown>): Promise<Response> {
   return withApi(async () => {
-    const u = requireUser(req);
+    const u = await requireUser(req);
     assertSameOrigin(req);
     return Response.json(await fn({ u, repo: repoFor(getStore()) }));
   });

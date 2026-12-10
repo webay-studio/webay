@@ -1,8 +1,8 @@
-// 라우트 핸들러 공통: JSON 응답, 오류 모양, 세션 확인, 요청 본문 읽기.
-import { isHosted, sessionSecret } from './config';
+// 라우트 핸들러 공통: JSON 응답, 오류 모양, 로그인 확인, 요청 본문 읽기.
 import { ApiError } from './errors';
 import { MAX_UPLOAD_BYTES } from './files';
-import { readSessionToken, sessionCookie, signSession, verifySession } from './session';
+import { fakeUserFromCookieHeader } from './auth-fake';
+import { supabaseUserIdFromRequest } from './supabase/server';
 
 export const jsonError = (status: number, error: string): Response => Response.json({ error }, { status });
 
@@ -17,21 +17,20 @@ export async function withApi(fn: () => Promise<Response>): Promise<Response> {
   }
 }
 
-/** 세션 쿠키가 맞으면 사용자 id, 아니면 null */
-export function currentUser(req: Request): string | null {
-  return verifySession(readSessionToken(req.headers.get('cookie')), sessionSecret());
+/**
+ * 로그인한 사용자의 id (Supabase user id 문자열). 없으면 null.
+ * 시험용 가짜 로그인(WEBAY_FAKE_AUTH=1, 운영 아님)이 켜져 있고 그 쿠키가 있으면 그 id.
+ */
+export async function currentUser(req: Request): Promise<string | null> {
+  const fake = fakeUserFromCookieHeader(req.headers.get('cookie'));
+  if (fake) return fake;
+  return supabaseUserIdFromRequest(req);
 }
 
-export function requireUser(req: Request): string {
-  const id = currentUser(req);
+export async function requireUser(req: Request): Promise<string> {
+  const id = await currentUser(req);
   if (!id) throw new ApiError(401, '로그인이 필요해요.');
   return id;
-}
-
-/** 로그인 성공 응답: 본문 + 세션 쿠키 */
-export function sessionJson(userId: string, body: unknown): Response {
-  const token = signSession(userId, sessionSecret());
-  return Response.json(body, { headers: { 'set-cookie': sessionCookie(token, isHosted()) } });
 }
 
 /** JSON 본문 읽기. 비어 있으면 빈 객체. 깨졌으면 400. */

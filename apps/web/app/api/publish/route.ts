@@ -4,7 +4,7 @@ import { getStore } from '@/lib/service/store';
 
 export const POST = (req: Request) =>
   withApi(async () => {
-    const u = requireUser(req);
+    const u = await requireUser(req);
     const body = await readJson(req);
     const slug = typeof body.slug === 'string' ? body.slug : '';
     const r = await publishSite(getStore(), u, slug);
