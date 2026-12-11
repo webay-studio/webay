@@ -62,16 +62,17 @@
    https://www.webay.art
    ```
 
-3. **Redirect URLs(추가 리디렉션 주소)** 에 아래 세 줄을 각각 넣고 저장합니다.
+3. **Redirect URLs(추가 리디렉션 주소)** 에 아래 네 줄을 각각 넣고 저장합니다. 끝의 `/**` 는 뒤에 오는 모든 경로(예: `/auth/callback`)를 허용한다는 뜻입니다.
 
    ```
-   https://www.webay.art/auth/callback
-   http://localhost:3000/auth/callback
-   https://*.webay.art/auth/callback
+   https://webay.art/**
+   https://www.webay.art/**
+   https://*.webay.art/**
+   http://localhost:3000/**
    ```
 
-   - 세 번째 줄의 `*` 는 학원 주소(예: `saebom.webay.art`)를 모두 허용한다는 뜻입니다.
-   - 두 번째 줄은 내 컴퓨터에서 개발할 때 씁니다.
+   - 세 번째 줄의 `*` 는 학원 주소(예: `saebom.webay.art`)를 모두 허용한다는 뜻입니다. 학원 주소로 로그인해도 돌아올 수 있도록 서브도메인을 포함합니다.
+   - 네 번째 줄은 내 컴퓨터에서 개발할 때 씁니다.
 
 ---
 
@@ -145,6 +146,6 @@ Vercel 프로젝트(apps/web)의 **Settings > Environment Variables** 에 아래
 | 증상 | 확인할 곳 |
 | --- | --- |
 | 구글 로그인 후 "redirect_uri_mismatch" | ② 의 승인된 리디렉션 URI 가 `https://wzmyymwsshcfgdvepomp.supabase.co/auth/v1/callback` 과 한 글자도 다르지 않은지 |
-| 로그인은 되는데 돌아오지 않음 | ④ 의 Redirect URLs 에 `https://www.webay.art/auth/callback` 이 있는지 |
+| 로그인은 되는데 돌아오지 않음 | ④ 의 Redirect URLs 에 `https://www.webay.art/**` 이 있는지 |
 | 저장할 때 "기록을 저장하지 못했어요" | ⑤ 의 SQL 을 실행했는지, ⑥ 의 `SUPABASE_SECRET_KEY` 가 맞는지, Redeploy 했는지 |
 | 주소를 공개하면 "이미 다른 사람이 쓰는 주소예요" | 정상입니다. 같은 주소는 한 사람만 가질 수 있어요. 다른 주소를 고르세요. |
