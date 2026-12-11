@@ -54,3 +54,34 @@
 .dgrid .design .nm{display:none}
 .dpanel .sw{grid-template-columns:repeat(2,1fr)}
 .dpanel .fonts button{font-size:16px}
+
+/* 영역 고르기 창 (디자인 Block Picker): 오른쪽 창, 미리보기는 그대로 보인다. 강조색은 공개하기 하나 */
+.shade.bp-shade{background:none;pointer-events:none;align-items:stretch;justify-content:flex-end;padding:56px 0 0 0}
+.bp-shade .modal.bp{pointer-events:auto;width:400px;max-width:400px;height:100%;max-height:none;border-radius:0;box-shadow:-8px 0 30px -12px rgba(0,0,0,.25)}
+.bp .mb{flex:1;min-height:0;overflow:auto;padding-top:12px}
+.bp>.sub{padding-top:12px}
+.bp .sbar{padding:10px 20px 12px}
+.bp .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.bp .pcard .thumb{aspect-ratio:16/9;height:auto}
+.bp .stabs button.on{background:#1d1d1b;color:#fff}.bp .stabs button.on em{color:#c9c8c2}
+.bp .more-shapes{border-color:#e1e0db;color:#1d1d1b}
+.bp-foot{flex:none;display:flex;align-items:center;gap:10px;padding:14px 20px 16px;border-top:1px solid var(--line)}
+.bp-foot>span{flex:1;font-size:12px;line-height:1.45;color:var(--mute)}
+.bp-done{height:40px;padding:0 22px;border:0;border-radius:9px;background:#1d1d1b;color:#fff;font-weight:600;font-size:13.5px}
+.bp-done:hover{background:#3a3a37}
+.bp-whole{display:none}
+.pcard:hover,.pcard.on{border-color:#1d1d1b}
+.pcard.on{box-shadow:0 0 0 2px #1d1d1b}
+.pcard .now{background:#1d1d1b}
+/* 캔버스 아래 안내 한 줄 (휴대폰 화면에는 없다) */
+.tb-hint{position:absolute;left:14px;right:14px;bottom:18px;margin:0 auto;width:max-content;max-width:calc(100% - 28px);display:flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:17px;background:#fff;border:1px solid #e3e2dc;box-shadow:0 6px 18px -8px rgba(0,0,0,.2);font:500 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;color:#55544f;white-space:nowrap;pointer-events:none;z-index:4}
+.canvas.with-panel .tb-hint{right:394px}
+.canvas.phone .tb-hint{display:none}
+@media (max-width:640px){
+  .shade.bp-shade{padding:0;align-items:flex-end;justify-content:stretch}
+  .bp-shade .modal.bp{width:100%;max-width:none;height:auto;max-height:68vh;border-radius:20px 20px 0 0;box-shadow:0 -8px 30px -10px rgba(0,0,0,.2)}
+  .bp .cards{display:flex;overflow-x:auto;gap:10px;padding-bottom:6px}
+  .bp .cards .pcard{flex:0 0 150px}
+  .bp-foot>span{display:none}
+  .bp-whole{display:inline-flex;height:40px;align-items:center;padding:0 14px;border:1px solid #e1e0db;border-radius:10px;background:#fff;color:#1d1d1b;font-size:14px;font-weight:500}
+}

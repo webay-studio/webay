@@ -1,6 +1,6 @@
 // 학원 홈페이지 만들기 — 누구나 쓰는 편집 화면. 블록 목록·입력 칸은 /api/schema(= src/blocks 정의)에서 자동으로 읽는다.
-import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape, surveyLabel } from './data.js';
-import { buildToolbar, openMenu } from './editor-toolbar.js';
+import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape } from './data.js';
+import { buildToolbar, openMenu, icon } from './editor-toolbar.js';
 import { createCanvasTools } from './editor-canvas.js';
 
 const $app = document.getElementById('app');
@@ -70,6 +70,7 @@ function showEditor() {
   $app.replaceChildren();
   $app.append(el('div', { id: 'top', class: 'tb' }), el('div', { id: 'warn' }));
   canvas = el('div', { class: 'canvas' });
+  canvas.append(el('div', { class: 'tb-hint', 'aria-hidden': 'true' }, icon('pointer'), '글·사진·로고는 눌러서 고치고, 영역에 마우스를 올리면 모양을 바꿀 수 있어요'));
   iframe = el('iframe', { title: '내 홈페이지 화면' });
   iframe.addEventListener('load', onFrameLoad);
   canvas.append(iframe, el('div', { id: 'designs', class: 'dpanel' })); $app.append(canvas);
@@ -330,7 +331,7 @@ function showSecBox(i) {
   Object.assign(box.style, { display: 'block', top: r.top + 'px', left: r.left + 'px', width: r.right - r.left + 'px', height: r.bottom - r.top + 'px' });
   const hole = !!w.querySelector('[data-hole]') || w.hasAttribute('data-hole');
   const btn = (t, title, fn, cls = '', dis = false) => el('button', { class: cls, title, disabled: dis, onclick: (e) => { e.stopPropagation(); e.preventDefault(); fn(); } }, t);
-  bar.replaceChildren(btn('↑ 위로', '이 영역을 위로 옮겨요', () => moveSec(i, -1), '', i === 0), btn('↓ 아래로', '이 영역을 아래로 옮겨요', () => moveSec(i, 1), '', i === secs.length - 1),
+  bar.replaceChildren(btn('위로', '이 영역을 위로 옮겨요', () => moveSec(i, -1), '', i === 0), btn('아래로', '이 영역을 아래로 옮겨요', () => moveSec(i, 1), '', i === secs.length - 1),
     btn('내용 고치기', '이 영역의 글·사진·목록을 한곳에서 고쳐요', () => openDrawer('sec', i)), btn('삭제', '이 영역을 지워요', () => delSec(i), 'del'));
   void hole;
   const sy = fdoc.defaultView.scrollY, vw = fdoc.documentElement.clientWidth;
@@ -493,7 +494,7 @@ function openAddPicker(at) {
     return el('button', { class: 'pcard big', title: b.desc, onclick: () => { close(); act(() => { cur().섹션.splice(at, 0, newSection(b)); }); S.focusSec = at; } }, th, el('div', { class: 'meta' }, el('b', {}, b.name)));
   }));
   const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal wide' }, el('h2', {}, el('span', {}, '어떤 영역을 넣을까요?'), el('button', { onclick: close }, '닫기')),
-    el('p', { class: 'sub' }, `${freeShapesLine(schema)}을 무료로 마음대로 조합해요. 넣은 뒤 영역 위 ‘◀ ▶ 다른 모양 보기’로 모양을 바로 바꿔 볼 수 있어요.`), el('div', { class: 'mb' }, grid)));
+    el('p', { class: 'sub' }, '넣고 싶은 영역을 고르세요. 넣은 뒤 영역 위의 ‘다른 모양’으로 바로 바꿀 수 있어요.'), el('div', { class: 'mb' }, grid)));
   document.body.append(shade);
   thumbs(blocks.map((b) => ({ type: b.type, variant: b.variants[0].id, props: b.sample }))).then((docs) => blocks.forEach((b, k) => {
     const th = holders.get(b.type); if (th) fillThumb(th, docs[k]);
@@ -504,6 +505,7 @@ function openAddPicker(at) {
 const PAGE = 24;
 function openShapePicker(i) {
   const sec = cur().섹션[i], b = blockOf(sec.type); if (!b) return;
+  if (S.designsOpen) closeDesigns();
   const now = sec.variant ?? 1;
   const close = () => { io.disconnect(); clearTimeout(flushTimer); shade.remove(); };
   const body = el('div', { class: 'mb' });
@@ -534,14 +536,13 @@ function openShapePicker(i) {
     const th = el('div', { class: 'thumb', 'data-id': v.id }, el('div', { class: 'loading' }, '그림 준비 중…')); holders.set(v.id, th);
     const on = v.id === now;
     const card = el('button', { class: `pcard${on ? ' on' : ''}`, 'data-id': v.id, title: v.source ? `참고: ${v.source}` : '', onclick: () => { close(); if (!on) { act(() => { sec.variant = v.id; }); toast(`“${v.name}” 모양으로 바꿨어요`); } S.focusSec = i; } },
-      on ? el('span', { class: 'now' }, '✔ 지금 모양') : null, th,
-      el('div', { class: 'meta' }, el('b', {}, `${v.id}. ${v.name}`), el('small', {}, [groupOf(v), surveyLabel(v), on ? '지금 쓰는 모양' : '눌러서 바꾸기'].filter(Boolean).join(' · '))));
+      on ? el('span', { class: 'now' }, '지금 모양') : null, th,
+      el('div', { class: 'meta' }, el('b', {}, `${v.id}. ${v.name}`), el('small', {}, [groupOf(v), on ? '지금 쓰는 모양' : '눌러서 바꾸기'].filter(Boolean).join(' · '))));
     cards.set(v.id, card);
     return card;
   };
   const grid = el('div', { class: 'cards' });
   const more = el('button', { class: 'more-shapes', onclick: () => { view.limit += PAGE; draw(false); } });
-  const count = el('span', { class: 'scount' });
   const tabsBox = el('div', { class: 'stabs' });
   const draw = (top = true) => {
     const all = sortShapes(b.variants, view.sort).filter((v) => view.tab === '전체' || groupOf(v) === view.tab);
@@ -552,9 +553,8 @@ function openShapePicker(i) {
     grid.replaceChildren(...list.map(cardOf));
     for (const v of list) if (!asked.has(v.id)) io.observe(holders.get(v.id));
     const left = all.length - Math.min(view.limit, all.length);
-    more.textContent = `더 보기 (${Math.min(PAGE, left)}개 더 · 남은 모양 ${left}개)`;
+    more.textContent = '더 보기';
     more.style.display = left > 0 ? '' : 'none';
-    count.textContent = `${Math.min(view.limit, all.length)} / ${all.length}개 보는 중`;
     tabsBox.querySelectorAll('button').forEach((t) => t.classList.toggle('on', t.dataset.tab === view.tab));
     sortSel.value = view.sort;
     if (top) body.scrollTop = 0;
@@ -564,10 +564,13 @@ function openShapePicker(i) {
   const sortSel = el('select', { class: 'ssort', title: '정렬', onchange: (e) => { view.sort = e.target.value; view.limit = PAGE; draw(); } },
     el('option', { value: 'usage' }, '많이 쓰는 순'), el('option', { value: 'id' }, '번호 순'));
   const cv = b.variants.find((v) => v.id === now);
-  const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal shapes' },
-    el('h2', {}, el('span', {}, `모양 바꾸기 — ${b.name}`), el('button', { onclick: close }, '닫기')),
-    el('p', { class: 'sub' }, `이 영역은 모양 ${b.variants.length.toLocaleString('ko-KR')}가지 · 지금 모양: ${cv ? `${cv.id}. ${cv.name}` : now}. ${freeShapesLine(schema)}을 무료로 마음대로 조합해요.`),
-    el('div', { class: 'sbar' }, tabsBox, el('div', { class: 'sside' }, sortSel, count)), body));
+  const whole = el('button', { class: 'bp-whole', type: 'button', onclick: () => { close(); toggleDesigns(); } }, '디자인 통째로 바꾸기');
+  // 디자인 'Block Picker': 화면 오른쪽 창. 왼쪽 미리보기는 그대로 보여서 바로 확인할 수 있다.
+  const shade = el('div', { class: 'shade bp-shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal shapes bp', role: 'dialog', 'aria-label': `모양 바꾸기 — ${b.name}` },
+    el('h2', {}, el('span', {}, '모양 바꾸기'), el('button', { onclick: close }, '닫기')),
+    el('p', { class: 'sub' }, `${b.name} · 지금 모양: ${cv ? `${cv.id}. ${cv.name}` : now}`),
+    el('div', { class: 'sbar' }, tabsBox, el('div', { class: 'sside' }, sortSel)), body,
+    el('div', { class: 'bp-foot' }, el('span', {}, '바꾼 모양은 바로 적용돼요. 툴바의 되돌리기로 되돌릴 수 있어요.'), whole, el('button', { class: 'bp-done', onclick: close }, '완료'))));
   body.append(grid, more);
   document.body.append(shade);
   draw();
@@ -582,7 +585,7 @@ function drawPanel() {
   const { kind, idx } = S.drawer;
   const title = kind === 'style' ? '꾸미기' : kind === 'academy' ? '학원 정보' : `${nameOf(cur().섹션[idx]?.type)} 고치기`;
   const body = el('div', { class: 'body' });
-  drawerEl = el('div', { class: 'drawer' }, el('h3', {}, el('span', {}, title), el('button', { onclick: closeDrawer }, '닫기 ✕')), body);
+  drawerEl = el('div', { class: 'drawer' }, el('h3', {}, el('span', {}, title), el('button', { onclick: closeDrawer }, '닫기')), body);
   canvas.append(drawerEl);
   if (kind === 'style') styleForm(body); else if (kind === 'academy') academyForm(body); else if (cur().섹션[idx]) secForm(body, idx);
 }
@@ -601,14 +604,14 @@ function pickImage(setter) {
     toast('사진 올리는 중…');
     const r = await (await fetch(`${API}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).json();
     if (r.error) return toast(r.error);
-    act(() => setter(r.path)); toast('사진을 바꿨어요 ✔');
+    act(() => setter(r.path)); toast('사진을 바꿨어요');
   } });
   document.body.append(inp); inp.click();
 }
 function imageInput(getPath, setPath, { clearable = true } = {}) {
   const path = getPath();
   return el('div', { class: 'imgf' }, path ? el('img', { src: `${PREVIEW}${path}`, alt: '' }) : el('div', { class: 'none' }, '사진 없음'),
-    el('div', {}, el('button', { onclick: () => pickImage(setPath) }, '📁 사진 바꾸기'), ' ', path && clearable ? el('button', { class: 'ghost', onclick: () => act(() => setPath('')) }, '지우기') : null));
+    el('div', {}, el('button', { onclick: () => pickImage(setPath) }, '사진 바꾸기'), ' ', path && clearable ? el('button', { class: 'ghost', onclick: () => act(() => setPath('')) }, '지우기') : null));
 }
 // 사진 칸이 목록(첫 장 사용)이거나 글자 하나인 경우를 모두 다룬다
 function imagePtr(p) {
@@ -651,7 +654,7 @@ function listField(label, p, d, note) {
   const mut = () => mutableList(p);
   items.forEach((it, i) => {
     const card = el('div', { class: 'item' }, el('div', { class: 'ih' }, el('span', {}, `${noun} ${i + 1}`),
-      el('button', { disabled: i === 0, onclick: () => act(() => { const a = mut(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; }) }, '↑'), el('button', { disabled: i === items.length - 1, onclick: () => act(() => { const a = mut(); [a[i + 1], a[i]] = [a[i], a[i + 1]]; }) }, '↓'),
+      el('button', { disabled: i === 0, title: '위로 올려요', onclick: () => act(() => { const a = mut(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; }) }, '위로'), el('button', { disabled: i === items.length - 1, title: '아래로 내려요', onclick: () => act(() => { const a = mut(); [a[i + 1], a[i]] = [a[i], a[i + 1]]; }) }, '아래로'),
       el('button', { class: 'danger', onclick: () => act(() => { mut().splice(i, 1); }) }, '지우기')));
     if (!isObj(it)) card.append(el('input', { type: 'text', value: it ?? '', oninput: (e) => act(() => { mut()[i] = e.target.value; }, { key: `li:${label}${i}`, panel: false }) }));
     else {
