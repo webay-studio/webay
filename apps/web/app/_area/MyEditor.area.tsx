@@ -1,14 +1,22 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Image from 'next/image';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getMe, logout, type Me } from '../_api/service.api';
 import { PublishDialogAction } from '../_action/PublishDialog.action';
 
-// 편집 화면(public/editor)이 같은 주소에서 열려 있으면 공개 전에 저장을 먼저 부를 수 있다
-type EditorWindow = Window & { __editor?: { flush: () => Promise<{ ok: boolean }> } };
+// 편집 화면(public/editor)은 같은 주소의 iframe 안에서 돈다. 윗줄 툴바가 아래 '바깥 기능'을 window.parent.__webayHost 로 부른다.
+type EditorWindow = Window & {
+  __editor?: { flush: () => Promise<{ ok: boolean }> };
+  __editorToolbar?: () => void;
+};
+type HostBridge = {
+  publish: () => void;
+  manage: () => Promise<void>;
+  logout: () => Promise<void>;
+  url: () => string;
+};
+type HostWindow = Window & { __webayHost?: HostBridge };
 
 export function MyEditorArea() {
   const router = useRouter();
@@ -45,6 +53,12 @@ export function MyEditorArea() {
     setDialog(true);
   };
 
+  const onManage = async () => {
+    const editor = (frameRef.current?.contentWindow as EditorWindow | null | undefined)?.__editor;
+    if (editor) await editor.flush().catch(() => null);
+    router.push('/my/manage');
+  };
+
   const onLogout = async () => {
     await saveFirst();
     await logout();
@@ -54,37 +68,22 @@ export function MyEditorArea() {
   const slug = me?.site.slug ?? null;
   const shownUrl = me?.site.url ?? (slug ? `https://${slug}.webay.art` : null);
 
+  // 툴바는 iframe 안에서 그리므로, 최신 값을 읽도록 ref 로 연결해 둔다
+  const latest = useRef({ openPublish, onManage, onLogout, shownUrl });
+  latest.current = { openPublish, onManage, onLogout, shownUrl };
+  useEffect(() => {
+    const host: HostBridge = {
+      publish: () => { void latest.current.openPublish(); },
+      manage: () => latest.current.onManage(),
+      logout: () => latest.current.onLogout(),
+      url: () => latest.current.shownUrl?.replace(/^https?:\/\//, '') ?? '',
+    };
+    (window as HostWindow).__webayHost = host;
+    return () => { delete (window as HostWindow).__webayHost; };
+  }, []);
+
   return (
     <div className="studio-site my-page">
-      <header className="my-bar">
-        <Link href="/" className="my-brand" aria-label="webay 홈">
-          <Image src="/webay-logo.png" alt="webay" width={655} height={144} className="my-brand-logo" priority />
-        </Link>
-        <div className="my-address" aria-live="polite">
-          {shownUrl ? (
-            <>내 주소 <a href={shownUrl} target="_blank" rel="noopener noreferrer">{shownUrl.replace(/^https?:\/\//, '')}</a></>
-          ) : (
-            <span>아직 공개 전이에요</span>
-          )}
-        </div>
-        <div className="my-actions">
-          <a
-            href="/my/manage"
-            className="my-logout my-manage-link"
-            onClick={async (e) => {
-              // 편집 중인 내용을 먼저 저장하고 관리 화면으로 간다
-              e.preventDefault();
-              const editor = (frameRef.current?.contentWindow as EditorWindow | null | undefined)?.__editor;
-              if (editor) await editor.flush().catch(() => null);
-              router.push('/my/manage');
-            }}
-          >
-            내 학원 관리
-          </a>
-          <button type="button" className="studio-button my-publish" onClick={openPublish} disabled={!checked}>공개하기</button>
-          <button type="button" className="my-logout" onClick={onLogout} disabled={!checked}>로그아웃</button>
-        </div>
-      </header>
       {notice ? <div className="my-notice" role="status">{notice}</div> : null}
       {checked ? (
         <iframe ref={frameRef} className="my-frame" src="/editor/index.html" title="내 홈페이지 편집 화면" />
@@ -95,7 +94,10 @@ export function MyEditorArea() {
         <PublishDialogAction
           existingSlug={slug}
           onClose={() => setDialog(false)}
-          onPublished={(newSlug, url) => setMe((m) => (m ? { ...m, site: { ...m.site, slug: newSlug, url, publishedAt: new Date().toISOString() } } : m))}
+          onPublished={(newSlug, url) => {
+            setMe((m) => (m ? { ...m, site: { ...m.site, slug: newSlug, url, publishedAt: new Date().toISOString() } } : m));
+            (frameRef.current?.contentWindow as EditorWindow | null | undefined)?.__editorToolbar?.();
+          }}
         />
       ) : null}
     </div>

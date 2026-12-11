@@ -1,0 +1,20 @@
+/* 화면에서 바로 고치기 도구 (미리보기 안에 띄운다). 디자인: webay Editor Canvas.dc.html
+   어두운 알약 막대 · 한 세트의 선 아이콘 · 강조색 없음(툴바의 공개하기만 강조) */
+.ec-root{position:absolute;left:0;top:0;width:0;height:0}
+.ec-bar,.ec-pill{position:absolute;display:flex;align-items:center;gap:2px;color:#fff;background:#1d1d1b;box-shadow:0 10px 24px -8px rgba(0,0,0,.45);font:500 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;letter-spacing:-.01em;white-space:nowrap;z-index:2147483100}
+.ec-bar{height:38px;padding:0 3px;border-radius:10px}
+.ec-pill{height:38px;padding:0 3px;border-radius:19px;box-shadow:0 6px 18px -6px rgba(0,0,0,.4);font-weight:600;z-index:2147483090}
+.ec-bar button,.ec-pill button{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:6px;height:32px;min-width:32px;padding:0 10px;border-radius:7px;color:#fff;cursor:pointer;font:600 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;white-space:nowrap}
+.ec-bar button:hover,.ec-pill button:hover{background:rgba(255,255,255,.14)}
+.ec-bar button.ic{width:32px;padding:0}
+.ec-bar button.done{padding:0 12px;background:rgba(255,255,255,.14)}
+.ec-bar button.done:hover{background:rgba(255,255,255,.22)}
+.ec-bar button[disabled],.ec-pill button[disabled]{opacity:.35;cursor:default;background:none}
+.ec-pill button.nav{width:34px;height:32px;min-width:0;padding:0;border-radius:16px}
+.ec-pill button.lbl{height:32px;padding:0 6px;border-radius:16px;font:600 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif}
+.ec-lbl{padding:0 6px;color:rgba(255,255,255,.7)}
+.ec-sep{width:1px;height:18px;background:rgba(255,255,255,.2);margin:0 2px}
+.ec-bar svg,.ec-pill svg{display:block}
+/* 바깥 단추는 화면 안내 한 줄 (캔버스 아래 가운데, 누를 수 없음) */
+.ec-hint{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:17px;background:#fff;border:1px solid #e3e2dc;box-shadow:0 6px 18px -8px rgba(0,0,0,.2);font:500 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;color:#55544f;white-space:nowrap;pointer-events:none;z-index:4}
+.ec-hint svg{display:block}

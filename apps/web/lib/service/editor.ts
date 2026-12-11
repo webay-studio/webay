@@ -2,6 +2,7 @@
 // export·reveal 은 웹에서 필요 없어 뺐다(저장 후 공개를 쓴다).
 import { ApiError } from './errors';
 import { readBytes, readJson } from './http';
+import type { Records } from './db';
 import type { Store } from './store/types';
 import * as sites from './sites';
 
@@ -18,7 +19,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   save: 'POST',
 };
 
-export async function editorRoute(req: Request, action: string, store: Store, u: string): Promise<Response> {
+export async function editorRoute(req: Request, action: string, store: Store, records: Records, u: string): Promise<Response> {
   const method = ROUTES[action];
   if (!method) throw new ApiError(404, '없는 기능이에요.');
   if (req.method !== method) throw new ApiError(405, '지원하지 않는 요청 방식이에요.');
@@ -26,9 +27,9 @@ export async function editorRoute(req: Request, action: string, store: Store, u:
     case 'schema':
       return Response.json(sites.schema());
     case 'state':
-      return Response.json(await sites.loadState(store, u));
+      return Response.json(await sites.loadState(store, records, u));
     case 'reset':
-      return Response.json(await sites.resetSite(store, u));
+      return Response.json(await sites.resetSite(store, records, u));
     case 'designs':
       return Response.json(sites.designs());
     case 'design-previews': {
@@ -51,7 +52,7 @@ export async function editorRoute(req: Request, action: string, store: Store, u:
     }
     case 'save': {
       const b = await readJson(req);
-      return Response.json(await sites.saveSite(store, u, b.site, b.academy));
+      return Response.json(await sites.saveSite(records, u, b.site, b.academy));
     }
   }
   throw new ApiError(404, '없는 기능이에요.');

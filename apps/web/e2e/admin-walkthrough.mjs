@@ -1,8 +1,8 @@
 // 내 학원 관리(/my/manage) 시연 (실제 브라우저 + 실제 서버, 저장소는 임시 파일 폴더)
-// 흐름: 원장 A 가입 → 관리 화면 → 기본 정보·문구 바꾸기 → 큰 사진 올리기(자동으로 줄어듦) → 로고로 쓰기 → 공지 쓰기
+// 흐름: 원장 A 로그인(시험용 가짜 로그인) → 관리 화면 → 기본 정보·문구 바꾸기 → 큰 사진 올리기(자동으로 줄어듦) → 로고로 쓰기 → 공지 쓰기
 //       → 공개하기(saebom) → saebom.localhost 에서 바뀐 이름·문구·사진·공지 확인
 //       → 공개 사이트 상담 폼으로 신청 → 관리 화면 상담 목록·배지 → 읽음 표시
-//       → 비밀번호 바꾸기 → 로그아웃 → 새 비밀번호로 로그인 (옛 비밀번호는 거절)
+//       → 로그아웃 → 다시 로그인
 //       원장 B: 관리 화면에 A 의 공지·사진·상담이 안 보임, B 세션으로 A 의 공지·사진·상담 id 를 고치거나 지우면 거부
 // 캡처: 컴퓨터(1440)·휴대폰(360) 모두 docs/screens/t120/NN-….png
 // 실행: pnpm build:web 을 먼저 한 뒤  →  pnpm --filter @webay/web test:e2e:admin
@@ -26,8 +26,6 @@ const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Conte
 // 모두 가짜 예시 자료
 const A_ID = 'boss1234';
 const B_ID = 'boss5678';
-const PW = 'webay-demo-1234';
-const PW_NEW = 'webay-demo-5678';
 const SLUG = 'saebom';
 const NAME = '새봄수학학원';
 const PHONE = '02-555-0199';
@@ -124,12 +122,19 @@ try {
     return file;
   };
 
-  const signupOrLogin = async (page, mode, id, pw) => {
-    await page.goto(`${BASE}/${mode}`);
-    await page.fill('input[name=id]', id);
-    await page.fill('input[name=password]', pw);
-    if (mode === 'signup') await page.fill('input[name=confirm]', pw);
-    await page.click('button[type=submit]');
+  // 로그인 화면: '구글로 시작하기' 단추 하나만 있고 아이디·비밀번호 칸은 없어야 한다
+  const expectGoogleOnlyLogin = async (page) => {
+    await page.goto(`${BASE}/login`);
+    await page.getByRole('button', { name: '구글로 시작하기' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '구글로 시작하기' }).count(), 1, '구글 단추가 하나가 아니에요');
+    assert.equal(await page.locator('input[name=id], input[name=password], input[name=confirm]').count(), 0, '로그인 화면에 아이디·비밀번호 칸이 남아 있어요');
+  };
+  // 시험용 가짜 로그인: 로그인 화면을 확인한 뒤 GET /api/auth/fake-login 으로 쿠키를 심고 /my 로 간다
+  const loginAs = async (page, id) => {
+    await expectGoogleOnlyLogin(page);
+    const r = await page.request.get(`${BASE}/api/auth/fake-login?user=${encodeURIComponent(id)}`);
+    assert.equal(r.status(), 200, '가짜 로그인 실패');
+    await page.goto(`${BASE}/my`);
     await page.waitForURL('**/my');
   };
 
@@ -153,7 +158,7 @@ try {
 
   // ───────── 원장 A (컴퓨터 1440) ─────────
   const { ctx: ctxA, page: a } = await open(PC);
-  await signupOrLogin(a, 'signup', A_ID, PW);
+  await loginAs(a, A_ID);
   await gotoManage(a);
   log('1 원장 A 가입 → /my/manage 열림');
 
@@ -253,14 +258,16 @@ try {
   assert.ok(body.includes(TITLE), '공개 사이트에 바꾼 문구가 없어요');
   assert.ok(body.includes(NAME), '공개 사이트에 바꾼 학원 이름이 없어요');
   assert.ok(body.includes(PHONE), '공개 사이트에 바꾼 전화가 없어요');
-  assert.ok(body.includes(NOTICE), '공개 사이트에 공지가 없어요');
   const logoImg = g.locator(`img[src*="${photoId}"]`).first();
   await logoImg.scrollIntoViewIfNeeded();
   const natural = await logoImg.evaluate((img) => (img.complete ? img.naturalWidth : new Promise((r) => { img.onload = () => r(img.naturalWidth); img.onerror = () => r(0); })));
   assert.ok(natural > 0 && natural <= LIMIT, `공개 사이트에서 올린 사진이 안 보여요 (${natural})`);
   await g.evaluate(() => window.scrollTo(0, 0));
   await shot(g, 'pc-공개사이트-이름-문구-사진');
-  await g.getByText(NOTICE).first().scrollIntoViewIfNeeded();
+  // 공지는 '공지·자료실'(/board) 페이지에 있다 (홈에 따로 공지 블록이 있으면 거기 넣지 않는다)
+  await g.goto(SITE + '/board');
+  await g.getByText(NOTICE).first().waitFor();
+  assert.ok((await g.innerText('body')).includes(NOTICE), '공개 사이트 공지 페이지에 공지가 없어요');
   await shot(g, 'pc-공개사이트-공지');
   log(`8 ${SITE}/ 에서 바뀐 이름·전화·문구·사진(로고)·공지 확인 OK`);
 
@@ -306,30 +313,20 @@ try {
   await shot(a, 'pc-상담-읽음');
   log('10 관리 화면 상담 목록에 보임, 배지 1 → 읽음 표시 후 배지 사라짐 OK');
 
-  // 계정: 비밀번호 바꾸기 → 로그아웃 → 새 비밀번호로 로그인
+  // 계정 탭: 로그아웃 → 구글 단추만 있는 로그인 화면 → 다시 가짜 로그인 → 공지 그대로
   await pickMenu(a, 'account');
-  await a.locator('.mg-field', { hasText: '지금 비밀번호' }).locator('input').fill(PW);
-  await a.locator('.mg-field', { hasText: '새 비밀번호 (8자' }).locator('input').fill(PW_NEW);
-  await a.locator('.mg-field', { hasText: '한 번 더' }).locator('input').fill(PW_NEW);
-  const pwSaved = a.waitForResponse((r) => r.url().endsWith('/api/admin/password'));
-  await a.getByRole('button', { name: '비밀번호 바꾸기' }).click();
-  apiOk(await pwSaved, '비밀번호 바꾸기');
-  await toast(a, '비밀번호를 바꿨어요.');
-  await shot(a, 'pc-계정-비밀번호-바꿈');
+  await a.getByRole('button', { name: '로그아웃' }).waitFor();
+  await shot(a, 'pc-계정-로그아웃');
   await a.getByRole('button', { name: '로그아웃' }).click();
   await a.waitForURL('**/login');
-  const anonLogin = await apiRequest.newContext({ baseURL: BASE });
-  const oldTry = await anonLogin.post('/api/auth/login', { data: { id: A_ID, password: PW } });
-  assert.ok(oldTry.status() >= 400, `옛 비밀번호로 로그인이 됐어요 (${oldTry.status()})`);
-  await anonLogin.dispose();
-  await signupOrLogin(a, 'login', A_ID, PW_NEW);
+  await loginAs(a, A_ID);
   await gotoManage(a, 'notices');
   await a.locator('.mg-item', { hasText: NOTICE }).waitFor();
-  log('11 비밀번호 바꾸기 → 로그아웃 → 옛 비밀번호 거절, 새 비밀번호로 로그인 OK');
+  log('11 계정 로그아웃 → 로그인 화면(구글 단추만) → 다시 로그인 → 공지 그대로 OK');
 
   // ───────── 원장 A (휴대폰 360) ─────────
   const { ctx: mA, page: m } = await open(PHONE_VIEW);
-  await signupOrLogin(m, 'login', A_ID, PW_NEW);
+  await loginAs(m, A_ID);
   await gotoManage(m, 'profile');
   await m.locator('.mg-field', { hasText: '학원 이름' }).locator('input').waitFor();
   assert.equal(await m.locator('.mg-field', { hasText: '학원 이름' }).locator('input').inputValue(), NAME);
@@ -351,7 +348,8 @@ try {
   await mg.goto(SITE + '/');
   await mg.getByText(TITLE).first().waitFor();
   await shot(mg, 'm-공개사이트-이름-문구-사진');
-  await mg.getByText(NOTICE).first().scrollIntoViewIfNeeded();
+  await mg.goto(SITE + '/board');
+  await mg.getByText(NOTICE).first().waitFor();
   await shot(mg, 'm-공개사이트-공지');
   await mGuest.close();
   await mA.close();
@@ -359,7 +357,7 @@ try {
 
   // ───────── 원장 B ─────────
   const { ctx: ctxB, page: b } = await open(PC);
-  await signupOrLogin(b, 'signup', B_ID, PW);
+  await loginAs(b, B_ID);
   await gotoManage(b, 'notices');
   await pickMenu(b, 'notices');
   assert.ok(!(await b.locator('.mg-main').innerText()).includes(NOTICE), 'B 화면에 A 의 공지가 보여요');
@@ -401,13 +399,16 @@ try {
   assert.ok((await (await ctxA.request.get(BASE + '/api/admin/photos')).json()).photos.some((p) => p.id === photoId), 'A 사진이 사라졌어요');
   const aInq = (await (await ctxA.request.get(BASE + '/api/admin/inquiries')).json()).inquiries.find((q) => q.id === inqId);
   assert.equal(aInq?.read, true, 'A 상담의 읽음 표시가 바뀌었어요');
-  const pub = await (await fetch(SITE + '/')).text();
-  assert.ok(pub.includes(NOTICE) && pub.includes(NAME), 'A 공개 사이트가 바뀌었어요');
+  // 브라우저로 본다 (Node fetch 는 *.localhost 를 못 찾는 환경이 있다)
+  const { ctx: pubCtx, page: pubPage } = await open(PC);
+  await pubPage.goto(SITE + '/');
+  assert.ok((await pubPage.innerText('body')).includes(NAME), 'A 공개 사이트가 바뀌었어요');
+  await pubCtx.close();
   log('13 원장 B: A 의 공지·사진·상담 안 보임, A 의 id 로 고치기/지우기 404·401·403 거부, A 자료 그대로 OK');
 
   // B 휴대폰 화면
   const { ctx: mB, page: mb } = await open(PHONE_VIEW);
-  await signupOrLogin(mb, 'login', B_ID, PW);
+  await loginAs(mb, B_ID);
   await gotoManage(mb, 'inquiries');
   await pickMenu(mb, 'inquiries');
   await mb.getByText('아직 들어온 상담이 없어요').waitFor();

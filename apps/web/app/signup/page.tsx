@@ -1,12 +1,6 @@
-import type { Metadata } from 'next';
-import { AuthFormArea } from '../_area/AuthForm.area';
-
-export const metadata: Metadata = {
-  title: '무료로 시작하기 | webay',
-  description: 'webay 학원 홈페이지 빌더 가입. 아이디와 비밀번호만 정하면 바로 시작합니다.',
-  alternates: { canonical: 'https://www.webay.art/signup' },
-};
+// 가입은 따로 없다: 구글로 처음 들어오면 그때 계정이 된다. /signup 은 /login 으로 보낸다.
+import { redirect } from 'next/navigation';
 
 export default function SignupPage() {
-  return <AuthFormArea mode="signup" />;
+  redirect('/login');
 }

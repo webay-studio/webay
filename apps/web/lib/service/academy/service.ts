@@ -1,4 +1,4 @@
-// 내 학원 관리: 기본 정보·문구·사진·공지·상담·비밀번호.
+// 내 학원 관리: 기본 정보·문구·사진·공지·상담.
 // 자료는 모두 AcademyRepo(저장소 한 곳)를 거친다. 함수는 세션에서 얻은 사용자 id(u)만 받는다.
 // 바뀐 내용은 편집 내용(사이트·학원 json)과 사진 모음에 바로 저장되고, '공개하기'를 누르면 공개 사이트에 반영된다.
 import path from 'node:path';
@@ -6,7 +6,6 @@ import { randomUUID } from 'node:crypto';
 import { buildSchema, checkProject } from '@webay/site-builder';
 import { ApiError } from '../errors';
 import { IMAGE_EXT, MAX_UPLOAD_BYTES, isSafeFileName } from '../files';
-import { hashPassword, passwordProblem, verifyPassword } from '../password';
 import { PREVIEW_BASE } from '../sites';
 import { shrinkImage } from './image';
 import type { AcademyRepo } from './repository';
@@ -87,7 +86,7 @@ export async function updateProfile(repo: AcademyRepo, u: string, body: Doc): Pr
     }
   }
   mustBeValid(site, next);
-  await repo.saveAcademy(u, next);
+  await repo.saveDocs(u, { site, academy: next });
   return profileOf(next);
 }
 
@@ -165,7 +164,7 @@ export async function updateTexts(repo: AcademyRepo, u: string, changes: unknown
     } else sec.props = { ...(sec.props ?? {}), [key]: value };
   }
   mustBeValid(next, academy);
-  await repo.saveSite(u, next);
+  await repo.saveDocs(u, { site: next, academy });
   return { fields: textFieldsOf(next, academy) };
 }
 
@@ -310,7 +309,7 @@ async function saveNotices(repo: AcademyRepo, u: string, list: Notice[]): Promis
   const next = { ...academy, 공지: sorted.map((n) => ({ 날짜: n.날짜, 제목: n.제목, ...(n.글 ? { 글: n.글 } : {}), ...(n.고정 ? { 고정: true } : {}) })) };
   mustBeValid(site, next);
   await repo.putNotices(u, sorted);
-  await repo.saveAcademy(u, next);
+  await repo.saveDocs(u, { site, academy: next });
   return sorted;
 }
 
@@ -373,18 +372,4 @@ export async function markInquiry(repo: AcademyRepo, u: string, id: string, read
   const next: Inquiry = { ...inq, read, readAt: read ? new Date().toISOString() : null };
   await repo.putInquiry(u, next);
   return { inquiry: next };
-}
-
-// ───────── 계정 ─────────
-
-export async function changePassword(repo: AcademyRepo, u: string, current: unknown, next: unknown): Promise<{ ok: true }> {
-  if (typeof current !== 'string' || !current) throw new ApiError(400, '지금 비밀번호를 적어 주세요.');
-  const problem = passwordProblem(next);
-  if (problem) throw new ApiError(400, problem);
-  const rec = await repo.getUser(u);
-  if (!rec) throw new ApiError(401, '로그인이 필요해요.');
-  if (!(await verifyPassword(current, rec.hash))) throw new ApiError(400, '지금 비밀번호가 맞지 않아요.');
-  if (current === next) throw new ApiError(400, '새 비밀번호가 지금 비밀번호와 같아요.');
-  await repo.putUser(u, { ...rec, hash: await hashPassword(next as string) });
-  return { ok: true };
 }

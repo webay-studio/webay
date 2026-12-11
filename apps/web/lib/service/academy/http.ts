@@ -1,6 +1,7 @@
 // /api/admin/* 공통: 로그인 확인(401), 다른 사이트에서 보낸 변경 요청 막기(403), 저장소 고르기.
 import { ApiError } from '../errors';
 import { requireUser, withApi } from '../http';
+import { getRecords } from '../db';
 import { getStore } from '../store';
 import { repoFor, type AcademyRepo } from './repository';
 
@@ -32,8 +33,8 @@ export function assertSameOrigin(req: Request): void {
 
 export function adminApi(req: Request, fn: (ctx: AdminCtx) => Promise<unknown>): Promise<Response> {
   return withApi(async () => {
-    const u = requireUser(req);
+    const u = await requireUser(req);
     assertSameOrigin(req);
-    return Response.json(await fn({ u, repo: repoFor(getStore()) }));
+    return Response.json(await fn({ u, repo: repoFor(getStore(), getRecords()) }));
   });
 }

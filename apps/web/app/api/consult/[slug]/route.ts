@@ -1,5 +1,6 @@
 import { repoFor, submitInquiry } from '@/lib/service/academy';
 import { ApiError } from '@/lib/service/errors';
+import { getRecords } from '@/lib/service/db';
 import { readJson, withApi } from '@/lib/service/http';
 import { getStore } from '@/lib/service/store';
 
@@ -17,14 +18,14 @@ export async function POST(req: Request, ctx: Ctx) {
   const { slug } = await ctx.params;
   const type = req.headers.get('content-type') ?? '';
   const isForm = type.includes('application/x-www-form-urlencoded') || type.includes('multipart/form-data');
-  if (!isForm) return withApi(async () => Response.json(await submitInquiry(repoFor(getStore()), slug, await readJson(req))));
+  if (!isForm) return withApi(async () => Response.json(await submitInquiry(repoFor(getStore(), getRecords()), slug, await readJson(req))));
   try {
     const fd = await req.formData();
     const body: Record<string, unknown> = {};
     fd.forEach((v, k) => {
       if (typeof v === 'string') body[k] = v;
     });
-    await submitInquiry(repoFor(getStore()), slug, body);
+    await submitInquiry(repoFor(getStore(), getRecords()), slug, body);
     return page('상담 신청이 접수됐어요', '학원에서 확인 후 연락드릴게요. 감사합니다.', 200);
   } catch (e) {
     if (e instanceof ApiError) return page('상담 신청을 보내지 못했어요', e.message, e.status);

@@ -98,7 +98,3 @@ export const deleteNotice = (id: string) => call<{ ok: true }>(`/api/admin/notic
 export const getInquiries = () => call<{ inquiries: Inquiry[]; unread: number }>('/api/admin/inquiries');
 export const markInquiry = (id: string, read: boolean) =>
   call<{ inquiry: Inquiry }>(`/api/admin/inquiries/${enc(id)}`, { method: 'PATCH', json: { read } });
-
-// 6. 계정
-export const changePassword = (current: string, next: string) =>
-  call<{ ok: true }>('/api/admin/password', { method: 'POST', json: { current, next } });

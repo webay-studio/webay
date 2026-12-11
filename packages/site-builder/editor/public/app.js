@@ -1,5 +1,7 @@
 // 학원 홈페이지 만들기 — 누구나 쓰는 편집 화면. 블록 목록·입력 칸은 /api/schema(= src/blocks 정의)에서 자동으로 읽는다.
-import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape, freeShapesLine, surveyLabel, designHeadline, designMatches } from './data.js';
+import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape } from './data.js';
+import { buildToolbar, openMenu, icon } from './editor-toolbar.js';
+import { createCanvasTools } from './editor-canvas.js';
 
 const $app = document.getElementById('app');
 const el = (tag, attrs = {}, ...kids) => {
@@ -14,7 +16,7 @@ const el = (tag, attrs = {}, ...kids) => {
 const api = async (url, body) => (await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 
 let schema, site, academy;
-const S = { page: 0, device: 'pc', drawer: null, selSec: null, focusSec: null, saving: '', designsOpen: false, editing: false, lastRenderError: null };
+const S = { page: 0, device: 'pc', drawer: null, selSec: null, focusSec: null, saving: '', designsOpen: false, designTab: 'whole', editing: false, lastRenderError: null };
 const blockOf = (type) => schema.blocks.find((b) => b.type === type);
 const nameOf = (type) => blockOf(type)?.name ?? type;
 
@@ -36,14 +38,14 @@ function afterChange(rebuildPanel = true) {
   clearTimeout(renderTimer); renderTimer = setTimeout(refreshPreview, 200);
   updateUndo();
   if (rebuildPanel) drawPanel();
-  if (S.designsOpen) { markDesigns(); clearTimeout(designTimer); designTimer = setTimeout(fillDesigns, 900); }
+  if (S.designsOpen) { if (rebuildPanel) drawStyleTab(); markDesigns(); clearTimeout(designTimer); designTimer = setTimeout(fillDesigns, 900); }
 }
 function restore(json) { ({ site, academy } = JSON.parse(json)); S.page = Math.min(S.page, site.페이지.length - 1); lastKey = ''; buildTop(); afterChange(true); }
 const undo = () => { if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); };
 const redo = () => { if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); };
 async function save() {
   const r = await api('/api/save', { site, academy });
-  S.saving = r.ok ? '자동 저장됨 ✔' : '저장하지 못했어요 (아래 안내 확인)'; updateStatus();
+  S.saving = r.ok ? '자동 저장됨' : '저장하지 못했어요 (아래 안내 확인)'; updateStatus();
 }
 function updateStatus() { const s = document.getElementById('saved'); if (s) s.textContent = S.saving; }
 function updateUndo() { const u = document.getElementById('undo'), r = document.getElementById('redo'); if (u) u.disabled = !undoStack.length; if (r) r.disabled = !redoStack.length; }
@@ -62,57 +64,77 @@ function fillThumb(th, doc, w = 1100) {
 let iframe, canvas, drawerEl;
 function showEditor() {
   $app.replaceChildren();
-  $app.append(el('div', { id: 'top', class: 'top' }), el('div', { id: 'designs', class: 'designs' }), el('div', { id: 'warn' }));
+  $app.append(el('div', { id: 'top', class: 'tb' }), el('div', { id: 'warn' }));
   canvas = el('div', { class: 'canvas' });
+  canvas.append(el('div', { class: 'tb-hint', 'aria-hidden': 'true' }, icon('pointer'), '글·사진·로고는 눌러서 고치고, 영역에 마우스를 올리면 모양을 바꿀 수 있어요'));
   iframe = el('iframe', { title: '내 홈페이지 화면' });
   iframe.addEventListener('load', onFrameLoad);
-  canvas.append(iframe); $app.append(canvas);
-  buildTop(); applyDevice(); refreshPreview(); S.saving = '자동 저장됨 ✔'; updateStatus(); updateUndo();
+  canvas.append(iframe, el('div', { id: 'designs', class: 'dpanel' })); $app.append(canvas);
+  canvas.classList.toggle('with-panel', S.designsOpen);
+  buildTop(); applyDevice(); refreshPreview(); S.saving = '자동 저장됨'; updateStatus(); updateUndo();
   if (S.designsOpen) openDesigns();
 }
 
-// ───────── 디자인 바꾸기: 묶음 칩 + 가로로 넘기는 큰 썸네일 줄 ─────────
-// 디자인이 많아도(수십 개) 매끄럽게: 썸네일은 화면에 보이는(곧 보일) 것만, 몇 개씩 나눠 그린다.
-let designList = null, designInfo = null, designFilter = null, designHolders = [], designBtns = [], designTimer, designObs;
+// ───────── 디자인 창 (오른쪽 360px): 통째로 바꾸기 · 색·글꼴 ─────────
+// 디자인이 많아도 매끄럽게: 썸네일은 화면에 보이는(곧 보일) 것만, 몇 개씩 나눠 그린다.
+let designList = null, designInfo = null, designHolders = [], designBtns = [], designGrid = null, designBody = null, designTimer, designObs;
 let designVer = 0, designDrawn = [], designBusy = false, designAgain = false;
 const designVisible = new Set();
+let designFilter = { 색: '전체', 첫화면: '전체' }, designFilterBar = null, designEmpty = null, designFoot = null, designPreview = null;
+const DESIGN_TABS = [['whole', '통째로 바꾸기'], ['style', '색·글꼴']];
+function setCanvasPanel(on) { canvas?.classList.toggle('with-panel', on); setTimeout(layoutOverlays, 300); }
 async function toggleDesigns() {
-  S.designsOpen = !S.designsOpen;
-  buildTop();
-  if (S.designsOpen) openDesigns(); else { designObs?.disconnect(); designVisible.clear(); document.getElementById('designs')?.replaceChildren(); }
+  if (S.designsOpen) return closeDesigns();
+  if (S.drawer) closeDrawer();
+  S.designsOpen = true;
+  buildTop(); setCanvasPanel(true);
+  openDesigns();
+}
+function closeDesigns() {
+  if (designPreview) cancelPreview();
+  S.designsOpen = false;
+  designObs?.disconnect(); designVisible.clear();
+  document.getElementById('designs')?.replaceChildren();
+  setCanvasPanel(false); buildTop();
 }
 async function openDesigns() {
   const box = document.getElementById('designs'); if (!box) return;
   if (!designList) { designInfo = await api('/api/designs'); designList = designInfo.designs; }
+  if (!S.designsOpen) return;
   designHolders = designList.map(() => el('div', { class: 'thumb' }, el('div', { class: 'loading' }, '미리보기 준비 중…')));
   designDrawn = designList.map(() => -1);
-  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: '눌러서 이 디자인으로 바꿔요 (내용은 그대로예요)', onclick: () => useDesign(d) }, designHolders[k], el('div', { class: 'nm' }, d.이름)));
-  const row = el('div', { class: 'drow' }, ...designBtns);
-  box.replaceChildren(el('div', { class: 'dhead' }, el('b', { class: 'dtitle' }, designHeadline(designInfo)), el('div', { class: 'chips' }, designChips())), row);
+  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: `${d.이름}: 눌러서 미리 보기 (내용은 그대로예요)`, 'aria-label': d.이름, onclick: () => pickDesign(d) }, designHolders[k], el('span', { class: 'nm' }, d.이름)));
+  designGrid = el('div', { class: 'dgrid' }, ...designBtns);
+  designBody = el('div', { class: 'dbody' });
+  designFilterBar = el('div', { class: 'dfilter' });
+  designEmpty = el('div', { class: 'dempty', hidden: true }, '맞는 디자인이 없어요.');
+  designFoot = el('div', { class: 'dfoot', hidden: true });
+  box.replaceChildren(
+    el('div', { class: 'dhead' }, el('b', { class: 'dtitle' }, '디자인'), el('button', { type: 'button', title: '창 닫기', 'aria-label': '창 닫기', onclick: closeDesigns }, '닫기')),
+    el('div', { class: 'dtabs', role: 'tablist' }, DESIGN_TABS.map(([k, t]) => el('button', { type: 'button', role: 'tab', onclick: () => showDesignTab(k) }, t))),
+    designBody, designFoot);
   designObs?.disconnect(); designVisible.clear();
-  // 줄 안에서 보이는(양옆 한 장쯤 미리) 디자인만 그린다
+  // 보이는(양옆 조금 미리) 디자인만 그린다
   designObs = new IntersectionObserver((ents) => {
     for (const e of ents) { const k = designBtns.indexOf(e.target); if (e.isIntersecting) designVisible.add(k); else designVisible.delete(k); }
     drawVisibleDesigns();
-  }, { root: row, rootMargin: '0px 320px' });
+  }, { root: designBody, rootMargin: '200px 0px' });
   designBtns.forEach((b) => designObs.observe(b));
-  showDesignFilter(); markDesigns();
+  showDesignTab(S.designTab);
 }
-function designChips() {
-  const chip = (label, f, n) => el('button', { class: `chip${sameFilter(designFilter, f) ? ' on' : ''}`, onclick: () => { designFilter = f; showDesignFilter(); } }, `${label} ${n}`);
-  const out = [chip('전체', null, designInfo.count)];
-  let axis = '';
-  for (const c of designInfo.chips ?? []) {
-    if (c.축 !== axis) { axis = c.축; out.push(el('span', { class: 'axis' }, c.축)); }
-    out.push(chip(c.이름, { 축: c.축, 이름: c.이름 }, c.수));
-  }
-  return out;
+function showDesignTab(k) {
+  S.designTab = k;
+  document.querySelectorAll('#designs .dtabs button').forEach((b, i) => { const on = DESIGN_TABS[i][0] === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  if (!designBody) return;
+  if (designPreview && k !== 'whole') cancelPreview();
+  designFoot.hidden = k !== 'whole';
+  if (k === 'whole') { buildDesignFilter(); designBody.replaceChildren(designFilterBar, designGrid, designEmpty); applyDesignFilter(); markDesigns(); drawVisibleDesigns(); drawDesignFoot(); }
+  else drawStyleTab();
 }
-const sameFilter = (a, b) => (a?.축 ?? '') === (b?.축 ?? '') && (a?.이름 ?? '') === (b?.이름 ?? '');
-function showDesignFilter() {
-  designList.forEach((d, k) => { designBtns[k].hidden = !designMatches(d, designFilter); });
-  document.querySelector('#designs .chips')?.replaceChildren(...designChips());
-  const row = document.querySelector('#designs .drow'); if (row) row.scrollLeft = 0;
+// 색·글꼴 탭: 고칠 때마다 다시 그린다 (색 고르는 중에는 그대로 둔다)
+function drawStyleTab() {
+  if (!designBody || S.designTab !== 'style') return;
+  designBody.replaceChildren(); styleForm(designBody);
 }
 // 지금 스타일과 같은 디자인을 강조한다
 function markDesigns() {
@@ -127,7 +149,7 @@ function fillDesigns() {
 async function drawVisibleDesigns() {
   if (!S.designsOpen) return;
   if (designBusy) { designAgain = true; return; }
-  const todo = [...designVisible].filter((k) => !designBtns[k]?.hidden && designDrawn[k] !== designVer).sort((a, b) => a - b).slice(0, 4);
+  const todo = [...designVisible].filter((k) => designDrawn[k] !== designVer).sort((a, b) => a - b).slice(0, 4);
   if (!todo.length) return;
   designBusy = true; const ver = designVer, holders = designHolders;
   try {
@@ -137,30 +159,134 @@ async function drawVisibleDesigns() {
   // 남은 것·그사이 바뀐 것을 이어서 그린다 (화면이 멈추지 않게 한 숨 쉬고)
   if (designAgain || todo.length === 4 || ver !== designVer) { designAgain = false; setTimeout(drawVisibleDesigns, 30); }
 }
-async function useDesign(d) {
+
+// 거르기 칸 (색 계열 · 첫 화면). 고를 값은 서버가 준 묶음 칩(디자인 파일의 색·첫 화면에서 계산)에서 온다.
+function buildDesignFilter() {
+  const chips = designInfo?.chips ?? [];
+  const pick = (축, label, key) => {
+    const sel = el('select', { 'aria-label': label, onchange: (e) => { designFilter[key] = e.target.value; applyDesignFilter(); } },
+      ['전체', ...chips.filter((c) => c.축 === 축).map((c) => c.이름)].map((v) => el('option', { value: v }, v)));
+    sel.value = designFilter[key];
+    return el('label', { class: 'fbtn' }, el('span', { class: 'fk' }, label), sel);
+  };
+  designFilterBar.replaceChildren(pick('색', '색 계열', '색'), pick('첫 화면', '첫 화면', '첫화면'));
+}
+function applyDesignFilter() {
+  let shown = 0;
+  designList?.forEach((d, k) => {
+    const g = d.묶음 ?? {};
+    const ok = (designFilter.색 === '전체' || g.색 === designFilter.색) && (designFilter.첫화면 === '전체' || g.첫화면 === designFilter.첫화면);
+    if (designBtns[k]) designBtns[k].hidden = !ok;
+    if (ok) shown++;
+  });
+  if (designEmpty) designEmpty.hidden = shown > 0;
+}
+// 디자인 카드를 누르면 화면에 미리 보여 준다. 저장·되돌리기 기록은 '이 디자인 쓰기'에서만 남긴다.
+async function pickDesign(d) {
+  designPreview = d;
+  designBtns.forEach((b) => b.classList.toggle('pv', b.dataset.id === d.id));
+  drawDesignFoot();
+  const r = await api('/api/design-previews', { site, academy, ids: [d.id] });
+  if (designPreview !== d) return;  // 그사이 다른 디자인을 고르거나 취소했다
+  if (!r.docs?.[0]) { toast('미리보기를 만들지 못했어요'); return cancelPreview(); }
+  iframe.srcdoc = r.docs[0];
+}
+// 미리보기를 걷고 원래 디자인 화면으로 돌아간다 (내용은 한 번도 바뀌지 않았다)
+function cancelPreview() {
+  designPreview = null;
+  designBtns.forEach((b) => b.classList.remove('pv'));
+  iframe?.removeAttribute('srcdoc');
+  drawDesignFoot();
+  refreshPreview();
+}
+// 확정: 되돌리기 기록은 이때 한 번만 남는다
+async function applyPickedDesign() {
+  const d = designPreview; if (!d) return;
   const r = await api('/api/design-apply', { id: d.id, site });
   if (r.error) return toast(r.error);
+  if (designPreview !== d) return;  // 확인하는 사이 취소했다면 그대로 둔다
+  designPreview = null;
+  designBtns.forEach((b) => b.classList.remove('pv'));
+  iframe.removeAttribute('srcdoc');
   act(() => { site = r.site; });
+  drawDesignFoot();
   toast(`“${d.이름}” 디자인으로 바꿨어요`);
 }
-function buildTop() {
-  const top = document.getElementById('top'); if (!top) return;
-  const tabs = el('div', { class: 'tabs' }, site.페이지.map((p, i) => {
-    const b = el('button', { class: `tab${i === S.page ? ' on' : ''}`, onclick: (e) => { if (i === S.page) pageMenu(e.currentTarget); else { S.page = i; S.drawer = null; buildTop(); drawPanel(); refreshPreview(); } } }, p.제목 + (i === S.page ? ' ▾' : ''));
-    return b;
-  }), el('button', { class: 'tab', style: 'background:#fff;border:1px dashed #9aa3b2', onclick: addPage }, '+ 페이지 추가'));
-  top.replaceChildren(el('span', { class: 'brand' }, '🏠 홈페이지 만들기'),
-    el('span', { class: 'free', title: `${freeShapesLine(schema)}을 무료로 마음대로 조합할 수 있어요` }, `✨ 무료 모양 ${schema.shapeCount.toLocaleString('ko-KR')}가지`), tabs, el('span', { class: 'sp' }),
-    el('button', { id: 'undo', title: '방금 한 일을 취소해요 (Ctrl+Z)', onclick: undo }, '↶ 되돌리기'), el('button', { id: 'redo', title: '다시 하기', onclick: redo }, '↷ 다시'),
-    el('button', { class: S.designsOpen ? 'on' : '', title: '완성된 디자인 중에서 골라 한 번에 바꿔요', onclick: toggleDesigns }, '✨ 디자인 바꾸기'),
-    el('button', { onclick: () => openDrawer('style') }, '🎨 꾸미기'), el('button', { onclick: () => openDrawer('academy') }, '🏫 학원 정보'),
-    el('div', { class: 'seg' }, el('button', { class: S.device === 'pc' ? 'on' : '', onclick: () => setDevice('pc') }, '💻 컴퓨터'), el('button', { class: S.device === 'phone' ? 'on' : '', onclick: () => setDevice('phone') }, '📱 휴대폰')),
-    el('span', { id: 'saved', class: 'saved' }, S.saving), el('button', { class: 'ghost', title: '첫 화면 예시로 되돌려요', onclick: restartAll }, '⋯ 처음부터'),
-    el('button', { class: 'primary big', onclick: exportSite }, '📦 홈페이지 파일로 내보내기'));
-  updateUndo();
+function drawDesignFoot() {
+  if (!designFoot) return;
+  const d = designPreview;
+  if (!d) return designFoot.replaceChildren(el('div', { class: 'idle' }, '디자인을 누르면 내 홈페이지에 입혀서 미리 보여 드려요.'));
+  designFoot.replaceChildren(
+    el('div', { class: 'pvnote' }, el('b', {}, `“${d.이름}” 미리보기`), ' · 아직 적용되지 않았어요'),
+    el('div', { class: 'pvhint' }, '직접 바꾼 영역 모양도 새 디자인으로 바뀌어요. 적용 후 되돌리기로 되돌릴 수 있어요.'),
+    el('div', { class: 'pvbtns' },
+      el('button', { type: 'button', class: 'ghost', onclick: cancelPreview }, '취소'),
+      el('button', { type: 'button', class: 'primary', onclick: applyPickedDesign }, '이 디자인 쓰기')));
 }
 function setDevice(d) { S.device = d; buildTop(); applyDevice(); }
 function applyDevice() { canvas.classList.toggle('phone', S.device === 'phone'); iframe.style.width = S.device === 'phone' ? '410px' : '100%'; if (S.device === 'pc') iframe.style.maxWidth = '1400px'; setTimeout(layoutOverlays, 300); }
+
+// ───────── 윗줄 툴바 (모양은 editor-toolbar.js, 내용·동작은 여기) ─────────
+// 내 학원 관리·공개·로그아웃은 바깥 화면(부모 창)이 맡는다. 같은 주소 안에서 window.parent.__webayHost 로 부른다.
+const host = () => (window.parent !== window ? window.parent.__webayHost ?? null : null);
+const narrow = matchMedia('(max-width: 640px)');  // 좁은 화면(휴대폰)에서는 윗줄을 한 줄로 접는다
+narrow.addEventListener('change', () => buildTop());
+const switchPage = (k) => { S.page = k; S.drawer = null; buildTop(); drawPanel(); refreshPreview(); };
+const movePage = (d) => { const i = S.page, k = i + d; act(() => { [site.페이지[k], site.페이지[i]] = [site.페이지[i], site.페이지[k]]; S.page = k; }); buildTop(); };
+async function renamePage() { const i = S.page; const t = await askText('페이지 이름', site.페이지[i].제목); if (t?.trim()) { act(() => { site.페이지[i].제목 = t.trim(); }); buildTop(); } }
+async function removePage() {
+  const i = S.page;
+  if (site.페이지.length < 2) return toast('페이지는 하나 이상 있어야 해요');
+  if (await askYes('페이지를 지울까요?', `'${site.페이지[i].제목}' 페이지가 지워져요. (되돌리기로 살릴 수 있어요)`, '지우기', true)) { act(() => { site.페이지.splice(i, 1); S.page = Math.max(0, i - 1); }); buildTop(); }
+}
+function pageItems() {
+  const P = site.페이지, i = S.page;
+  return [
+    ...P.map((p, k) => ({ label: p.제목, on: k === i, fn: () => switchPage(k) })),
+    { sep: true },
+    { label: '이름 바꾸기', fn: renamePage },
+    { label: '앞으로 옮기기', fn: () => movePage(-1), disabled: i === 0 },
+    { label: '뒤로 옮기기', fn: () => movePage(1), disabled: i === P.length - 1 },
+    { label: '이 페이지 지우기', fn: removePage, danger: true },
+    { sep: true },
+    { label: '페이지 추가', fn: addPage },
+  ];
+}
+function moreItems(H) {
+  return [
+    ...(H?.manage ? [{ label: '내 학원 관리', fn: () => H.manage() }] : []),
+    { label: '처음부터 다시 만들기', fn: restartAll, danger: true },
+    ...(window.EDITOR_API_BASE ? [] : [{ label: '홈페이지 파일로 내보내기', fn: exportSite }]),
+    ...(H?.logout ? [{ sep: true }, { label: '로그아웃', fn: () => H.logout() }] : []),
+  ];
+}
+function buildTop() {
+  const top = document.getElementById('top'); if (!top) return;
+  const H = host(), P = site.페이지, i = S.page;
+  const pub = H?.url?.() ?? '';
+  const more = moreItems(H);
+  const next = buildToolbar({
+    api: !!window.EDITOR_API_BASE, mobile: S.device === 'phone' || narrow.matches, device: S.device,
+    pageTitle: P[i]?.제목 ?? '', designOpen: S.designsOpen, saved: S.saving,
+    publishText: H ? (pub ? `내 주소 ${pub}` : '아직 공개 전이에요') : '',
+    canPublish: !!H?.publish,
+    onPageMenu: (b) => openMenu(b, pageItems()), onDesign: toggleDesigns, onDevice: setDevice,
+    onUndo: undo, onRedo: redo, onPublish: () => H?.publish?.(),
+    moreItems: more,
+    mobileItems: [
+      ...pageItems(), { sep: true },
+      { label: '컴퓨터로 보기', fn: () => setDevice('pc'), on: S.device === 'pc' },
+      { label: '휴대폰으로 보기', fn: () => setDevice('phone'), on: S.device === 'phone' },
+      { label: '되돌리기', fn: undo, disabled: !undoStack.length },
+      { label: '다시', fn: redo, disabled: !redoStack.length },
+      { label: '디자인', fn: toggleDesigns, on: S.designsOpen },
+      ...(H?.publish ? [{ label: '공개하기', fn: () => H.publish() }] : []),
+      { sep: true }, ...more,
+    ],
+  });
+  top.replaceWith(next);
+  updateUndo();
+}
 
 // ───────── 페이지 ─────────
 const askText = (title, value, ok = '확인') => new Promise((res) => {
@@ -180,19 +306,6 @@ async function addPage() {
   act(() => { site.페이지.push({ id: `page-${n}`, 제목: title.trim(), 섹션: [{ type: '상단메뉴', variant: 1 }, { type: '제목', variant: 1, props: { 글: title.trim() } }, { type: '본문', variant: 1, props: { 글: '여기를 눌러 내용을 쓰세요.' } }, { type: '푸터', variant: 1 }].filter((s) => blockOf(s.type)) }); S.page = site.페이지.length - 1; });
   buildTop();
 }
-function pageMenu(btn) {
-  document.querySelector('.menu')?.remove();
-  const r = btn.getBoundingClientRect(); const i = S.page;
-  const close = () => { m.remove(); document.removeEventListener('mousedown', outside, true); };
-  const outside = (e) => { if (!m.contains(e.target)) close(); };
-  const item = (t, fn, dis) => el('button', { disabled: dis, onclick: () => { close(); fn(); } }, t);
-  const m = el('div', { class: 'menu', style: `left:${r.left}px;top:${r.bottom + 4}px` },
-    item('✏️ 이름 바꾸기', async () => { const t = await askText('페이지 이름', site.페이지[i].제목); if (t?.trim()) { act(() => { site.페이지[i].제목 = t.trim(); }); buildTop(); } }),
-    item('← 앞으로 옮기기', () => { act(() => { [site.페이지[i - 1], site.페이지[i]] = [site.페이지[i], site.페이지[i - 1]]; S.page = i - 1; }); buildTop(); }, i === 0),
-    item('→ 뒤로 옮기기', () => { act(() => { [site.페이지[i + 1], site.페이지[i]] = [site.페이지[i], site.페이지[i + 1]]; S.page = i + 1; }); buildTop(); }, i === site.페이지.length - 1),
-    item('🗑 이 페이지 지우기', async () => { if (site.페이지.length < 2) return toast('페이지는 하나 이상 있어야 해요'); if (await askYes('페이지를 지울까요?', `'${site.페이지[i].제목}' 페이지가 지워져요. (되돌리기로 살릴 수 있어요)`, '지우기', true)) { act(() => { site.페이지.splice(i, 1); S.page = Math.max(0, i - 1); }); buildTop(); } }));
-  document.body.append(m); setTimeout(() => document.addEventListener('mousedown', outside, true));
-}
 async function restartAll() {
   if (!(await askYes('처음 예시로 되돌릴까요?', '지금 만든 홈페이지가 사라지고, 첫 화면 예시로 돌아가요. (되돌리기는 안 돼요)', '처음으로', true))) return;
   const r = await api('/api/reset', {});
@@ -204,6 +317,7 @@ async function restartAll() {
 // ───────── 미리보기 화면 ─────────
 let savedScroll = 0;
 async function refreshPreview() {
+  if (designPreview) return;  // 디자인 미리보기 중에는 화면을 그대로 둔다
   if (S.editing) { clearTimeout(renderTimer); renderTimer = setTimeout(refreshPreview, 400); return; }
   const r = await api('/api/render', { site, academy });
   const warn = document.getElementById('warn'); if (!warn) return;
@@ -220,20 +334,20 @@ async function refreshPreview() {
 
 // 화면 위에 올리는 도구(영역 버튼, ＋ 바)
 const FRAME_CSS = `
-.ed-box{position:absolute;pointer-events:none;border:2px solid #2f6fed;border-radius:2px;z-index:2147483000;display:none}
+.ed-box{position:absolute;pointer-events:none;border:2px solid #1d1d1b;border-radius:2px;z-index:2147483000;display:none}
 .ed-bar{position:absolute;z-index:2147483100;display:none;gap:2px;background:#1c2330;border-radius:10px;padding:4px;box-shadow:0 4px 14px rgba(0,0,0,.35);font:13px/1 sans-serif}
 .ed-bar button{all:unset;cursor:pointer;color:#fff;padding:7px 9px;border-radius:7px;white-space:nowrap;font:13px/1 -apple-system,'Apple SD Gothic Neo',sans-serif}
-.ed-bar button:hover{background:#2f6fed}.ed-bar button.del:hover{background:#c0182b}.ed-bar button[disabled]{opacity:.35;cursor:default}
+.ed-bar button:hover{background:rgba(255,255,255,.14)}.ed-bar button[disabled]{opacity:.35;cursor:default}
 .ed-add{position:absolute;left:0;right:0;height:30px;z-index:2147483050;display:flex;align-items:center;justify-content:center}
-.ed-add:before{content:'';position:absolute;left:0;right:0;top:14px;border-top:2px dashed #2f6fed;opacity:0}
-.ed-add button{all:unset;cursor:pointer;position:relative;background:#2f6fed;color:#fff;border-radius:999px;padding:3px 8px;font:700 13px/1.3 -apple-system,'Apple SD Gothic Neo',sans-serif;opacity:.55;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.ed-add:before{content:'';position:absolute;left:0;right:0;top:14px;border-top:2px dashed #1d1d1b;opacity:0}
+.ed-add button{all:unset;cursor:pointer;position:relative;background:#1d1d1b;color:#fff;border-radius:999px;padding:3px 8px;font:700 13px/1.3 -apple-system,'Apple SD Gothic Neo',sans-serif;opacity:.55;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .ed-add button span{display:none}
 .ed-add:hover:before{opacity:.9}.ed-add:hover button{opacity:1;padding:4px 14px}.ed-add:hover button span{display:inline}
-.ed-hit{outline:2px dashed #2f6fed88!important;outline-offset:2px;cursor:text!important}
-.ed-img{outline:3px solid #2f6fedaa!important;outline-offset:-3px;cursor:pointer!important}
-.ed-live{outline:2px solid #2f6fed!important;outline-offset:3px;background:#fffbe0!important;color:#1c2330!important;cursor:text!important;min-width:20px}
+.ed-hit{outline:2px dashed #1d1d1b88!important;outline-offset:2px;cursor:text!important}
+.ed-img{outline:3px solid #1d1d1baa!important;outline-offset:-3px;cursor:pointer!important}
+.ed-live{outline:2px solid #1d1d1b!important;outline-offset:3px;background:#fff!important;color:#1c2330!important;cursor:text!important;min-width:20px}
 `;
-let fdoc, box, bar, adds = [], hoverSec = null;
+let fdoc, box, bar, adds = [], hoverSec = null, canvasTools = null;
 function secWrap(i) { return fdoc?.querySelector(`[data-sec="${i}"]`); }
 function rectOf(w) {
   const sx = fdoc.defaultView.scrollX, sy = fdoc.defaultView.scrollY;
@@ -247,6 +361,8 @@ function onFrameLoad() {
   if (!doc?.body || !doc.querySelector('[data-sec], body')) return;
   fdoc = doc; if (!doc.location.pathname.startsWith('/preview/')) return;
   doc.head.append(el('style', {}, FRAME_CSS));
+  doc.head.append(el('link', { rel: 'stylesheet', href: new URL('editor-canvas.css', import.meta.url).href }));
+  canvasTools = createCanvasTools(doc);
   box = el('div', { class: 'ed-box' });
   bar = el('div', { class: 'ed-bar' });
   doc.body.append(box, bar);
@@ -276,25 +392,26 @@ function showSecBox(i) {
   Object.assign(box.style, { display: 'block', top: r.top + 'px', left: r.left + 'px', width: r.right - r.left + 'px', height: r.bottom - r.top + 'px' });
   const hole = !!w.querySelector('[data-hole]') || w.hasAttribute('data-hole');
   const btn = (t, title, fn, cls = '', dis = false) => el('button', { class: cls, title, disabled: dis, onclick: (e) => { e.stopPropagation(); e.preventDefault(); fn(); } }, t);
-  bar.replaceChildren(btn('↑ 위로', '이 영역을 위로 옮겨요', () => moveSec(i, -1), '', i === 0), btn('↓ 아래로', '이 영역을 아래로 옮겨요', () => moveSec(i, 1), '', i === secs.length - 1),
-    ...shapeNav(i, btn), btn('✏️ 내용 고치기', '이 영역의 글·사진·목록을 한곳에서 고쳐요', () => openDrawer('sec', i)), btn('🗑 삭제', '이 영역을 지워요', () => delSec(i), 'del'));
+  bar.replaceChildren(btn('위로', '이 영역을 위로 옮겨요', () => moveSec(i, -1), '', i === 0), btn('아래로', '이 영역을 아래로 옮겨요', () => moveSec(i, 1), '', i === secs.length - 1),
+    btn('내용 고치기', '이 영역의 글·사진·목록을 한곳에서 고쳐요', () => openDrawer('sec', i)), btn('삭제', '이 영역을 지워요', () => delSec(i), 'del'));
   void hole;
   const sy = fdoc.defaultView.scrollY, vw = fdoc.documentElement.clientWidth;
   bar.style.display = 'flex';
   const bw = bar.offsetWidth;
-  Object.assign(bar.style, { top: Math.max(r.top, sy) + 8 + 'px', left: Math.max(4, Math.min(r.right - bw - 10, vw - bw - 4)) + 'px' });
+  // 영역 도구줄은 왼쪽 위, '다른 모양' 알약은 오른쪽 위(디자인 자리)에 둔다
+  // 휴대폰 화면은 좁아서 도구줄을 알약 아래 줄에 둔다
+  const dy = S.device === 'phone' ? 52 : 8;
+  Object.assign(bar.style, { top: Math.max(r.top, sy) + dy + 'px', left: Math.max(4, Math.min(r.left + 8, vw - bw - 4)) + 'px' });
+  showSecPill(i, r);
 }
-// 영역 도구줄의 '◀ ▶ 다른 모양 보기'(같은 묶음 안에서 창 없이 바로 바꾸기)와 '모양 N가지 보기'
-function shapeNav(i, btn) {
-  const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b) return [];
-  const n = b.variants.length;
-  const out = [];
-  if (neighborShape(b.variants, sec.variant ?? 1, 1) != null) {
-    out.push(btn('◀', '같은 묶음의 이전 모양으로 바로 바꿔요 (되돌리기 가능)', () => flipShape(i, -1), 'flip'),
-      btn('다른 모양 보기 ▶', '같은 묶음의 다음 모양으로 바로 바꿔요 (되돌리기 가능)', () => flipShape(i, 1), 'flip'));
-  }
-  out.push(btn(`🎨 모양 ${n.toLocaleString('ko-KR')}가지 보기`, '이 영역의 모든 모양을 그림으로 보고 골라요', () => openShapePicker(i)));
-  return out;
+// 영역 위 '‹ 다른 모양 ›' 알약 (컴퓨터: 마우스를 올리면, 휴대폰: 누르면 뜬다)
+function showSecPill(i, r) {
+  const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b || !canvasTools) return;
+  const v = sec.variant ?? 1;
+  canvasTools.showPill(r, {
+    canPrev: neighborShape(b.variants, v, -1) != null, canNext: neighborShape(b.variants, v, 1) != null,
+    prev: () => flipShape(i, -1), next: () => flipShape(i, 1), all: () => openShapePicker(i),
+  });
 }
 function flipShape(i, dir) {
   const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b) return;
@@ -304,13 +421,13 @@ function flipShape(i, dir) {
   act(() => { sec.variant = id; }, { key: `flip:${S.page}:${i}` });
   S.focusSec = i;
   const ring = b.variants.filter((x) => groupOf(x) === groupOf(v));
-  toast(`‘${groupOf(v)}’ ${sortShapes(ring).indexOf(v) + 1}/${ring.length} · ${v.id}. ${v.name}`);
+  toast(`“${v.name}” 모양으로 바꿨어요`);
 }
 function onFrameOver(e) {
-  const t = e.target; if (bar?.contains(t) || t === box) return;
+  const t = e.target; if (bar?.contains(t) || t === box || canvasTools?.owns(t)) return;
   fdoc.querySelectorAll('.ed-hit,.ed-img').forEach((x) => x.classList.remove('ed-hit', 'ed-img'));
   const w = t.closest?.('[data-sec]');
-  if (!w) { if (!t.closest?.('.ed-add')) { box.style.display = 'none'; bar.style.display = 'none'; hoverSec = null; } return; }
+  if (!w) { if (!t.closest?.('.ed-add')) { box.style.display = 'none'; bar.style.display = 'none'; hoverSec = null; canvasTools?.hidePill(); } return; }
   const i = Number(w.dataset.sec);
   if (i !== hoverSec || bar.style.display === 'none') showSecBox(i);
   const hit = hitAt(t, i);
@@ -334,26 +451,29 @@ function hitAt(target, i) {
   const wrap = secWrap(i);
   if (wrap?.hasAttribute('data-hole')) return null;
   const leaves = leavesOf(sec, def, academy);
-  if (target.tagName === 'IMG' && target.getAttribute('src')) { const src = target.getAttribute('src'); return { kind: 'image', el: target, src, leaf: leaves.find((l) => l.value === src) }; }
+  if (target.tagName === 'IMG' && target.getAttribute('src')) { const src = target.getAttribute('src'); return { kind: 'image', el: target, src, leaf: acadLeaf(src) ?? leaves.find((l) => l.value === src) }; }
   // 글자
   for (let n = target, d = 0; n && n !== wrap && n.nodeType === 1 && d < 5; n = n.parentElement, d++) {
     const t = domText(n); if (!norm(t)) continue;
-    const leaf = findLeaf(leaves, t);
+    const leaf = acadLeaf(t) ?? findLeaf(leaves, t);
     if (leaf) return { kind: 'text', el: n, leaf };
   }
   // 사진
   for (let n = target, d = 0; n && n !== wrap && d < 6; n = n.parentElement, d++) {
     const src = n.tagName === 'IMG' ? n.getAttribute('src') : bgUrl(n);
-    if (src) return { kind: 'image', el: n, src, leaf: leaves.find((l) => l.value === src) };
+    if (src) return { kind: 'image', el: n, src, leaf: acadLeaf(src) ?? leaves.find((l) => l.value === src) };
     if (n.classList?.contains('ph')) return { kind: 'image', el: n, src: '', leaf: null };
   }
   return null;
 }
 function onFrameClick(e) {
   const t = e.target;
-  if (bar?.contains(t) || t.closest?.('.ed-add')) return;
+  if (bar?.contains(t) || t.closest?.('.ed-add') || canvasTools?.owns(t)) return;
   if (t.classList?.contains('ed-live')) return;
   e.preventDefault();
+  canvasTools?.hideBar();
+  const a = t.closest?.('a[href]');
+  if (a && /kakao/i.test(a.getAttribute('href') || '')) { canvasTools?.showLink(a, () => { canvasTools.hideBar(); openDrawer('academy'); }); return; }
   const w = t.closest?.('[data-sec]'); if (!w) return;
   const i = Number(w.dataset.sec);
   if (w.hasAttribute('data-hole')) return openDrawer('sec', i);
@@ -361,8 +481,24 @@ function onFrameClick(e) {
   if (!hit) { showSecBox(i); return; }
   e.stopPropagation();
   if (hit.kind === 'text') startTextEdit(hit.el, hit.leaf);
-  else if (hit.leaf) pickImage(hit.leaf.set);
+  else if (hit.leaf) showMediaBar(hit);
   else { openDrawer('sec', i); toast('이 영역의 “사진 바꾸기” 버튼으로 바꿀 수 있어요'); }
+}
+// 사진·로고 막대: 내 파일로 바꾸거나 뺀다 (기존 업로드 흐름 그대로)
+function showMediaBar(hit) {
+  const logo = !!academy.로고 && norm(hit.leaf.value) === norm(academy.로고);
+  canvasTools.showMedia(hit.el, {
+    logo, hasImage: !!hit.src,
+    onReplace: () => { canvasTools.hideBar(); pickImage(hit.leaf.set); },
+    onRemove: () => { canvasTools.hideBar(); act(() => hit.leaf.set('')); },
+  });
+}
+// 학원 정보에 있는 글·사진이면 학원 정보 칸을 고친다 (화면에서 고쳐도 학원 정보와 같이 바뀌게)
+function acadLeaf(value) {
+  const v = norm(value); if (!v) return undefined;
+  const k = Object.keys(academy).find((key) => typeof academy[key] === 'string' && norm(academy[key]) === v);
+  if (!k) return undefined;
+  return { value, set: (x) => { if (x === '' && !schema.academy.required.includes(k)) delete academy[k]; else academy[k] = x; } };
 }
 function startTextEdit(node, leaf) {
   if (S.editing) return;
@@ -373,6 +509,7 @@ function startTextEdit(node, leaf) {
   const sel = fdoc.getSelection(); sel.selectAllChildren(node); // 처음 누르면 전체 선택: 바로 치면 새 글로 바뀐다
   const finish = (ok) => {
     node.removeEventListener('blur', onBlur); node.removeEventListener('keydown', onKey);
+    canvasTools?.hideBar();
     const text = domText(node).replace(/\n+$/, '');
     node.removeAttribute('contenteditable'); node.classList.remove('ed-live'); S.editing = false;
     if (ok && text !== before.replace(/\n+$/, '')) act(() => leaf.set(text), { key: 'text:' + before.slice(0, 20) });
@@ -385,6 +522,7 @@ function startTextEdit(node, leaf) {
     else if (ev.key === 'Enter' && (!multi || ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); node.blur(); }
   };
   node.addEventListener('blur', onBlur); node.addEventListener('keydown', onKey);
+  canvasTools?.showText(node, () => node.blur());
 }
 
 // ───────── 영역 조작 ─────────
@@ -417,7 +555,7 @@ function openAddPicker(at) {
     return el('button', { class: 'pcard big', title: b.desc, onclick: () => { close(); act(() => { cur().섹션.splice(at, 0, newSection(b)); }); S.focusSec = at; } }, th, el('div', { class: 'meta' }, el('b', {}, b.name)));
   }));
   const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal wide' }, el('h2', {}, el('span', {}, '어떤 영역을 넣을까요?'), el('button', { onclick: close }, '닫기')),
-    el('p', { class: 'sub' }, `${freeShapesLine(schema)}을 무료로 마음대로 조합해요. 넣은 뒤 영역 위 ‘◀ ▶ 다른 모양 보기’로 모양을 바로 바꿔 볼 수 있어요.`), el('div', { class: 'mb' }, grid)));
+    el('p', { class: 'sub' }, '넣고 싶은 영역을 고르세요. 넣은 뒤 영역 위의 ‘다른 모양’으로 바로 바꿀 수 있어요.'), el('div', { class: 'mb' }, grid)));
   document.body.append(shade);
   thumbs(blocks.map((b) => ({ type: b.type, variant: b.variants[0].id, props: b.sample }))).then((docs) => blocks.forEach((b, k) => {
     const th = holders.get(b.type); if (th) fillThumb(th, docs[k]);
@@ -428,6 +566,7 @@ function openAddPicker(at) {
 const PAGE = 24;
 function openShapePicker(i) {
   const sec = cur().섹션[i], b = blockOf(sec.type); if (!b) return;
+  if (S.designsOpen) closeDesigns();
   const now = sec.variant ?? 1;
   const close = () => { io.disconnect(); clearTimeout(flushTimer); shade.remove(); };
   const body = el('div', { class: 'mb' });
@@ -458,14 +597,13 @@ function openShapePicker(i) {
     const th = el('div', { class: 'thumb', 'data-id': v.id }, el('div', { class: 'loading' }, '그림 준비 중…')); holders.set(v.id, th);
     const on = v.id === now;
     const card = el('button', { class: `pcard${on ? ' on' : ''}`, 'data-id': v.id, title: v.source ? `참고: ${v.source}` : '', onclick: () => { close(); if (!on) { act(() => { sec.variant = v.id; }); toast(`“${v.name}” 모양으로 바꿨어요`); } S.focusSec = i; } },
-      on ? el('span', { class: 'now' }, '✔ 지금 모양') : null, th,
-      el('div', { class: 'meta' }, el('b', {}, `${v.id}. ${v.name}`), el('small', {}, [groupOf(v), surveyLabel(v), on ? '지금 쓰는 모양' : '눌러서 바꾸기'].filter(Boolean).join(' · '))));
+      on ? el('span', { class: 'now' }, '지금 모양') : null, th,
+      el('div', { class: 'meta' }, el('b', {}, `${v.id}. ${v.name}`), el('small', {}, [groupOf(v), on ? '지금 쓰는 모양' : '눌러서 바꾸기'].filter(Boolean).join(' · '))));
     cards.set(v.id, card);
     return card;
   };
   const grid = el('div', { class: 'cards' });
   const more = el('button', { class: 'more-shapes', onclick: () => { view.limit += PAGE; draw(false); } });
-  const count = el('span', { class: 'scount' });
   const tabsBox = el('div', { class: 'stabs' });
   const draw = (top = true) => {
     const all = sortShapes(b.variants, view.sort).filter((v) => view.tab === '전체' || groupOf(v) === view.tab);
@@ -476,9 +614,8 @@ function openShapePicker(i) {
     grid.replaceChildren(...list.map(cardOf));
     for (const v of list) if (!asked.has(v.id)) io.observe(holders.get(v.id));
     const left = all.length - Math.min(view.limit, all.length);
-    more.textContent = `더 보기 (${Math.min(PAGE, left)}개 더 · 남은 모양 ${left}개)`;
+    more.textContent = '더 보기';
     more.style.display = left > 0 ? '' : 'none';
-    count.textContent = `${Math.min(view.limit, all.length)} / ${all.length}개 보는 중`;
     tabsBox.querySelectorAll('button').forEach((t) => t.classList.toggle('on', t.dataset.tab === view.tab));
     sortSel.value = view.sort;
     if (top) body.scrollTop = 0;
@@ -488,25 +625,28 @@ function openShapePicker(i) {
   const sortSel = el('select', { class: 'ssort', title: '정렬', onchange: (e) => { view.sort = e.target.value; view.limit = PAGE; draw(); } },
     el('option', { value: 'usage' }, '많이 쓰는 순'), el('option', { value: 'id' }, '번호 순'));
   const cv = b.variants.find((v) => v.id === now);
-  const shade = el('div', { class: 'shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal shapes' },
-    el('h2', {}, el('span', {}, `모양 바꾸기 — ${b.name}`), el('button', { onclick: close }, '닫기')),
-    el('p', { class: 'sub' }, `이 영역은 모양 ${b.variants.length.toLocaleString('ko-KR')}가지 · 지금 모양: ${cv ? `${cv.id}. ${cv.name}` : now}. ${freeShapesLine(schema)}을 무료로 마음대로 조합해요.`),
-    el('div', { class: 'sbar' }, tabsBox, el('div', { class: 'sside' }, sortSel, count)), body));
+  const whole = el('button', { class: 'bp-whole', type: 'button', onclick: () => { close(); toggleDesigns(); } }, '디자인 통째로 바꾸기');
+  // 디자인 'Block Picker': 화면 오른쪽 창. 왼쪽 미리보기는 그대로 보여서 바로 확인할 수 있다.
+  const shade = el('div', { class: 'shade bp-shade', onclick: (e) => { if (e.target === shade) close(); } }, el('div', { class: 'modal shapes bp', role: 'dialog', 'aria-label': `모양 바꾸기 — ${b.name}` },
+    el('h2', {}, el('span', {}, '모양 바꾸기'), el('button', { onclick: close }, '닫기')),
+    el('p', { class: 'sub' }, `${b.name} · 지금 모양: ${cv ? `${cv.id}. ${cv.name}` : now}`),
+    el('div', { class: 'sbar' }, tabsBox, el('div', { class: 'sside' }, sortSel)), body,
+    el('div', { class: 'bp-foot' }, el('span', {}, '바꾼 모양은 바로 적용돼요. 툴바의 되돌리기로 되돌릴 수 있어요.'), whole, el('button', { class: 'bp-done', onclick: close }, '완료'))));
   body.append(grid, more);
   document.body.append(shade);
   draw();
 }
 
 // ───────── 오른쪽 서랍: 내용 고치기 / 꾸미기 / 학원 정보 ─────────
-function openDrawer(kind, idx) { S.drawer = { kind, idx }; drawPanel(); if (kind === 'sec') { S.focusSec = idx; fdoc && showSecBox(idx); } }
+function openDrawer(kind, idx) { if (S.designsOpen) closeDesigns(); S.drawer = { kind, idx }; drawPanel(); if (kind === 'sec') { S.focusSec = idx; fdoc && showSecBox(idx); } }
 function closeDrawer() { S.drawer = null; drawPanel(); }
 function drawPanel() {
   drawerEl?.remove(); drawerEl = null;
   if (!S.drawer || !canvas) return;
   const { kind, idx } = S.drawer;
-  const title = kind === 'style' ? '🎨 꾸미기' : kind === 'academy' ? '🏫 학원 정보' : `✏️ ${nameOf(cur().섹션[idx]?.type)} 고치기`;
+  const title = kind === 'style' ? '꾸미기' : kind === 'academy' ? '학원 정보' : `${nameOf(cur().섹션[idx]?.type)} 고치기`;
   const body = el('div', { class: 'body' });
-  drawerEl = el('div', { class: 'drawer' }, el('h3', {}, el('span', {}, title), el('button', { onclick: closeDrawer }, '닫기 ✕')), body);
+  drawerEl = el('div', { class: 'drawer' }, el('h3', {}, el('span', {}, title), el('button', { onclick: closeDrawer }, '닫기')), body);
   canvas.append(drawerEl);
   if (kind === 'style') styleForm(body); else if (kind === 'academy') academyForm(body); else if (cur().섹션[idx]) secForm(body, idx);
 }
@@ -525,14 +665,14 @@ function pickImage(setter) {
     toast('사진 올리는 중…');
     const r = await (await fetch(`/api/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).json();
     if (r.error) return toast(r.error);
-    act(() => setter(r.path)); toast('사진을 바꿨어요 ✔');
+    act(() => setter(r.path)); toast('사진을 바꿨어요');
   } });
   document.body.append(inp); inp.click();
 }
 function imageInput(getPath, setPath, { clearable = true } = {}) {
   const path = getPath();
   return el('div', { class: 'imgf' }, path ? el('img', { src: `/preview/${path}`, alt: '' }) : el('div', { class: 'none' }, '사진 없음'),
-    el('div', {}, el('button', { onclick: () => pickImage(setPath) }, '📁 사진 바꾸기'), ' ', path && clearable ? el('button', { class: 'ghost', onclick: () => act(() => setPath('')) }, '지우기') : null));
+    el('div', {}, el('button', { onclick: () => pickImage(setPath) }, '사진 바꾸기'), ' ', path && clearable ? el('button', { class: 'ghost', onclick: () => act(() => setPath('')) }, '지우기') : null));
 }
 // 사진 칸이 목록(첫 장 사용)이거나 글자 하나인 경우를 모두 다룬다
 function imagePtr(p) {
@@ -575,7 +715,7 @@ function listField(label, p, d, note) {
   const mut = () => mutableList(p);
   items.forEach((it, i) => {
     const card = el('div', { class: 'item' }, el('div', { class: 'ih' }, el('span', {}, `${noun} ${i + 1}`),
-      el('button', { disabled: i === 0, onclick: () => act(() => { const a = mut(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; }) }, '↑'), el('button', { disabled: i === items.length - 1, onclick: () => act(() => { const a = mut(); [a[i + 1], a[i]] = [a[i], a[i + 1]]; }) }, '↓'),
+      el('button', { disabled: i === 0, title: '위로 올려요', onclick: () => act(() => { const a = mut(); [a[i - 1], a[i]] = [a[i], a[i - 1]]; }) }, '위로'), el('button', { disabled: i === items.length - 1, title: '아래로 내려요', onclick: () => act(() => { const a = mut(); [a[i + 1], a[i]] = [a[i], a[i + 1]]; }) }, '아래로'),
       el('button', { class: 'danger', onclick: () => act(() => { mut().splice(i, 1); }) }, '지우기')));
     if (!isObj(it)) card.append(el('input', { type: 'text', value: it ?? '', oninput: (e) => act(() => { mut()[i] = e.target.value; }, { key: `li:${label}${i}`, panel: false }) }));
     else {
@@ -634,12 +774,12 @@ async function exportSite() {
   clearTimeout(saveTimer);
   const r = await api('/api/export', { site, academy });
   if (!r.ok) return toast('아직 내보낼 수 없어요. 비어 있거나 잘못된 칸이 있는지 확인해 주세요.');
-  S.saving = '자동 저장됨 ✔'; updateStatus();
+  S.saving = '자동 저장됨'; updateStatus();
   const close = () => shade.remove();
-  const shade = el('div', { class: 'shade' }, el('div', { class: 'modal small' }, el('h2', {}, '🎉 홈페이지 파일이 만들어졌어요'),
+  const shade = el('div', { class: 'shade' }, el('div', { class: 'modal small' }, el('h2', {}, '홈페이지 파일이 만들어졌어요'),
     el('div', { class: 'mb' }, el('p', {}, `파일 ${r.count}개가 이 폴더에 들어 있어요:`), el('p', { style: 'word-break:break-all;background:#f4f5f7;padding:8px;border-radius:8px;font-size:13px' }, r.out),
       el('p', { style: 'color:#6b7380;font-size:14px' }, '이 폴더 안의 내용을 그대로 웹 호스팅에 올리면 홈페이지가 열려요. 다시 고치고 또 내보내도 괜찮아요.')),
-    el('div', { class: 'acts' }, el('button', { onclick: async () => { await api('/api/reveal', {}); } }, '📂 폴더 열기'), el('button', { class: 'primary', onclick: close }, '닫기'))));
+    el('div', { class: 'acts' }, el('button', { onclick: async () => { await api('/api/reveal', {}); } }, '폴더 열기'), el('button', { class: 'primary', onclick: close }, '닫기'))));
   document.body.append(shade);
 }
 
@@ -659,3 +799,4 @@ const st = await api('/api/state');
 if (st.error) { $app.append(el('div', { class: 'warn' }, '저장된 홈페이지 파일을 읽지 못했어요. 파일이 손상되었을 수 있어요. ' + st.error)); }
 else { ({ site, academy } = st); showEditor(); } // 저장본이 없으면 서버가 첫 화면 예시를 만들어 준다
 window.__editor = { get site() { return site; }, get academy() { return academy; }, hitAt, secDef, leavesOf };
+window.__editorToolbar = () => buildTop();  // 바깥 화면이 공개 뒤 윗줄 주소를 새로 그리라고 부른다
