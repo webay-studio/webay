@@ -117,7 +117,7 @@ try {
   const closeDialog = (page) => page.getByRole('button', { name: '닫기' }).click();
 
   const openPublish = async (page) => {
-    await page.locator('.my-publish').click();
+    await page.frameLocator('iframe[title="내 홈페이지 편집 화면"]').locator('.tb-publish').click();
     const dlg = page.locator('.service-modal');
     await dlg.waitFor();
     return dlg;
@@ -145,7 +145,7 @@ try {
   log('1 로그인 화면(구글 단추만) → 가짜 로그인 → /my 예시 편집 화면 OK');
 
   // 디자인 하나 바꾸기
-  await editor(a).getByRole('button', { name: '✨ 디자인 바꾸기' }).click();
+  await editor(a).getByRole('button', { name: '디자인', exact: true }).click();
   // 디자인 목록은 서버가 세는 개수(등록된 디자인 전부)만큼 나와야 한다
   const expectDesigns = (await (await a.request.get(`${BASE}/api/editor/designs`)).json()).count;
   await editor(a).locator('#designs button.design').first().waitFor();
@@ -201,7 +201,9 @@ try {
   log('5b 휴대폰 390px ☰ 접기·펼치기 OK');
 
   // 로그아웃 → 다시 로그인
-  await a.locator('button.my-logout').click();
+  const edFrame = a.frameLocator('iframe[title="내 홈페이지 편집 화면"]');
+  await edFrame.getByRole('button', { name: '더보기', exact: true }).click();
+  await edFrame.getByRole('menuitem', { name: '로그아웃' }).click();
   await a.waitForURL('**/login');
   await loginAs(a, A_ID, 'service-flow-07-로그아웃-로그인.png');
   await a.locator('.my-frame').waitFor();
