@@ -286,7 +286,9 @@ function showSecBox(i) {
   bar.style.display = 'flex';
   const bw = bar.offsetWidth;
   // 영역 도구줄은 왼쪽 위, '다른 모양' 알약은 오른쪽 위(디자인 자리)에 둔다
-  Object.assign(bar.style, { top: Math.max(r.top, sy) + 8 + 'px', left: Math.max(4, Math.min(r.left + 8, vw - bw - 4)) + 'px' });
+  // 휴대폰 화면은 좁아서 도구줄을 알약 아래 줄에 둔다
+  const dy = S.device === 'phone' ? 52 : 8;
+  Object.assign(bar.style, { top: Math.max(r.top, sy) + dy + 'px', left: Math.max(4, Math.min(r.left + 8, vw - bw - 4)) + 'px' });
   showSecPill(i, r);
 }
 // 영역 위 '‹ 다른 모양 ›' 알약 (컴퓨터: 마우스를 올리면, 휴대폰: 누르면 뜬다)
