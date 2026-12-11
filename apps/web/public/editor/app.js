@@ -13,9 +13,10 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
   return e;
 };
-// 웹 서비스에서는 index.html 이 EDITOR_API_BASE(= '/api/editor')를 정해 준다. 로컬 원본 서버는 정하지 않으니 '/api' 그대로.
-const API = window.EDITOR_API_BASE || '/api';
-const PREVIEW = window.EDITOR_API_BASE ? `${API}/preview/` : '/preview/';
+// 웹 서비스는 /editor/ 주소로 열리고 뒷단이 /api/editor 에 있다. 로컬 원본 서버는 / 에서 열리고 /api 를 쓴다. 주소로 가려서 두 폴더 파일이 같게 한다.
+const WEB = !!window.EDITOR_API_BASE || /^\/editor(\/|$)/.test(location.pathname);
+const API = window.EDITOR_API_BASE || (WEB ? '/api/editor' : '/api');
+const PREVIEW = WEB ? `${API}/preview/` : '/preview/';
 const api = async (url, body) => (await fetch(url.replace(/^\/api/, API), body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 
 let schema, site, academy;
@@ -260,7 +261,7 @@ function moreItems(H) {
   return [
     ...(H?.manage ? [{ label: '내 학원 관리', fn: () => H.manage() }] : []),
     { label: '처음부터 다시 만들기', fn: restartAll, danger: true },
-    ...(window.EDITOR_API_BASE ? [] : [{ label: '홈페이지 파일로 내보내기', fn: exportSite }]),
+    ...(WEB ? [] : [{ label: '홈페이지 파일로 내보내기', fn: exportSite }]),
     ...(H?.logout ? [{ sep: true }, { label: '로그아웃', fn: () => H.logout() }] : []),
   ];
 }
@@ -270,7 +271,7 @@ function buildTop() {
   const pub = H?.url?.() ?? '';
   const more = moreItems(H);
   const next = buildToolbar({
-    api: !!window.EDITOR_API_BASE, mobile: S.device === 'phone' || narrow.matches, device: S.device,
+    api: WEB, mobile: S.device === 'phone' || narrow.matches, device: S.device,
     pageTitle: P[i]?.제목 ?? '', designOpen: S.designsOpen, saved: S.saving,
     publishText: H ? (pub ? `내 주소 ${pub}` : '아직 공개 전이에요') : '',
     canPublish: !!H?.publish,

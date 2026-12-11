@@ -13,7 +13,11 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(k));
   return e;
 };
-const api = async (url, body) => (await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+// 웹 서비스는 /editor/ 주소로 열리고 뒷단이 /api/editor 에 있다. 로컬 원본 서버는 / 에서 열리고 /api 를 쓴다. 주소로 가려서 두 폴더 파일이 같게 한다.
+const WEB = !!window.EDITOR_API_BASE || /^\/editor(\/|$)/.test(location.pathname);
+const API = window.EDITOR_API_BASE || (WEB ? '/api/editor' : '/api');
+const PREVIEW = WEB ? `${API}/preview/` : '/preview/';
+const api = async (url, body) => (await fetch(url.replace(/^\/api/, API), body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 
 let schema, site, academy;
 const S = { page: 0, device: 'pc', drawer: null, selSec: null, focusSec: null, saving: '', designsOpen: false, designTab: 'whole', editing: false, lastRenderError: null };
@@ -46,6 +50,7 @@ const redo = () => { if (!redoStack.length) return; undoStack.push(snap()); rest
 async function save() {
   const r = await api('/api/save', { site, academy });
   S.saving = r.ok ? '자동 저장됨' : '저장하지 못했어요 (아래 안내 확인)'; updateStatus();
+  return r;
 }
 function updateStatus() { const s = document.getElementById('saved'); if (s) s.textContent = S.saving; }
 function updateUndo() { const u = document.getElementById('undo'), r = document.getElementById('redo'); if (u) u.disabled = !undoStack.length; if (r) r.disabled = !redoStack.length; }
@@ -256,7 +261,7 @@ function moreItems(H) {
   return [
     ...(H?.manage ? [{ label: '내 학원 관리', fn: () => H.manage() }] : []),
     { label: '처음부터 다시 만들기', fn: restartAll, danger: true },
-    ...(window.EDITOR_API_BASE ? [] : [{ label: '홈페이지 파일로 내보내기', fn: exportSite }]),
+    ...(WEB ? [] : [{ label: '홈페이지 파일로 내보내기', fn: exportSite }]),
     ...(H?.logout ? [{ sep: true }, { label: '로그아웃', fn: () => H.logout() }] : []),
   ];
 }
@@ -266,7 +271,7 @@ function buildTop() {
   const pub = H?.url?.() ?? '';
   const more = moreItems(H);
   const next = buildToolbar({
-    api: !!window.EDITOR_API_BASE, mobile: S.device === 'phone' || narrow.matches, device: S.device,
+    api: WEB, mobile: S.device === 'phone' || narrow.matches, device: S.device,
     pageTitle: P[i]?.제목 ?? '', designOpen: S.designsOpen, saved: S.saving,
     publishText: H ? (pub ? `내 주소 ${pub}` : '아직 공개 전이에요') : '',
     canPublish: !!H?.publish,
@@ -329,7 +334,7 @@ async function refreshPreview() {
   warn.replaceChildren();
   const file = (r.pages[S.page] ?? r.pages[0]).file;
   try { savedScroll = iframe.contentWindow.scrollY || 0; } catch { savedScroll = 0; }
-  iframe.src = `/preview/${file}?t=${Date.now()}`;
+  iframe.src = `${PREVIEW}${file}?t=${Date.now()}`;
 }
 
 // 화면 위에 올리는 도구(영역 버튼, ＋ 바)
@@ -359,7 +364,7 @@ function rectOf(w) {
 function onFrameLoad() {
   let doc; try { doc = iframe.contentDocument; } catch { return; }
   if (!doc?.body || !doc.querySelector('[data-sec], body')) return;
-  fdoc = doc; if (!doc.location.pathname.startsWith('/preview/')) return;
+  fdoc = doc; if (!doc.location.pathname.includes('/preview/')) return;
   doc.head.append(el('style', {}, FRAME_CSS));
   doc.head.append(el('link', { rel: 'stylesheet', href: new URL('editor-canvas.css', import.meta.url).href }));
   canvasTools = createCanvasTools(doc);
@@ -444,7 +449,7 @@ function domText(node) {
 function bgUrl(node) {
   const cs = node.ownerDocument.defaultView.getComputedStyle(node).backgroundImage;
   const m = /url\(["']?([^"')]+)["']?\)/.exec(cs); if (!m) return '';
-  try { const u = new URL(m[1], node.ownerDocument.baseURI); return u.pathname.replace(/^\/preview\//, ''); } catch { return ''; }
+  try { const u = new URL(m[1], node.ownerDocument.baseURI); return u.pathname.replace(/^.*\/preview\//, ''); } catch { return ''; }
 }
 function hitAt(target, i) {
   const sec = site.페이지[S.page].섹션[i], def = secDef(i); if (!sec || !def) return null;
@@ -663,7 +668,7 @@ function pickImage(setter) {
     const f = inp.files[0]; inp.remove(); if (!f) return;
     if (f.size > 20e6) return toast('사진이 너무 커요 (20MB 이하로 올려 주세요)');
     toast('사진 올리는 중…');
-    const r = await (await fetch(`/api/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).json();
+    const r = await (await fetch(`${API}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).json();
     if (r.error) return toast(r.error);
     act(() => setter(r.path)); toast('사진을 바꿨어요');
   } });
@@ -671,7 +676,7 @@ function pickImage(setter) {
 }
 function imageInput(getPath, setPath, { clearable = true } = {}) {
   const path = getPath();
-  return el('div', { class: 'imgf' }, path ? el('img', { src: `/preview/${path}`, alt: '' }) : el('div', { class: 'none' }, '사진 없음'),
+  return el('div', { class: 'imgf' }, path ? el('img', { src: `${PREVIEW}${path}`, alt: '' }) : el('div', { class: 'none' }, '사진 없음'),
     el('div', {}, el('button', { onclick: () => pickImage(setPath) }, '사진 바꾸기'), ' ', path && clearable ? el('button', { class: 'ghost', onclick: () => act(() => setPath('')) }, '지우기') : null));
 }
 // 사진 칸이 목록(첫 장 사용)이거나 글자 하나인 경우를 모두 다룬다
@@ -798,5 +803,6 @@ for (const href of new Set(Object.values(schema.style.fontLinks ?? {}).flat())) 
 const st = await api('/api/state');
 if (st.error) { $app.append(el('div', { class: 'warn' }, '저장된 홈페이지 파일을 읽지 못했어요. 파일이 손상되었을 수 있어요. ' + st.error)); }
 else { ({ site, academy } = st); showEditor(); } // 저장본이 없으면 서버가 첫 화면 예시를 만들어 준다
-window.__editor = { get site() { return site; }, get academy() { return academy; }, hitAt, secDef, leavesOf };
+// 공개하기 전에 지금 내용을 먼저 저장한다 (웹 서비스의 위쪽 막대에서 씀)
+window.__editor = { get site() { return site; }, get academy() { return academy; }, hitAt, secDef, leavesOf, flush: () => { clearTimeout(saveTimer); return save(); } };
 window.__editorToolbar = () => buildTop();  // 바깥 화면이 공개 뒤 윗줄 주소를 새로 그리라고 부른다
