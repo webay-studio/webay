@@ -1,5 +1,7 @@
 // 학원 홈페이지 만들기 — 누구나 쓰는 편집 화면. 블록 목록·입력 칸은 /api/schema(= src/blocks 정의)에서 자동으로 읽는다.
-import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape, freeShapesLine, surveyLabel, designHeadline, designMatches } from './data.js';
+import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape, surveyLabel } from './data.js';
+
+import { buildToolbar, openMenu } from './editor-toolbar.js';
 
 const $app = document.getElementById('app');
 const el = (tag, attrs = {}, ...kids) => {
@@ -14,7 +16,7 @@ const el = (tag, attrs = {}, ...kids) => {
 const api = async (url, body) => (await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
 
 let schema, site, academy;
-const S = { page: 0, device: 'pc', drawer: null, selSec: null, focusSec: null, saving: '', designsOpen: false, editing: false, lastRenderError: null };
+const S = { page: 0, device: 'pc', drawer: null, selSec: null, focusSec: null, saving: '', designsOpen: false, designTab: 'whole', editing: false, lastRenderError: null };
 const blockOf = (type) => schema.blocks.find((b) => b.type === type);
 const nameOf = (type) => blockOf(type)?.name ?? type;
 
@@ -36,14 +38,14 @@ function afterChange(rebuildPanel = true) {
   clearTimeout(renderTimer); renderTimer = setTimeout(refreshPreview, 200);
   updateUndo();
   if (rebuildPanel) drawPanel();
-  if (S.designsOpen) { markDesigns(); clearTimeout(designTimer); designTimer = setTimeout(fillDesigns, 900); }
+  if (S.designsOpen) { if (rebuildPanel) drawStyleTab(); markDesigns(); clearTimeout(designTimer); designTimer = setTimeout(fillDesigns, 900); }
 }
 function restore(json) { ({ site, academy } = JSON.parse(json)); S.page = Math.min(S.page, site.페이지.length - 1); lastKey = ''; buildTop(); afterChange(true); }
 const undo = () => { if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); };
 const redo = () => { if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); };
 async function save() {
   const r = await api('/api/save', { site, academy });
-  S.saving = r.ok ? '자동 저장됨 ✔' : '저장하지 못했어요 (아래 안내 확인)'; updateStatus();
+  S.saving = r.ok ? '자동 저장됨' : '저장하지 못했어요 (아래 안내 확인)'; updateStatus();
 }
 function updateStatus() { const s = document.getElementById('saved'); if (s) s.textContent = S.saving; }
 function updateUndo() { const u = document.getElementById('undo'), r = document.getElementById('redo'); if (u) u.disabled = !undoStack.length; if (r) r.disabled = !redoStack.length; }
@@ -62,57 +64,69 @@ function fillThumb(th, doc, w = 1100) {
 let iframe, canvas, drawerEl;
 function showEditor() {
   $app.replaceChildren();
-  $app.append(el('div', { id: 'top', class: 'top' }), el('div', { id: 'designs', class: 'designs' }), el('div', { id: 'warn' }));
+  $app.append(el('div', { id: 'top', class: 'tb' }), el('div', { id: 'warn' }));
   canvas = el('div', { class: 'canvas' });
   iframe = el('iframe', { title: '내 홈페이지 화면' });
   iframe.addEventListener('load', onFrameLoad);
-  canvas.append(iframe); $app.append(canvas);
-  buildTop(); applyDevice(); refreshPreview(); S.saving = '자동 저장됨 ✔'; updateStatus(); updateUndo();
+  canvas.append(iframe, el('div', { id: 'designs', class: 'dpanel' })); $app.append(canvas);
+  canvas.classList.toggle('with-panel', S.designsOpen);
+  buildTop(); applyDevice(); refreshPreview(); S.saving = '자동 저장됨'; updateStatus(); updateUndo();
   if (S.designsOpen) openDesigns();
 }
 
-// ───────── 디자인 바꾸기: 묶음 칩 + 가로로 넘기는 큰 썸네일 줄 ─────────
-// 디자인이 많아도(수십 개) 매끄럽게: 썸네일은 화면에 보이는(곧 보일) 것만, 몇 개씩 나눠 그린다.
-let designList = null, designInfo = null, designFilter = null, designHolders = [], designBtns = [], designTimer, designObs;
+// ───────── 디자인 창 (오른쪽 360px): 통째로 바꾸기 · 색·글꼴 ─────────
+// 디자인이 많아도 매끄럽게: 썸네일은 화면에 보이는(곧 보일) 것만, 몇 개씩 나눠 그린다.
+let designList = null, designInfo = null, designHolders = [], designBtns = [], designGrid = null, designBody = null, designTimer, designObs;
 let designVer = 0, designDrawn = [], designBusy = false, designAgain = false;
 const designVisible = new Set();
+const DESIGN_TABS = [['whole', '통째로 바꾸기'], ['style', '색·글꼴']];
+function setCanvasPanel(on) { canvas?.classList.toggle('with-panel', on); setTimeout(layoutOverlays, 300); }
 async function toggleDesigns() {
-  S.designsOpen = !S.designsOpen;
-  buildTop();
-  if (S.designsOpen) openDesigns(); else { designObs?.disconnect(); designVisible.clear(); document.getElementById('designs')?.replaceChildren(); }
+  if (S.designsOpen) return closeDesigns();
+  if (S.drawer) closeDrawer();
+  S.designsOpen = true;
+  buildTop(); setCanvasPanel(true);
+  openDesigns();
+}
+function closeDesigns() {
+  S.designsOpen = false;
+  designObs?.disconnect(); designVisible.clear();
+  document.getElementById('designs')?.replaceChildren();
+  setCanvasPanel(false); buildTop();
 }
 async function openDesigns() {
   const box = document.getElementById('designs'); if (!box) return;
   if (!designList) { designInfo = await api('/api/designs'); designList = designInfo.designs; }
+  if (!S.designsOpen) return;
   designHolders = designList.map(() => el('div', { class: 'thumb' }, el('div', { class: 'loading' }, '미리보기 준비 중…')));
   designDrawn = designList.map(() => -1);
-  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: '눌러서 이 디자인으로 바꿔요 (내용은 그대로예요)', onclick: () => useDesign(d) }, designHolders[k], el('div', { class: 'nm' }, d.이름)));
-  const row = el('div', { class: 'drow' }, ...designBtns);
-  box.replaceChildren(el('div', { class: 'dhead' }, el('b', { class: 'dtitle' }, designHeadline(designInfo)), el('div', { class: 'chips' }, designChips())), row);
+  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: `${d.이름}: 눌러서 이 디자인으로 바꿔요 (내용은 그대로예요)`, 'aria-label': d.이름, onclick: () => useDesign(d) }, designHolders[k], el('span', { class: 'nm' }, d.이름)));
+  designGrid = el('div', { class: 'dgrid' }, ...designBtns);
+  designBody = el('div', { class: 'dbody' });
+  box.replaceChildren(
+    el('div', { class: 'dhead' }, el('b', { class: 'dtitle' }, '디자인'), el('button', { type: 'button', title: '창 닫기', 'aria-label': '창 닫기', onclick: closeDesigns }, '닫기')),
+    el('div', { class: 'dtabs', role: 'tablist' }, DESIGN_TABS.map(([k, t]) => el('button', { type: 'button', role: 'tab', onclick: () => showDesignTab(k) }, t))),
+    designBody);
   designObs?.disconnect(); designVisible.clear();
-  // 줄 안에서 보이는(양옆 한 장쯤 미리) 디자인만 그린다
+  // 보이는(양옆 조금 미리) 디자인만 그린다
   designObs = new IntersectionObserver((ents) => {
     for (const e of ents) { const k = designBtns.indexOf(e.target); if (e.isIntersecting) designVisible.add(k); else designVisible.delete(k); }
     drawVisibleDesigns();
-  }, { root: row, rootMargin: '0px 320px' });
+  }, { root: designBody, rootMargin: '200px 0px' });
   designBtns.forEach((b) => designObs.observe(b));
-  showDesignFilter(); markDesigns();
+  showDesignTab(S.designTab);
 }
-function designChips() {
-  const chip = (label, f, n) => el('button', { class: `chip${sameFilter(designFilter, f) ? ' on' : ''}`, onclick: () => { designFilter = f; showDesignFilter(); } }, `${label} ${n}`);
-  const out = [chip('전체', null, designInfo.count)];
-  let axis = '';
-  for (const c of designInfo.chips ?? []) {
-    if (c.축 !== axis) { axis = c.축; out.push(el('span', { class: 'axis' }, c.축)); }
-    out.push(chip(c.이름, { 축: c.축, 이름: c.이름 }, c.수));
-  }
-  return out;
+function showDesignTab(k) {
+  S.designTab = k;
+  document.querySelectorAll('#designs .dtabs button').forEach((b, i) => { const on = DESIGN_TABS[i][0] === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
+  if (!designBody) return;
+  if (k === 'whole') { designBody.replaceChildren(designGrid); markDesigns(); drawVisibleDesigns(); }
+  else drawStyleTab();
 }
-const sameFilter = (a, b) => (a?.축 ?? '') === (b?.축 ?? '') && (a?.이름 ?? '') === (b?.이름 ?? '');
-function showDesignFilter() {
-  designList.forEach((d, k) => { designBtns[k].hidden = !designMatches(d, designFilter); });
-  document.querySelector('#designs .chips')?.replaceChildren(...designChips());
-  const row = document.querySelector('#designs .drow'); if (row) row.scrollLeft = 0;
+// 색·글꼴 탭: 고칠 때마다 다시 그린다 (색 고르는 중에는 그대로 둔다)
+function drawStyleTab() {
+  if (!designBody || S.designTab !== 'style') return;
+  designBody.replaceChildren(); styleForm(designBody);
 }
 // 지금 스타일과 같은 디자인을 강조한다
 function markDesigns() {
@@ -127,7 +141,7 @@ function fillDesigns() {
 async function drawVisibleDesigns() {
   if (!S.designsOpen) return;
   if (designBusy) { designAgain = true; return; }
-  const todo = [...designVisible].filter((k) => !designBtns[k]?.hidden && designDrawn[k] !== designVer).sort((a, b) => a - b).slice(0, 4);
+  const todo = [...designVisible].filter((k) => designDrawn[k] !== designVer).sort((a, b) => a - b).slice(0, 4);
   if (!todo.length) return;
   designBusy = true; const ver = designVer, holders = designHolders;
   try {
@@ -137,30 +151,77 @@ async function drawVisibleDesigns() {
   // 남은 것·그사이 바뀐 것을 이어서 그린다 (화면이 멈추지 않게 한 숨 쉬고)
   if (designAgain || todo.length === 4 || ver !== designVer) { designAgain = false; setTimeout(drawVisibleDesigns, 30); }
 }
+
 async function useDesign(d) {
   const r = await api('/api/design-apply', { id: d.id, site });
   if (r.error) return toast(r.error);
   act(() => { site = r.site; });
   toast(`“${d.이름}” 디자인으로 바꿨어요`);
 }
-function buildTop() {
-  const top = document.getElementById('top'); if (!top) return;
-  const tabs = el('div', { class: 'tabs' }, site.페이지.map((p, i) => {
-    const b = el('button', { class: `tab${i === S.page ? ' on' : ''}`, onclick: (e) => { if (i === S.page) pageMenu(e.currentTarget); else { S.page = i; S.drawer = null; buildTop(); drawPanel(); refreshPreview(); } } }, p.제목 + (i === S.page ? ' ▾' : ''));
-    return b;
-  }), el('button', { class: 'tab', style: 'background:#fff;border:1px dashed #9aa3b2', onclick: addPage }, '+ 페이지 추가'));
-  top.replaceChildren(el('span', { class: 'brand' }, '🏠 홈페이지 만들기'),
-    el('span', { class: 'free', title: `${freeShapesLine(schema)}을 무료로 마음대로 조합할 수 있어요` }, `✨ 무료 모양 ${schema.shapeCount.toLocaleString('ko-KR')}가지`), tabs, el('span', { class: 'sp' }),
-    el('button', { id: 'undo', title: '방금 한 일을 취소해요 (Ctrl+Z)', onclick: undo }, '↶ 되돌리기'), el('button', { id: 'redo', title: '다시 하기', onclick: redo }, '↷ 다시'),
-    el('button', { class: S.designsOpen ? 'on' : '', title: '완성된 디자인 중에서 골라 한 번에 바꿔요', onclick: toggleDesigns }, '✨ 디자인 바꾸기'),
-    el('button', { onclick: () => openDrawer('style') }, '🎨 꾸미기'), el('button', { onclick: () => openDrawer('academy') }, '🏫 학원 정보'),
-    el('div', { class: 'seg' }, el('button', { class: S.device === 'pc' ? 'on' : '', onclick: () => setDevice('pc') }, '💻 컴퓨터'), el('button', { class: S.device === 'phone' ? 'on' : '', onclick: () => setDevice('phone') }, '📱 휴대폰')),
-    el('span', { id: 'saved', class: 'saved' }, S.saving), el('button', { class: 'ghost', title: '첫 화면 예시로 되돌려요', onclick: restartAll }, '⋯ 처음부터'),
-    el('button', { class: 'primary big', onclick: exportSite }, '📦 홈페이지 파일로 내보내기'));
-  updateUndo();
-}
 function setDevice(d) { S.device = d; buildTop(); applyDevice(); }
 function applyDevice() { canvas.classList.toggle('phone', S.device === 'phone'); iframe.style.width = S.device === 'phone' ? '410px' : '100%'; if (S.device === 'pc') iframe.style.maxWidth = '1400px'; setTimeout(layoutOverlays, 300); }
+
+// ───────── 윗줄 툴바 (모양은 editor-toolbar.js, 내용·동작은 여기) ─────────
+// 내 학원 관리·공개·로그아웃은 바깥 화면(부모 창)이 맡는다. 같은 주소 안에서 window.parent.__webayHost 로 부른다.
+const host = () => (window.parent !== window ? window.parent.__webayHost ?? null : null);
+const narrow = matchMedia('(max-width: 640px)');  // 좁은 화면(휴대폰)에서는 윗줄을 한 줄로 접는다
+narrow.addEventListener('change', () => buildTop());
+const switchPage = (k) => { S.page = k; S.drawer = null; buildTop(); drawPanel(); refreshPreview(); };
+const movePage = (d) => { const i = S.page, k = i + d; act(() => { [site.페이지[k], site.페이지[i]] = [site.페이지[i], site.페이지[k]]; S.page = k; }); buildTop(); };
+async function renamePage() { const i = S.page; const t = await askText('페이지 이름', site.페이지[i].제목); if (t?.trim()) { act(() => { site.페이지[i].제목 = t.trim(); }); buildTop(); } }
+async function removePage() {
+  const i = S.page;
+  if (site.페이지.length < 2) return toast('페이지는 하나 이상 있어야 해요');
+  if (await askYes('페이지를 지울까요?', `'${site.페이지[i].제목}' 페이지가 지워져요. (되돌리기로 살릴 수 있어요)`, '지우기', true)) { act(() => { site.페이지.splice(i, 1); S.page = Math.max(0, i - 1); }); buildTop(); }
+}
+function pageItems() {
+  const P = site.페이지, i = S.page;
+  return [
+    ...P.map((p, k) => ({ label: p.제목, on: k === i, fn: () => switchPage(k) })),
+    { sep: true },
+    { label: '이름 바꾸기', fn: renamePage },
+    { label: '앞으로 옮기기', fn: () => movePage(-1), disabled: i === 0 },
+    { label: '뒤로 옮기기', fn: () => movePage(1), disabled: i === P.length - 1 },
+    { label: '이 페이지 지우기', fn: removePage, danger: true },
+    { sep: true },
+    { label: '페이지 추가', fn: addPage },
+  ];
+}
+function moreItems(H) {
+  return [
+    ...(H?.manage ? [{ label: '내 학원 관리', fn: () => H.manage() }] : []),
+    { label: '처음부터 다시 만들기', fn: restartAll, danger: true },
+    ...(window.EDITOR_API_BASE ? [] : [{ label: '홈페이지 파일로 내보내기', fn: exportSite }]),
+    ...(H?.logout ? [{ sep: true }, { label: '로그아웃', fn: () => H.logout() }] : []),
+  ];
+}
+function buildTop() {
+  const top = document.getElementById('top'); if (!top) return;
+  const H = host(), P = site.페이지, i = S.page;
+  const pub = H?.url?.() ?? '';
+  const more = moreItems(H);
+  const next = buildToolbar({
+    api: !!window.EDITOR_API_BASE, mobile: S.device === 'phone' || narrow.matches, device: S.device,
+    pageTitle: P[i]?.제목 ?? '', designOpen: S.designsOpen, saved: S.saving,
+    publishText: H ? (pub ? `내 주소 ${pub}` : '아직 공개 전이에요') : '',
+    canPublish: !!H?.publish,
+    onPageMenu: (b) => openMenu(b, pageItems()), onDesign: toggleDesigns, onDevice: setDevice,
+    onUndo: undo, onRedo: redo, onPublish: () => H?.publish?.(),
+    moreItems: more,
+    mobileItems: [
+      ...pageItems(), { sep: true },
+      { label: '컴퓨터로 보기', fn: () => setDevice('pc'), on: S.device === 'pc' },
+      { label: '휴대폰으로 보기', fn: () => setDevice('phone'), on: S.device === 'phone' },
+      { label: '되돌리기', fn: undo, disabled: !undoStack.length },
+      { label: '다시', fn: redo, disabled: !redoStack.length },
+      { label: '디자인', fn: toggleDesigns, on: S.designsOpen },
+      ...(H?.publish ? [{ label: '공개하기', fn: () => H.publish() }] : []),
+      { sep: true }, ...more,
+    ],
+  });
+  top.replaceWith(next);
+  updateUndo();
+}
 
 // ───────── 페이지 ─────────
 const askText = (title, value, ok = '확인') => new Promise((res) => {
@@ -179,19 +240,6 @@ async function addPage() {
   let n = site.페이지.length + 1; while (site.페이지.some((x) => x.id === `page-${n}`)) n++;
   act(() => { site.페이지.push({ id: `page-${n}`, 제목: title.trim(), 섹션: [{ type: '상단메뉴', variant: 1 }, { type: '제목', variant: 1, props: { 글: title.trim() } }, { type: '본문', variant: 1, props: { 글: '여기를 눌러 내용을 쓰세요.' } }, { type: '푸터', variant: 1 }].filter((s) => blockOf(s.type)) }); S.page = site.페이지.length - 1; });
   buildTop();
-}
-function pageMenu(btn) {
-  document.querySelector('.menu')?.remove();
-  const r = btn.getBoundingClientRect(); const i = S.page;
-  const close = () => { m.remove(); document.removeEventListener('mousedown', outside, true); };
-  const outside = (e) => { if (!m.contains(e.target)) close(); };
-  const item = (t, fn, dis) => el('button', { disabled: dis, onclick: () => { close(); fn(); } }, t);
-  const m = el('div', { class: 'menu', style: `left:${r.left}px;top:${r.bottom + 4}px` },
-    item('✏️ 이름 바꾸기', async () => { const t = await askText('페이지 이름', site.페이지[i].제목); if (t?.trim()) { act(() => { site.페이지[i].제목 = t.trim(); }); buildTop(); } }),
-    item('← 앞으로 옮기기', () => { act(() => { [site.페이지[i - 1], site.페이지[i]] = [site.페이지[i], site.페이지[i - 1]]; S.page = i - 1; }); buildTop(); }, i === 0),
-    item('→ 뒤로 옮기기', () => { act(() => { [site.페이지[i + 1], site.페이지[i]] = [site.페이지[i], site.페이지[i + 1]]; S.page = i + 1; }); buildTop(); }, i === site.페이지.length - 1),
-    item('🗑 이 페이지 지우기', async () => { if (site.페이지.length < 2) return toast('페이지는 하나 이상 있어야 해요'); if (await askYes('페이지를 지울까요?', `'${site.페이지[i].제목}' 페이지가 지워져요. (되돌리기로 살릴 수 있어요)`, '지우기', true)) { act(() => { site.페이지.splice(i, 1); S.page = Math.max(0, i - 1); }); buildTop(); } }));
-  document.body.append(m); setTimeout(() => document.addEventListener('mousedown', outside, true));
 }
 async function restartAll() {
   if (!(await askYes('처음 예시로 되돌릴까요?', '지금 만든 홈페이지가 사라지고, 첫 화면 예시로 돌아가요. (되돌리기는 안 돼요)', '처음으로', true))) return;
@@ -498,13 +546,13 @@ function openShapePicker(i) {
 }
 
 // ───────── 오른쪽 서랍: 내용 고치기 / 꾸미기 / 학원 정보 ─────────
-function openDrawer(kind, idx) { S.drawer = { kind, idx }; drawPanel(); if (kind === 'sec') { S.focusSec = idx; fdoc && showSecBox(idx); } }
+function openDrawer(kind, idx) { if (S.designsOpen) closeDesigns(); S.drawer = { kind, idx }; drawPanel(); if (kind === 'sec') { S.focusSec = idx; fdoc && showSecBox(idx); } }
 function closeDrawer() { S.drawer = null; drawPanel(); }
 function drawPanel() {
   drawerEl?.remove(); drawerEl = null;
   if (!S.drawer || !canvas) return;
   const { kind, idx } = S.drawer;
-  const title = kind === 'style' ? '🎨 꾸미기' : kind === 'academy' ? '🏫 학원 정보' : `✏️ ${nameOf(cur().섹션[idx]?.type)} 고치기`;
+  const title = kind === 'style' ? '꾸미기' : kind === 'academy' ? '학원 정보' : `${nameOf(cur().섹션[idx]?.type)} 고치기`;
   const body = el('div', { class: 'body' });
   drawerEl = el('div', { class: 'drawer' }, el('h3', {}, el('span', {}, title), el('button', { onclick: closeDrawer }, '닫기 ✕')), body);
   canvas.append(drawerEl);
@@ -634,12 +682,12 @@ async function exportSite() {
   clearTimeout(saveTimer);
   const r = await api('/api/export', { site, academy });
   if (!r.ok) return toast('아직 내보낼 수 없어요. 비어 있거나 잘못된 칸이 있는지 확인해 주세요.');
-  S.saving = '자동 저장됨 ✔'; updateStatus();
+  S.saving = '자동 저장됨'; updateStatus();
   const close = () => shade.remove();
-  const shade = el('div', { class: 'shade' }, el('div', { class: 'modal small' }, el('h2', {}, '🎉 홈페이지 파일이 만들어졌어요'),
+  const shade = el('div', { class: 'shade' }, el('div', { class: 'modal small' }, el('h2', {}, '홈페이지 파일이 만들어졌어요'),
     el('div', { class: 'mb' }, el('p', {}, `파일 ${r.count}개가 이 폴더에 들어 있어요:`), el('p', { style: 'word-break:break-all;background:#f4f5f7;padding:8px;border-radius:8px;font-size:13px' }, r.out),
       el('p', { style: 'color:#6b7380;font-size:14px' }, '이 폴더 안의 내용을 그대로 웹 호스팅에 올리면 홈페이지가 열려요. 다시 고치고 또 내보내도 괜찮아요.')),
-    el('div', { class: 'acts' }, el('button', { onclick: async () => { await api('/api/reveal', {}); } }, '📂 폴더 열기'), el('button', { class: 'primary', onclick: close }, '닫기'))));
+    el('div', { class: 'acts' }, el('button', { onclick: async () => { await api('/api/reveal', {}); } }, '폴더 열기'), el('button', { class: 'primary', onclick: close }, '닫기'))));
   document.body.append(shade);
 }
 
@@ -659,3 +707,4 @@ const st = await api('/api/state');
 if (st.error) { $app.append(el('div', { class: 'warn' }, '저장된 홈페이지 파일을 읽지 못했어요. 파일이 손상되었을 수 있어요. ' + st.error)); }
 else { ({ site, academy } = st); showEditor(); } // 저장본이 없으면 서버가 첫 화면 예시를 만들어 준다
 window.__editor = { get site() { return site; }, get academy() { return academy; }, hitAt, secDef, leavesOf };
+window.__editorToolbar = () => buildTop();  // 바깥 화면이 공개 뒤 윗줄 주소를 새로 그리라고 부른다
