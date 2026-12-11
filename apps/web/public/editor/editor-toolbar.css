@@ -36,7 +36,7 @@
 .tb-mh{padding:6px 10px 2px;font-size:12px;color:var(--mute);font-weight:700}
 /* 오른쪽 디자인 창: 미리보기 옆 360px. 탭 '통째로 바꾸기' · '색·글꼴' */
 .canvas.with-panel{padding-right:394px}
-.canvas.with-panel iframe{width:100%!important;max-width:100%!important}
+.canvas.with-panel>iframe{width:100%!important;max-width:100%!important}
 .dpanel{position:absolute;right:14px;top:14px;bottom:14px;width:360px;max-width:calc(100% - 28px);background:#fff;border-radius:12px;box-shadow:0 8px 40px rgba(0,0,0,.2);display:flex;flex-direction:column;z-index:5;overflow:hidden}
 .dpanel:empty{display:none}
 .dpanel .dhead{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px;border-bottom:1px solid var(--line)}
@@ -79,6 +79,7 @@
 .canvas.phone .tb-hint{display:none}
 @media (max-width:640px){
   .tb-hint{display:none}
+  .dpanel{left:8px;right:8px;width:auto;max-width:none}
   .shade.bp-shade{padding:0;align-items:flex-end;justify-content:stretch}
   .bp-shade .modal.bp{width:100%;max-width:none;height:auto;max-height:68vh;border-radius:20px 20px 0 0;box-shadow:0 -8px 30px -10px rgba(0,0,0,.2)}
   .bp .cards{display:flex;overflow-x:auto;gap:10px;padding-bottom:6px}
