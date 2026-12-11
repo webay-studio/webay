@@ -1,5 +1,6 @@
 // 학원 홈페이지 만들기 — 누구나 쓰는 편집 화면. 블록 목록·입력 칸은 /api/schema(= src/blocks 정의)에서 자동으로 읽는다.
 import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape, freeShapesLine, surveyLabel, designHeadline, designMatches } from './data.js';
+import { createCanvasTools } from './editor-canvas.js';
 
 const $app = document.getElementById('app');
 const el = (tag, attrs = {}, ...kids) => {
@@ -220,20 +221,20 @@ async function refreshPreview() {
 
 // 화면 위에 올리는 도구(영역 버튼, ＋ 바)
 const FRAME_CSS = `
-.ed-box{position:absolute;pointer-events:none;border:2px solid #2f6fed;border-radius:2px;z-index:2147483000;display:none}
+.ed-box{position:absolute;pointer-events:none;border:2px solid #1d1d1b;border-radius:2px;z-index:2147483000;display:none}
 .ed-bar{position:absolute;z-index:2147483100;display:none;gap:2px;background:#1c2330;border-radius:10px;padding:4px;box-shadow:0 4px 14px rgba(0,0,0,.35);font:13px/1 sans-serif}
 .ed-bar button{all:unset;cursor:pointer;color:#fff;padding:7px 9px;border-radius:7px;white-space:nowrap;font:13px/1 -apple-system,'Apple SD Gothic Neo',sans-serif}
-.ed-bar button:hover{background:#2f6fed}.ed-bar button.del:hover{background:#c0182b}.ed-bar button[disabled]{opacity:.35;cursor:default}
+.ed-bar button:hover{background:rgba(255,255,255,.14)}.ed-bar button[disabled]{opacity:.35;cursor:default}
 .ed-add{position:absolute;left:0;right:0;height:30px;z-index:2147483050;display:flex;align-items:center;justify-content:center}
-.ed-add:before{content:'';position:absolute;left:0;right:0;top:14px;border-top:2px dashed #2f6fed;opacity:0}
-.ed-add button{all:unset;cursor:pointer;position:relative;background:#2f6fed;color:#fff;border-radius:999px;padding:3px 8px;font:700 13px/1.3 -apple-system,'Apple SD Gothic Neo',sans-serif;opacity:.55;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.ed-add:before{content:'';position:absolute;left:0;right:0;top:14px;border-top:2px dashed #1d1d1b;opacity:0}
+.ed-add button{all:unset;cursor:pointer;position:relative;background:#1d1d1b;color:#fff;border-radius:999px;padding:3px 8px;font:700 13px/1.3 -apple-system,'Apple SD Gothic Neo',sans-serif;opacity:.55;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .ed-add button span{display:none}
 .ed-add:hover:before{opacity:.9}.ed-add:hover button{opacity:1;padding:4px 14px}.ed-add:hover button span{display:inline}
-.ed-hit{outline:2px dashed #2f6fed88!important;outline-offset:2px;cursor:text!important}
-.ed-img{outline:3px solid #2f6fedaa!important;outline-offset:-3px;cursor:pointer!important}
-.ed-live{outline:2px solid #2f6fed!important;outline-offset:3px;background:#fffbe0!important;color:#1c2330!important;cursor:text!important;min-width:20px}
+.ed-hit{outline:2px dashed #1d1d1b88!important;outline-offset:2px;cursor:text!important}
+.ed-img{outline:3px solid #1d1d1baa!important;outline-offset:-3px;cursor:pointer!important}
+.ed-live{outline:2px solid #1d1d1b!important;outline-offset:3px;background:#fff!important;color:#1c2330!important;cursor:text!important;min-width:20px}
 `;
-let fdoc, box, bar, adds = [], hoverSec = null;
+let fdoc, box, bar, adds = [], hoverSec = null, canvasTools = null;
 function secWrap(i) { return fdoc?.querySelector(`[data-sec="${i}"]`); }
 function rectOf(w) {
   const sx = fdoc.defaultView.scrollX, sy = fdoc.defaultView.scrollY;
@@ -247,6 +248,8 @@ function onFrameLoad() {
   if (!doc?.body || !doc.querySelector('[data-sec], body')) return;
   fdoc = doc; if (!doc.location.pathname.startsWith('/preview/')) return;
   doc.head.append(el('style', {}, FRAME_CSS));
+  doc.head.append(el('link', { rel: 'stylesheet', href: new URL('editor-canvas.css', import.meta.url).href }));
+  canvasTools = createCanvasTools(doc);
   box = el('div', { class: 'ed-box' });
   bar = el('div', { class: 'ed-bar' });
   doc.body.append(box, bar);
@@ -277,24 +280,22 @@ function showSecBox(i) {
   const hole = !!w.querySelector('[data-hole]') || w.hasAttribute('data-hole');
   const btn = (t, title, fn, cls = '', dis = false) => el('button', { class: cls, title, disabled: dis, onclick: (e) => { e.stopPropagation(); e.preventDefault(); fn(); } }, t);
   bar.replaceChildren(btn('↑ 위로', '이 영역을 위로 옮겨요', () => moveSec(i, -1), '', i === 0), btn('↓ 아래로', '이 영역을 아래로 옮겨요', () => moveSec(i, 1), '', i === secs.length - 1),
-    ...shapeNav(i, btn), btn('✏️ 내용 고치기', '이 영역의 글·사진·목록을 한곳에서 고쳐요', () => openDrawer('sec', i)), btn('🗑 삭제', '이 영역을 지워요', () => delSec(i), 'del'));
+    btn('내용 고치기', '이 영역의 글·사진·목록을 한곳에서 고쳐요', () => openDrawer('sec', i)), btn('삭제', '이 영역을 지워요', () => delSec(i), 'del'));
   void hole;
   const sy = fdoc.defaultView.scrollY, vw = fdoc.documentElement.clientWidth;
   bar.style.display = 'flex';
   const bw = bar.offsetWidth;
   Object.assign(bar.style, { top: Math.max(r.top, sy) + 8 + 'px', left: Math.max(4, Math.min(r.right - bw - 10, vw - bw - 4)) + 'px' });
+  showSecPill(i, r);
 }
-// 영역 도구줄의 '◀ ▶ 다른 모양 보기'(같은 묶음 안에서 창 없이 바로 바꾸기)와 '모양 N가지 보기'
-function shapeNav(i, btn) {
-  const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b) return [];
-  const n = b.variants.length;
-  const out = [];
-  if (neighborShape(b.variants, sec.variant ?? 1, 1) != null) {
-    out.push(btn('◀', '같은 묶음의 이전 모양으로 바로 바꿔요 (되돌리기 가능)', () => flipShape(i, -1), 'flip'),
-      btn('다른 모양 보기 ▶', '같은 묶음의 다음 모양으로 바로 바꿔요 (되돌리기 가능)', () => flipShape(i, 1), 'flip'));
-  }
-  out.push(btn(`🎨 모양 ${n.toLocaleString('ko-KR')}가지 보기`, '이 영역의 모든 모양을 그림으로 보고 골라요', () => openShapePicker(i)));
-  return out;
+// 영역 위 '‹ 다른 모양 ›' 알약 (컴퓨터: 마우스를 올리면, 휴대폰: 누르면 뜬다)
+function showSecPill(i, r) {
+  const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b || !canvasTools) return;
+  const v = sec.variant ?? 1;
+  canvasTools.showPill(r, {
+    name: nameOf(sec.type), canPrev: neighborShape(b.variants, v, -1) != null, canNext: neighborShape(b.variants, v, 1) != null,
+    prev: () => flipShape(i, -1), next: () => flipShape(i, 1), all: () => openShapePicker(i),
+  });
 }
 function flipShape(i, dir) {
   const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b) return;
@@ -307,10 +308,10 @@ function flipShape(i, dir) {
   toast(`‘${groupOf(v)}’ ${sortShapes(ring).indexOf(v) + 1}/${ring.length} · ${v.id}. ${v.name}`);
 }
 function onFrameOver(e) {
-  const t = e.target; if (bar?.contains(t) || t === box) return;
+  const t = e.target; if (bar?.contains(t) || t === box || canvasTools?.owns(t)) return;
   fdoc.querySelectorAll('.ed-hit,.ed-img').forEach((x) => x.classList.remove('ed-hit', 'ed-img'));
   const w = t.closest?.('[data-sec]');
-  if (!w) { if (!t.closest?.('.ed-add')) { box.style.display = 'none'; bar.style.display = 'none'; hoverSec = null; } return; }
+  if (!w) { if (!t.closest?.('.ed-add')) { box.style.display = 'none'; bar.style.display = 'none'; hoverSec = null; canvasTools?.hidePill(); } return; }
   const i = Number(w.dataset.sec);
   if (i !== hoverSec || bar.style.display === 'none') showSecBox(i);
   const hit = hitAt(t, i);
@@ -334,26 +335,29 @@ function hitAt(target, i) {
   const wrap = secWrap(i);
   if (wrap?.hasAttribute('data-hole')) return null;
   const leaves = leavesOf(sec, def, academy);
-  if (target.tagName === 'IMG' && target.getAttribute('src')) { const src = target.getAttribute('src'); return { kind: 'image', el: target, src, leaf: leaves.find((l) => l.value === src) }; }
+  if (target.tagName === 'IMG' && target.getAttribute('src')) { const src = target.getAttribute('src'); return { kind: 'image', el: target, src, leaf: acadLeaf(src) ?? leaves.find((l) => l.value === src) }; }
   // 글자
   for (let n = target, d = 0; n && n !== wrap && n.nodeType === 1 && d < 5; n = n.parentElement, d++) {
     const t = domText(n); if (!norm(t)) continue;
-    const leaf = findLeaf(leaves, t);
+    const leaf = acadLeaf(t) ?? findLeaf(leaves, t);
     if (leaf) return { kind: 'text', el: n, leaf };
   }
   // 사진
   for (let n = target, d = 0; n && n !== wrap && d < 6; n = n.parentElement, d++) {
     const src = n.tagName === 'IMG' ? n.getAttribute('src') : bgUrl(n);
-    if (src) return { kind: 'image', el: n, src, leaf: leaves.find((l) => l.value === src) };
+    if (src) return { kind: 'image', el: n, src, leaf: acadLeaf(src) ?? leaves.find((l) => l.value === src) };
     if (n.classList?.contains('ph')) return { kind: 'image', el: n, src: '', leaf: null };
   }
   return null;
 }
 function onFrameClick(e) {
   const t = e.target;
-  if (bar?.contains(t) || t.closest?.('.ed-add')) return;
+  if (bar?.contains(t) || t.closest?.('.ed-add') || canvasTools?.owns(t)) return;
   if (t.classList?.contains('ed-live')) return;
   e.preventDefault();
+  canvasTools?.hideBar();
+  const a = t.closest?.('a[href]');
+  if (a && /kakao/i.test(a.getAttribute('href') || '')) { canvasTools?.showLink(a, () => { canvasTools.hideBar(); openDrawer('academy'); }); return; }
   const w = t.closest?.('[data-sec]'); if (!w) return;
   const i = Number(w.dataset.sec);
   if (w.hasAttribute('data-hole')) return openDrawer('sec', i);
@@ -361,8 +365,24 @@ function onFrameClick(e) {
   if (!hit) { showSecBox(i); return; }
   e.stopPropagation();
   if (hit.kind === 'text') startTextEdit(hit.el, hit.leaf);
-  else if (hit.leaf) pickImage(hit.leaf.set);
+  else if (hit.leaf) showMediaBar(hit);
   else { openDrawer('sec', i); toast('이 영역의 “사진 바꾸기” 버튼으로 바꿀 수 있어요'); }
+}
+// 사진·로고 막대: 내 파일로 바꾸거나 뺀다 (기존 업로드 흐름 그대로)
+function showMediaBar(hit) {
+  const logo = !!academy.로고 && norm(hit.leaf.value) === norm(academy.로고);
+  canvasTools.showMedia(hit.el, {
+    logo, hasImage: !!hit.src,
+    onReplace: () => { canvasTools.hideBar(); pickImage(hit.leaf.set); },
+    onRemove: () => { canvasTools.hideBar(); act(() => hit.leaf.set('')); },
+  });
+}
+// 학원 정보에 있는 글·사진이면 학원 정보 칸을 고친다 (화면에서 고쳐도 학원 정보와 같이 바뀌게)
+function acadLeaf(value) {
+  const v = norm(value); if (!v) return undefined;
+  const k = Object.keys(academy).find((key) => typeof academy[key] === 'string' && norm(academy[key]) === v);
+  if (!k) return undefined;
+  return { value, set: (x) => { if (x === '' && !schema.academy.required.includes(k)) delete academy[k]; else academy[k] = x; } };
 }
 function startTextEdit(node, leaf) {
   if (S.editing) return;
@@ -373,6 +393,7 @@ function startTextEdit(node, leaf) {
   const sel = fdoc.getSelection(); sel.selectAllChildren(node); // 처음 누르면 전체 선택: 바로 치면 새 글로 바뀐다
   const finish = (ok) => {
     node.removeEventListener('blur', onBlur); node.removeEventListener('keydown', onKey);
+    canvasTools?.hideBar();
     const text = domText(node).replace(/\n+$/, '');
     node.removeAttribute('contenteditable'); node.classList.remove('ed-live'); S.editing = false;
     if (ok && text !== before.replace(/\n+$/, '')) act(() => leaf.set(text), { key: 'text:' + before.slice(0, 20) });
@@ -385,6 +406,7 @@ function startTextEdit(node, leaf) {
     else if (ev.key === 'Enter' && (!multi || ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); node.blur(); }
   };
   node.addEventListener('blur', onBlur); node.addEventListener('keydown', onKey);
+  canvasTools?.showText(node, () => node.blur());
 }
 
 // ───────── 영역 조작 ─────────
