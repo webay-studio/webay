@@ -86,20 +86,17 @@ export function createCanvasTools(doc) {
     showLink(node, onEdit) {
       showBar(rect(node), [btn('채널 주소 바꾸기', '카카오톡 채널 주소를 고쳐요', onEdit, { ic: 'link' })], 'link');
     },
-    // 영역 위 '‹ 다른 모양 ›' 알약. 같은 묶음에 모양이 하나뿐이면 양쪽 단추를 흐리게 한다.
-    // r: 영역의 페이지 좌표 { top, bottom, left, right } (app.js 의 rectOf 가 준다)
-    showPill(r, { name, canPrev, canNext, prev, next, all }) {
+    // 영역 오른쪽 위의 '‹ 다른 모양 ›' 알약(디자인: top·right 8px). 가운데 글을 누르면 모양 고르기 창이 열린다.
+    // 같은 묶음에 모양이 없는 쪽 화살표는 흐리게 한다. r: 영역의 페이지 좌표 { top, bottom, left, right } (app.js 의 rectOf)
+    showPill(r, { canPrev, canNext, prev, next, all }) {
       hidePill();
       pill = make('div', { className: 'ec-pill', onmousedown: (e) => e.preventDefault() },
-        make('span', { className: 'ec-name' }, name),
-        btn('', '이전 모양', prev, { ic: 'left', disabled: !canPrev }),
-        make('span', { className: 'ec-t' }, '다른 모양'),
-        btn('', '다음 모양', next, { ic: 'right', disabled: !canNext }),
-        sep(),
-        btn('', '모든 모양 보기', all, { ic: 'grid' }));
+        btn('', '이전 모양', prev, { ic: 'left', disabled: !canPrev, cls: 'nav' }),
+        btn('다른 모양', '모든 모양을 그림으로 보고 골라요', all, { cls: 'lbl' }),
+        btn('', '다음 모양', next, { ic: 'right', disabled: !canNext, cls: 'nav' }));
       root.append(pill);
-      pill.style.top = r.top + 12 + 'px';
-      pill.style.left = Math.max(4, r.right - pill.offsetWidth - 12) + 'px';
+      pill.style.top = r.top + 8 + 'px';
+      pill.style.left = Math.max(4, r.right - pill.offsetWidth - 8) + 'px';
     },
     hidePill,
     hideBar,

@@ -285,7 +285,8 @@ function showSecBox(i) {
   const sy = fdoc.defaultView.scrollY, vw = fdoc.documentElement.clientWidth;
   bar.style.display = 'flex';
   const bw = bar.offsetWidth;
-  Object.assign(bar.style, { top: Math.max(r.top, sy) + 8 + 'px', left: Math.max(4, Math.min(r.right - bw - 10, vw - bw - 4)) + 'px' });
+  // 영역 도구줄은 왼쪽 위, '다른 모양' 알약은 오른쪽 위(디자인 자리)에 둔다
+  Object.assign(bar.style, { top: Math.max(r.top, sy) + 8 + 'px', left: Math.max(4, Math.min(r.left + 8, vw - bw - 4)) + 'px' });
   showSecPill(i, r);
 }
 // 영역 위 '‹ 다른 모양 ›' 알약 (컴퓨터: 마우스를 올리면, 휴대폰: 누르면 뜬다)
@@ -293,7 +294,7 @@ function showSecPill(i, r) {
   const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b || !canvasTools) return;
   const v = sec.variant ?? 1;
   canvasTools.showPill(r, {
-    name: nameOf(sec.type), canPrev: neighborShape(b.variants, v, -1) != null, canNext: neighborShape(b.variants, v, 1) != null,
+    canPrev: neighborShape(b.variants, v, -1) != null, canNext: neighborShape(b.variants, v, 1) != null,
     prev: () => flipShape(i, -1), next: () => flipShape(i, 1), all: () => openShapePicker(i),
   });
 }
