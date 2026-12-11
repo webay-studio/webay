@@ -151,8 +151,12 @@ try {
   await editor(a).locator('#designs button.design').first().waitFor();
   assert.equal(await editor(a).locator('#designs button.design').count(), expectDesigns, '편집 화면 디자인 개수가 등록 개수와 달라요');
   await shot(a, 'service-flow-02b-디자인-목록.png');
-  const designSaved = a.waitForResponse((r) => r.url().includes('/api/editor/save') && r.request().method() === 'POST');
+  // 카드를 누르면 미리보기만 하고, '이 디자인 쓰기'를 눌러야 저장된다
   await editor(a).locator('#designs button.design:not(.on)').first().click();
+  const applyBtn = editor(a).locator('#designs .dfoot button', { hasText: '이 디자인 쓰기' });
+  await applyBtn.waitFor();
+  const designSaved = a.waitForResponse((r) => r.url().includes('/api/editor/save') && r.request().method() === 'POST');
+  await applyBtn.click();
   assert.equal((await designSaved).status(), 200);
   await shot(a, 'service-flow-03-디자인-바꿈.png');
   log('2 디자인 바꾸기 OK');

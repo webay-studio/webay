@@ -87,3 +87,20 @@
   .bp-foot>span{display:none}
   .bp-whole{display:inline-flex;height:40px;align-items:center;padding:0 14px;border:1px solid #e1e0db;border-radius:10px;background:#fff;color:#1d1d1b;font-size:14px;font-weight:500}
 }
+
+.dpanel [hidden]{display:none!important}
+.dfilter{display:flex;gap:8px;margin-bottom:12px}
+.fbtn{flex:1;min-width:0;height:32px;display:flex;align-items:center;gap:6px;padding:0 8px 0 10px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:12.5px;font-weight:500}
+.fbtn .fk{color:#8a8983;white-space:nowrap}
+.fbtn select{flex:1;min-width:0;border:0;background:transparent;font:inherit;color:var(--ink);padding:0}
+.dempty{padding:28px 0;text-align:center;font-size:13px;color:var(--mute)}
+.dgrid .design.pv{border-color:var(--ink);box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink)}
+.dfoot{flex:none;display:flex;flex-direction:column;gap:10px;padding:12px 16px 14px;border-top:1px solid var(--line);background:#fff}
+.dfoot .idle{display:flex;align-items:center;gap:8px;min-height:40px;font-size:12.5px;color:var(--mute)}
+.dfoot .pvnote{font-size:12.5px;color:var(--mute)}
+.dfoot .pvnote b{color:var(--ink)}
+.dfoot .pvhint{font-size:12px;color:var(--mute);line-height:1.4}
+.dfoot .pvbtns{display:flex;gap:8px}
+.dfoot .pvbtns button{height:40px;padding:0 18px;border-radius:9px;font-size:13.5px;font-weight:600;cursor:pointer}
+.dfoot .pvbtns .ghost{border:1px solid #e1e0db;background:#fff;color:var(--ink);font-weight:500}
+.dfoot .pvbtns .primary{flex:1;border:0;background:var(--ink);color:#fff}

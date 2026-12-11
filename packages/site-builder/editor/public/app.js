@@ -80,6 +80,7 @@ function showEditor() {
 let designList = null, designInfo = null, designHolders = [], designBtns = [], designGrid = null, designBody = null, designTimer, designObs;
 let designVer = 0, designDrawn = [], designBusy = false, designAgain = false;
 const designVisible = new Set();
+let designFilter = { 색: '전체', 첫화면: '전체' }, designFilterBar = null, designEmpty = null, designFoot = null, designPreview = null;
 const DESIGN_TABS = [['whole', '통째로 바꾸기'], ['style', '색·글꼴']];
 function setCanvasPanel(on) { canvas?.classList.toggle('with-panel', on); setTimeout(layoutOverlays, 300); }
 async function toggleDesigns() {
@@ -90,6 +91,7 @@ async function toggleDesigns() {
   openDesigns();
 }
 function closeDesigns() {
+  if (designPreview) cancelPreview();
   S.designsOpen = false;
   designObs?.disconnect(); designVisible.clear();
   document.getElementById('designs')?.replaceChildren();
@@ -101,13 +103,16 @@ async function openDesigns() {
   if (!S.designsOpen) return;
   designHolders = designList.map(() => el('div', { class: 'thumb' }, el('div', { class: 'loading' }, '미리보기 준비 중…')));
   designDrawn = designList.map(() => -1);
-  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: `${d.이름}: 눌러서 이 디자인으로 바꿔요 (내용은 그대로예요)`, 'aria-label': d.이름, onclick: () => useDesign(d) }, designHolders[k], el('span', { class: 'nm' }, d.이름)));
+  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: `${d.이름}: 눌러서 미리 보기 (내용은 그대로예요)`, 'aria-label': d.이름, onclick: () => pickDesign(d) }, designHolders[k], el('span', { class: 'nm' }, d.이름)));
   designGrid = el('div', { class: 'dgrid' }, ...designBtns);
   designBody = el('div', { class: 'dbody' });
+  designFilterBar = el('div', { class: 'dfilter' });
+  designEmpty = el('div', { class: 'dempty', hidden: true }, '맞는 디자인이 없어요.');
+  designFoot = el('div', { class: 'dfoot', hidden: true });
   box.replaceChildren(
     el('div', { class: 'dhead' }, el('b', { class: 'dtitle' }, '디자인'), el('button', { type: 'button', title: '창 닫기', 'aria-label': '창 닫기', onclick: closeDesigns }, '닫기')),
     el('div', { class: 'dtabs', role: 'tablist' }, DESIGN_TABS.map(([k, t]) => el('button', { type: 'button', role: 'tab', onclick: () => showDesignTab(k) }, t))),
-    designBody);
+    designBody, designFoot);
   designObs?.disconnect(); designVisible.clear();
   // 보이는(양옆 조금 미리) 디자인만 그린다
   designObs = new IntersectionObserver((ents) => {
@@ -121,7 +126,9 @@ function showDesignTab(k) {
   S.designTab = k;
   document.querySelectorAll('#designs .dtabs button').forEach((b, i) => { const on = DESIGN_TABS[i][0] === k; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
   if (!designBody) return;
-  if (k === 'whole') { designBody.replaceChildren(designGrid); markDesigns(); drawVisibleDesigns(); }
+  if (designPreview && k !== 'whole') cancelPreview();
+  designFoot.hidden = k !== 'whole';
+  if (k === 'whole') { buildDesignFilter(); designBody.replaceChildren(designFilterBar, designGrid, designEmpty); applyDesignFilter(); markDesigns(); drawVisibleDesigns(); drawDesignFoot(); }
   else drawStyleTab();
 }
 // 색·글꼴 탭: 고칠 때마다 다시 그린다 (색 고르는 중에는 그대로 둔다)
@@ -153,11 +160,68 @@ async function drawVisibleDesigns() {
   if (designAgain || todo.length === 4 || ver !== designVer) { designAgain = false; setTimeout(drawVisibleDesigns, 30); }
 }
 
-async function useDesign(d) {
+// 거르기 칸 (색 계열 · 첫 화면). 고를 값은 서버가 준 묶음 칩(디자인 파일의 색·첫 화면에서 계산)에서 온다.
+function buildDesignFilter() {
+  const chips = designInfo?.chips ?? [];
+  const pick = (축, label, key) => {
+    const sel = el('select', { 'aria-label': label, onchange: (e) => { designFilter[key] = e.target.value; applyDesignFilter(); } },
+      ['전체', ...chips.filter((c) => c.축 === 축).map((c) => c.이름)].map((v) => el('option', { value: v }, v)));
+    sel.value = designFilter[key];
+    return el('label', { class: 'fbtn' }, el('span', { class: 'fk' }, label), sel);
+  };
+  designFilterBar.replaceChildren(pick('색', '색 계열', '색'), pick('첫 화면', '첫 화면', '첫화면'));
+}
+function applyDesignFilter() {
+  let shown = 0;
+  designList?.forEach((d, k) => {
+    const g = d.묶음 ?? {};
+    const ok = (designFilter.색 === '전체' || g.색 === designFilter.색) && (designFilter.첫화면 === '전체' || g.첫화면 === designFilter.첫화면);
+    if (designBtns[k]) designBtns[k].hidden = !ok;
+    if (ok) shown++;
+  });
+  if (designEmpty) designEmpty.hidden = shown > 0;
+}
+// 디자인 카드를 누르면 화면에 미리 보여 준다. 저장·되돌리기 기록은 '이 디자인 쓰기'에서만 남긴다.
+async function pickDesign(d) {
+  designPreview = d;
+  designBtns.forEach((b) => b.classList.toggle('pv', b.dataset.id === d.id));
+  drawDesignFoot();
+  const r = await api('/api/design-previews', { site, academy, ids: [d.id] });
+  if (designPreview !== d) return;  // 그사이 다른 디자인을 고르거나 취소했다
+  if (!r.docs?.[0]) { toast('미리보기를 만들지 못했어요'); return cancelPreview(); }
+  iframe.srcdoc = r.docs[0];
+}
+// 미리보기를 걷고 원래 디자인 화면으로 돌아간다 (내용은 한 번도 바뀌지 않았다)
+function cancelPreview() {
+  designPreview = null;
+  designBtns.forEach((b) => b.classList.remove('pv'));
+  iframe?.removeAttribute('srcdoc');
+  drawDesignFoot();
+  refreshPreview();
+}
+// 확정: 되돌리기 기록은 이때 한 번만 남는다
+async function applyPickedDesign() {
+  const d = designPreview; if (!d) return;
   const r = await api('/api/design-apply', { id: d.id, site });
   if (r.error) return toast(r.error);
+  if (designPreview !== d) return;  // 확인하는 사이 취소했다면 그대로 둔다
+  designPreview = null;
+  designBtns.forEach((b) => b.classList.remove('pv'));
+  iframe.removeAttribute('srcdoc');
   act(() => { site = r.site; });
+  drawDesignFoot();
   toast(`“${d.이름}” 디자인으로 바꿨어요`);
+}
+function drawDesignFoot() {
+  if (!designFoot) return;
+  const d = designPreview;
+  if (!d) return designFoot.replaceChildren(el('div', { class: 'idle' }, '디자인을 누르면 내 홈페이지에 입혀서 미리 보여 드려요.'));
+  designFoot.replaceChildren(
+    el('div', { class: 'pvnote' }, el('b', {}, `“${d.이름}” 미리보기`), ' · 아직 적용되지 않았어요'),
+    el('div', { class: 'pvhint' }, '직접 바꾼 영역 모양도 새 디자인으로 바뀌어요. 적용 후 되돌리기로 되돌릴 수 있어요.'),
+    el('div', { class: 'pvbtns' },
+      el('button', { type: 'button', class: 'ghost', onclick: cancelPreview }, '취소'),
+      el('button', { type: 'button', class: 'primary', onclick: applyPickedDesign }, '이 디자인 쓰기')));
 }
 function setDevice(d) { S.device = d; buildTop(); applyDevice(); }
 function applyDevice() { canvas.classList.toggle('phone', S.device === 'phone'); iframe.style.width = S.device === 'phone' ? '410px' : '100%'; if (S.device === 'pc') iframe.style.maxWidth = '1400px'; setTimeout(layoutOverlays, 300); }
@@ -253,6 +317,7 @@ async function restartAll() {
 // ───────── 미리보기 화면 ─────────
 let savedScroll = 0;
 async function refreshPreview() {
+  if (designPreview) return;  // 디자인 미리보기 중에는 화면을 그대로 둔다
   if (S.editing) { clearTimeout(renderTimer); renderTimer = setTimeout(refreshPreview, 400); return; }
   const r = await api('/api/render', { site, academy });
   const warn = document.getElementById('warn'); if (!warn) return;
