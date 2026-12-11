@@ -63,7 +63,7 @@
 .bp .sbar{padding:10px 20px 12px}
 .bp .cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .bp .pcard .thumb{aspect-ratio:16/9;height:auto}
-.bp .stabs button.on{background:#1d1d1b;color:#fff}.bp .stabs button.on em{color:#c9c8c2}
+.bp .stabs button.on{background:#1d1d1b;color:#fff}.bp .stabs em{display:none}
 .bp .more-shapes{border-color:#e1e0db;color:#1d1d1b}
 .bp-foot{flex:none;display:flex;align-items:center;gap:10px;padding:14px 20px 16px;border-top:1px solid var(--line)}
 .bp-foot>span{flex:1;font-size:12px;line-height:1.45;color:var(--mute)}
@@ -78,6 +78,7 @@
 .canvas.with-panel .tb-hint{right:394px}
 .canvas.phone .tb-hint{display:none}
 @media (max-width:640px){
+  .tb-hint{display:none}
   .shade.bp-shade{padding:0;align-items:flex-end;justify-content:stretch}
   .bp-shade .modal.bp{width:100%;max-width:none;height:auto;max-height:68vh;border-radius:20px 20px 0 0;box-shadow:0 -8px 30px -10px rgba(0,0,0,.2)}
   .bp .cards{display:flex;overflow-x:auto;gap:10px;padding-bottom:6px}

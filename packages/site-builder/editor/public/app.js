@@ -356,7 +356,7 @@ function flipShape(i, dir) {
   act(() => { sec.variant = id; }, { key: `flip:${S.page}:${i}` });
   S.focusSec = i;
   const ring = b.variants.filter((x) => groupOf(x) === groupOf(v));
-  toast(`‘${groupOf(v)}’ ${sortShapes(ring).indexOf(v) + 1}/${ring.length} · ${v.id}. ${v.name}`);
+  toast(`“${v.name}” 모양으로 바꿨어요`);
 }
 function onFrameOver(e) {
   const t = e.target; if (bar?.contains(t) || t === box || canvasTools?.owns(t)) return;
