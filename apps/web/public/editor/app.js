@@ -574,6 +574,21 @@ function showMediaBar(hit) {
     logo, hasImage: !!hit.src,
     onReplace: () => { canvasTools.hideBar(); pickImage(hit.leaf.set); },
     onRemove: () => { canvasTools.hideBar(); act(() => hit.leaf.set('')); },
+    onPos: hit.el.tagName === 'IMG' && !logo ? () => startPhotoPosition(hit) : undefined,
+  });
+}
+// 사진 보이는 위치: 끌어서 맞춘 값을 사이트.json › 사진위치 에 적는다 (완료 때 한 번 = 되돌리기 한 번)
+function startPhotoPosition(hit) {
+  const src = hit.src;
+  canvasTools.startPhotoPos(hit.el, {
+    value: site.사진위치?.[src] ?? '50% 50%',
+    onDone: (v) => {
+      if (v === (site.사진위치?.[src] ?? '50% 50%')) return;
+      act(() => {
+        if (v === '50% 50%') { if (site.사진위치) { delete site.사진위치[src]; if (!Object.keys(site.사진위치).length) delete site.사진위치; } }
+        else { site.사진위치 ??= {}; site.사진위치[src] = v; }
+      }, { panel: false });
+    },
   });
 }
 // 학원 정보에 있는 글·사진이면 학원 정보 칸을 고친다 (화면에서 고쳐도 학원 정보와 같이 바뀌게)

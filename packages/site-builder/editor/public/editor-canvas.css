@@ -49,3 +49,9 @@
 /* 목록 맨 끝의 '＋ 항목 추가' (늘 보인다) */
 .ed-add-item{position:absolute;z-index:2147483080;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:2px dashed #1d1d1b;border-radius:18px;background:#fff;color:#1d1d1b;font:700 13.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;cursor:pointer;box-shadow:0 4px 12px -6px rgba(0,0,0,.3);transition:background .12s,transform .12s;animation:ecIn .2s ease-out both}
 .ed-add-item:hover{background:#1d1d1b;color:#fff;border-style:solid;transform:translateY(-1px)}
+/* 사진 보이는 위치: 3×3 빠른 단추 · 끌기 판 */
+.ec-grid{display:inline-grid;grid-template-columns:repeat(3,22px);gap:3px;padding:0 4px}
+.ec-bar button.pos-cell{min-width:22px;height:22px;padding:0;border-radius:5px;background:rgba(255,255,255,.22)}
+.ec-bar button.pos-cell:nth-child(5){background:rgba(255,255,255,.5)}
+.ec-bar.dock button.pos-cell{height:26px;min-width:26px}
+.ec-drag{touch-action:none;cursor:move}

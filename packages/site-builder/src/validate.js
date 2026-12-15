@@ -50,11 +50,12 @@ function checkPropType(def, key, val, where, out, field = 'props') {
 export function validateSite(site, academy) {
   const p = [];
   if (!isPlainObject(site)) return ['사이트.json: 맨 바깥은 { } 객체여야 합니다.'];
-  for (const k of Object.keys(site)) if (!['스타일', '페이지'].includes(k)) p.push(`사이트.json › "${k}": 없는 항목입니다. 맨 위에는 "스타일"과 "페이지"만 쓸 수 있습니다.`);
+  for (const k of Object.keys(site)) if (!['스타일', '페이지', '사진위치'].includes(k)) p.push(`사이트.json › "${k}": 없는 항목입니다. 맨 위에는 "스타일", "페이지", "사진위치"만 쓸 수 있습니다.`);
   if (site.스타일 !== undefined) {
     if (!isPlainObject(site.스타일)) p.push('사이트.json › 스타일: { } 객체여야 합니다.');
     else p.push(...checkStyle(site.스타일, '사이트.json › 스타일'));
   }
+  if (site.사진위치 !== undefined && !isPlainObject(site.사진위치)) p.push('사이트.json › 사진위치: { "사진 경로": "x% y%" } 모양의 객체여야 합니다.');
   if (!Array.isArray(site.페이지) || site.페이지.length === 0) {
     p.push('사이트.json › 페이지: 페이지가 1개 이상 있는 [ ] 목록이어야 합니다.');
     return p;

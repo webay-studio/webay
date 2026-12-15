@@ -4,6 +4,7 @@ import { esc, interpolate, isBlank } from './util.js';
 import { PARAM_CSS } from './blocks/variants.js';
 import { TONE_CLASS, headClass, moreLink } from './blocks/common.js';
 import { foldMenu, FOLD_CSS, FOLD_JS } from './fold.js';
+import { applyPhotoPos, posTable } from './photo-pos.js';
 
 const NO_LABEL = ['메인배너', '팝업'];
 const pageFile = (page, index) => (index === 0 ? 'index.html' : `${page.id}.html`);
@@ -46,6 +47,7 @@ export function renderSite(site, academy, opts = {}) {
   const usedTypes = new Set();
   const files = {};
   const styleObj = site.스타일 ?? {};
+  const photoPos = posTable(site.사진위치); // 사진 보이는 위치 (칸이 없으면 아무것도 안 바뀜)
 
   site.페이지.forEach((page, pi) => {
     const menu = pages.map((pg) => ({ 글자: pg.제목, 링크: pg.file, 현재: pg.id === page.id }));
@@ -83,7 +85,7 @@ export function renderSite(site, academy, opts = {}) {
       const warn = def.warn?.(probe);
       if (warn) warnings.push(`${where}: ${warn}`);
       usedTypes.add(sec.type);
-      const html = renderBlock(sec.type, sec.variant ?? 1, props, env);
+      const html = applyPhotoPos(renderBlock(sec.type, sec.variant ?? 1, props, env), photoPos);
       parts.push(opts.mark ? `<div data-sec="${si}" style="display:contents">${html}</div>` : html);
       if (def.kind === 'section' && !def.bare && styleObj.섹션배경번갈아) alt = !alt;
       if (counted) order += 1;

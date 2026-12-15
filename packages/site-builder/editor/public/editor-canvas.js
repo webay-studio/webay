@@ -20,6 +20,7 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
   root.className = 'ec-root';
   doc.body.append(root);
   let bar = null, kind = null, pressAt = 0;
+  let cancelPos = null;   // 사진 위치 맞추기 중이면 그 취소 (막대를 떼면 처음 위치로)
 
   // 화면 좌표(스크롤 포함)로 바꾼 칸 자리
   const rect = (node) => {
@@ -103,6 +104,7 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
   }
   // 막대는 바로 뗀다: 떠나는 막대가 남아 있으면 한 번에 둘이 보이게 된다
   function hideBar() {
+    if (cancelPos) { const f = cancelPos; cancelPos = null; f(); }
     bar?.remove(); bar = null; kind = null;
     doc.body.classList.remove('ec-busy');
   }
@@ -166,15 +168,79 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
       input.focus(); input.select();
     },
     // 사진·로고: 누르면 '사진 바꾸기'(파일 고르기 창) · '사진 빼기'. 사진 위에 파일을 끌어다 놓아도 된다.
-    // 보이는 위치 단추는 다음 작업에서 data-slot="photo-pos" 자리에 넣는다.
-    showMedia(node, { logo = false, hasImage = false, onReplace, onRemove }) {
+    // 보이는 위치 단추('위치 맞추기')는 data-slot="photo-pos" 자리에 넣는다.
+    showMedia(node, { logo = false, hasImage = false, onReplace, onRemove, onPos }) {
       const what = logo ? '로고' : '사진';
       showBar(rect(node), [
         btn(hasImage ? `${what} 바꾸기` : `${what} 넣기`, `내 파일을 골라서 ${what}을 바꿔요`, onReplace, { ic: 'photo', cls: 'primary' }),
         hasImage ? btn('빼기', `${what}을 빼요`, onRemove, { ic: 'trash' }) : null,
-        make('span', { className: 'ec-slot', 'data-slot': 'photo-pos' }),
+        make('span', { className: 'ec-slot', 'data-slot': 'photo-pos' },
+          hasImage && onPos ? btn('위치 맞추기', '사진에서 보이는 부분을 끌어서 맞춰요', onPos, { ic: 'grid' }) : null),
         label('또는 사진 위에 끌어다 놓기'),
       ], 'media');
+    },
+    // 사진 보이는 위치 맞추기: 사진을 끌어서 보이는 부분을 옮긴다(실시간). 완료 때 onDone("x% y%") 한 번, 취소는 처음 위치로.
+    // 잘린 곳이 없는 사진은 끌어도 안 움직이니 '이 사진은 잘린 곳이 없어요'라고 알려준다.
+    startPhotoPos(img, { value = '50% 50%', onDone }) {
+      hideBar();
+      const origPos = img.style.objectPosition;
+      const m = /^(\d+(?:\.\d+)?)% (\d+(?:\.\d+)?)%$/.exec(value || '');
+      let x = m ? Number(m[1]) : 50, y = m ? Number(m[2]) : 50;
+      // 칸보다 사진이 넘치는 만큼(px, 음수): 그만큼만 위치를 옮길 수 있다
+      const overflow = () => {
+        const r = img.getBoundingClientRect(), nw = img.naturalWidth || r.width, nh = img.naturalHeight || r.height;
+        const fit = win.getComputedStyle(img).objectFit;
+        if (fit !== 'cover' && fit !== 'contain' && fit !== 'none') return { fx: 0, fy: 0 };
+        const s = fit === 'cover' ? Math.max(r.width / nw, r.height / nh) : fit === 'contain' ? Math.min(r.width / nw, r.height / nh) : 1;
+        return { fx: r.width - nw * s, fy: r.height - nh * s };
+      };
+      const cropped = (() => { const { fx, fy } = overflow(); return Math.abs(fx) >= 1 || Math.abs(fy) >= 1; })();
+      let ov = null, drag = null;
+      const apply = () => { img.style.objectPosition = `${x}% ${y}%`; placeOv(); };
+      const placeOv = () => {
+        if (!ov) return;
+        const r = img.getBoundingClientRect();
+        Object.assign(ov.style, { left: `${r.left + win.scrollX}px`, top: `${r.top + win.scrollY}px`, width: `${r.width}px`, height: `${r.height}px` });
+        ov.setAttribute('aria-valuetext', `${x}% ${y}%`);
+      };
+      const end = (commit) => {
+        cancelPos = null;
+        win.removeEventListener('resize', placeOv); win.removeEventListener('scroll', placeOv);
+        ov?.remove(); ov = null; hideBar();
+        if (commit) onDone?.(`${x}% ${y}%`); else img.style.objectPosition = origPos;
+      };
+      const cell = (t, px, py) => btn('', `${t}에 맞춰요`, () => { x = px; y = py; apply(); }, { cls: 'pos-cell' });
+      const grid = make('span', { className: 'ec-grid' },
+        cell('왼쪽 위', 0, 0), cell('위', 50, 0), cell('오른쪽 위', 100, 0),
+        cell('왼쪽', 0, 50), cell('가운데', 50, 50), cell('오른쪽', 100, 50),
+        cell('왼쪽 아래', 0, 100), cell('아래', 50, 100), cell('오른쪽 아래', 100, 100));
+      cancelPos = () => { win.removeEventListener('resize', placeOv); win.removeEventListener('scroll', placeOv); ov?.remove(); ov = null; img.style.objectPosition = origPos; };
+      showBar(rect(img), [
+        label(cropped ? '끌어서 옮기세요' : '이 사진은 잘린 곳이 없어요'),
+        cropped ? grid : null,
+        cropped ? btn('가운데로', '사진을 가운데에 맞춰요', () => { x = 50; y = 50; apply(); }) : null,
+        btn('취소', '처음 위치로 되돌리고 끝내요', () => end(false)),
+        btn('완료', '이 위치로 저장해요', () => end(true), { cls: 'done' }),
+      ], 'pos');
+      if (!cropped) return;
+      // 사진 위에 올라타는 투명 판: 끌기만 받는다. touch-action:none 이라 손가락 끌기에 화면이 스크롤되지 않는다.
+      ov = make('div', { className: 'ec-drag', role: 'slider', 'aria-label': '사진 보이는 곳 끌기' });
+      ov.style.cssText = 'position:absolute;z-index:2147483050;touch-action:none;cursor:move;background:transparent';
+      ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); ov.setPointerCapture?.(e.pointerId); drag = { sx: e.clientX, sy: e.clientY, x0: x, y0: y }; });
+      ov.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const { fx, fy } = overflow();
+        // 손가락을 따라 사진이 움직이게: 오른쪽으로 끌면 왼쪽 잘린 곳이 보인다 (위치 % 는 줄어든다)
+        if (Math.abs(fx) >= 1) x = Math.min(100, Math.max(0, drag.x0 + ((e.clientX - drag.sx) / fx) * 100));
+        if (Math.abs(fy) >= 1) y = Math.min(100, Math.max(0, drag.y0 + ((e.clientY - drag.sy) / fy) * 100));
+        apply();
+      });
+      const up = () => { drag = null; };
+      ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
+      ov.addEventListener('click', (e) => e.stopPropagation());
+      root.append(ov);
+      win.addEventListener('resize', placeOv); win.addEventListener('scroll', placeOv);
+      placeOv();
     },
     // 목록 항목 하나: 칸 위 오른쪽에 '위로 · 아래로 · 지우기 · ＋ 항목 추가' 막대 (칸 글을 가리지 않게 칸 바깥에 둔다)
     // 글·사진 막대가 떠 있으면 띄우지 않는다
