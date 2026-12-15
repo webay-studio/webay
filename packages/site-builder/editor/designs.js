@@ -150,8 +150,8 @@ function assignDesignValues(site, design) {
 }
 
 export class LayoutWarning extends Error {
-  constructor(lost) {
-    super(`디자인의 영역 순서로 바꾸면 직접 고친 섹션 ${lost.length}개가 지워집니다: ${lost.map((l) => `${l.순서}번 ${l.type}`).join(', ')}. 그래도 바꾸려면 확인해 주세요.`);
+  constructor(lost, message) {
+    super(message ?? `디자인의 영역 순서로 바꾸면 직접 고친 섹션 ${lost.length}개가 지워집니다: ${lost.map((l) => `${l.순서}번 ${l.type}`).join(', ')}. 그래도 바꾸려면 확인해 주세요.`);
     this.name = 'LayoutWarning';
     this.lost = lost;
   }

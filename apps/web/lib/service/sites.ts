@@ -5,6 +5,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   buildSchema, checkProject, designApply as designApplyOf, designPreviews as designPreviewsOf, designsPayload, pageList, thumbDocs, tryRender,
+  exampleOf, exampleFilePath,
 } from '@webay/site-builder';
 import { ApiError } from './errors';
 import { IMAGE_EXT, MAX_UPLOAD_BYTES, isSafeFileName, mimeOf } from './files';
@@ -15,6 +16,8 @@ type Doc = Record<string, unknown>;
 
 /** 미리보기 그림·링크의 기준 주소 (편집기 화면이 이 경로로 미리보기를 불러온다) */
 export const PREVIEW_BASE = '/api/editor/preview/';
+/** 미리보기 안의 디자인 예시 사진 주소 (?id=&name=) */
+export const WEB_SAMPLE_BASE = '/api/editor/design-sample';
 
 /** 파일 저장소 키 모음 (편집 내용·공개 기록은 db/ 의 Records 가 맡는다) */
 export const keys = {
@@ -107,15 +110,33 @@ export function designs(): Record<string, unknown> {
 export function designPreviews(site: unknown, academy: unknown, ids?: unknown): { docs: string[]; ids: string[] } {
   needDocs(site, academy);
   const list = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : undefined;
-  return designPreviewsOf(site, academy, list, PREVIEW_BASE) as { docs: string[]; ids: string[] };
+  return designPreviewsOf(site, academy, list, PREVIEW_BASE, WEB_SAMPLE_BASE) as { docs: string[]; ids: string[] };
 }
 
-/** 디자인 하나를 입힌 사이트. 영역순서·지워도됨은 편집기 확인 뒤에만 true 로 온다. 경고면 warning·lost 를 돌려준다. */
-export function designApply(site: unknown, id: unknown, opts: { 영역순서?: unknown; 지워도됨?: unknown } = {}): Record<string, unknown> {
+/**
+ * 디자인 하나를 입힌 결과. 예시가 있으면 { site, academy } 이고, 그 예시의 사진을 이 사용자의 사진 자리에 복사한다
+ * (확인이 필요하면 warning·lost 만 돌려주고 아무것도 바꾸지 않는다).
+ */
+export async function designApply(store: Store, u: string, site: unknown, academy: unknown, id: unknown, opts: { 영역순서?: unknown; 지워도됨?: unknown } = {}): Promise<Record<string, unknown>> {
   if (!isObj(site)) throw new ApiError(400, '보내 주신 사이트 내용이 올바르지 않아요.');
-  const r = designApplyOf(site, typeof id === 'string' ? id : '', { 영역순서: opts.영역순서 === true, 지워도됨: opts.지워도됨 === true });
+  const dId = typeof id === 'string' ? id : '';
+  const r = designApplyOf(site, dId, { 영역순서: opts.영역순서 === true, 지워도됨: opts.지워도됨 === true, academy: isObj(academy) ? academy : undefined });
   if (!r) throw new ApiError(400, '없는 디자인입니다.');
+  if (!('warning' in r)) {
+    const ex = exampleOf(dId);
+    for (const name of ex?.images ?? []) {
+      const file = exampleFilePath(dId, `images/${name}`);
+      if (file) await store.put(keys.image(u, name), new Uint8Array(await readFile(file)), mimeOf(name));
+    }
+  }
   return r as Record<string, unknown>;
+}
+
+/** 디자인 예시의 사진 한 장 (미리보기 안에서 부른다). 없으면 null. */
+export async function designSample(id: string, name: string): Promise<{ body: Uint8Array; type: string } | null> {
+  const file = exampleFilePath(id, name);
+  if (!file) return null;
+  return { body: new Uint8Array(await readFile(file)), type: mimeOf(file) };
 }
 
 export async function thumbs(body: Doc): Promise<{ docs: string[] }> {

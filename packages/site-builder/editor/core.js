@@ -1,4 +1,4 @@
-// 편집기의 순수 계산 모음 (파일시스템·http 없음).
+// 편집기의 계산 모음 (http 없음. 디자인 예시 파일 읽기만 examples.js 가 맡는다).
 // 원본 editor/server.js 의 buildSchema · tryRender · oneDoc · 디자인 API 계산을 옮긴 것.
 // 저장·사진·공개 같은 상태 입출력은 이 모듈을 쓰는 쪽(apps/web 의 저장소)이 맡는다.
 // 원본이 바뀌면 여기도 같이 고친다 (server.js 의 같은 이름 함수와 모양이 같아야 한다).
@@ -8,11 +8,14 @@ import { ACADEMY_KEYS, validateAcademy, validateSite } from '../src/validate.js'
 import { renderSite } from '../src/render.js';
 import { easyInfo, cleanLabel, GROUP_ORDER, HIDDEN_INPUTS } from './block-info.js';
 import { cleanUsage } from './public/data.js';
-import { DESIGNS, applyDesign, designList, LayoutWarning } from './designs.js';
+import { DESIGNS, applyDesign, designList, LayoutWarning, isEdited } from './designs.js';
 import { shapeGroup } from './shape-groups.js';
 import { designGroups, groupChips } from './design-groups.js';
+import { exampleOf, exampleIds, pagesPristine, academyPristine, exampleFilePath } from './examples.js';
 
-export { DESIGNS, applyDesign, designList, LayoutWarning };
+export { DESIGNS, applyDesign, designList, LayoutWarning, exampleOf, exampleIds, exampleFilePath };
+/** 미리보기에서 예시 사진을 부르는 주소 기본값 (서버가 ?id=&name= 으로 예시 폴더의 파일을 준다) */
+export const SAMPLE_BASE = '/design-sample';
 
 // 조사 숫자: 학원 419곳(대학·학원 아님 제외) 분석 — docs/research/academy-design-deep.md
 export const RESEARCH_SITES = 419;
@@ -58,23 +61,77 @@ export function designsPayload() {
   return { designs, count: designs.length, chips: groupChips(DESIGNS), researchSites: RESEARCH_SITES };
 }
 
-/**
- * 지금 내용에 디자인 하나씩을 입힌 홈 미리보기. ids 를 주면 그 디자인만, 없으면 목록 전체 순서대로.
- * 반환: { docs, ids } (docs[k] 는 ids[k] 디자인의 한 장짜리 HTML)
- */
-export function designPreviews(site, academy, ids, base = DEFAULT_PREVIEW_BASE) {
-  const list = Array.isArray(ids) ? ids.map((id) => DESIGNS.find((d) => d.id === id)).filter(Boolean) : DESIGNS;
-  return { docs: list.map((d) => oneDoc(applyDesign(site, d), academy, base)), ids: list.map((d) => d.id) };
+/** 예시 사진 주소: 미리보기 안에서 images/… 를 이 주소로 바꿔 부른다 */
+export const sampleUrl = (base, id, name) => `${base}?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`;
+
+/** 예시 내용의 images/… 경로를 미리보기용 주소로 바꾼 복사본 (저장되는 내용은 그대로 images/… 다) */
+function withSampleUrls(v, id, base) {
+  if (typeof v === 'string') return v.startsWith('images/') ? sampleUrl(base, id, v) : v;
+  if (Array.isArray(v)) return v.map((x) => withSampleUrls(x, id, base));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withSampleUrls(x, id, base)]));
+  return v;
 }
 
 /**
- * 디자인 하나를 입힌 사이트. 영역순서: true 면 디자인의 기본 섹션 구성으로 바꾼다.
- * 고친 섹션이 지워지면 지워도됨: true 없이는 바꾸지 않고 { warning, lost } 를 돌려준다.
+ * 디자인 예시 한 벌을 입힌 결과: 스타일은 디자인 것, 페이지·섹션(홈 포함)은 예시 것, 모양 번호만 디자인 것.
+ * 디자인의 영역순서(샘플 글이 든 props)는 예시에 쓰지 않는다 — 예시가 내용을 전부 가진다.
+ * 사진 경로는 images/… 그대로다 (편집기 쪽 사진 자리에 복사해 쓴다).
+ */
+export function exampleApplied(d, ex) {
+  const { 영역순서, ...noLayout } = d;
+  return { site: applyDesign({ 페이지: structuredClone(ex.site.페이지) }, noLayout), academy: structuredClone(ex.academy) };
+}
+
+/** 예시로 바꾸면 지워질 직접 고친 내용 목록 (바꾸기 전 확인에 쓴다). 내용이 예시 기본값 그대로면 빈 목록. */
+function exampleLost(site, academy) {
+  const pagesOk = pagesPristine(site);
+  const academyOk = academy === undefined || academyPristine(academy);
+  if (pagesOk && academyOk) return []; // 어떤 예시의 기본값 그대로 → 덮어써도 잃는 내용이 없다
+  const lost = [];
+  if (!pagesOk) {
+    (site?.페이지 ?? []).forEach((page) => (page.섹션 ?? []).forEach((sec) => {
+      if (isEdited(sec)) lost.push({ 순서: lost.length + 1, type: sec.type, label: `${page.제목} · ${sec.type}` });
+    }));
+    if (!lost.length) lost.push({ 순서: '전체', type: '페이지 구성', label: '페이지 구성(순서·추가·삭제)' });
+  }
+  if (!academyOk) lost.push({ 순서: '학원', type: '학원 정보', label: '학원 정보' });
+  return lost;
+}
+
+/**
+ * 지금 내용에 디자인 하나씩을 입힌 홈 미리보기. ids 를 주면 그 디자인만, 없으면 목록 전체 순서대로.
+ * 예시가 있는 디자인은 그 예시(학원 정보·페이지·사진)를 보여 준다 (지금 내용은 쓰지 않는다).
+ * 예시가 없는 디자인은 지금 내용에 입힌다(이전과 같음).
+ * 반환: { docs, ids } (docs[k] 는 ids[k] 디자인의 한 장짜리 HTML)
+ */
+export function designPreviews(site, academy, ids, base = DEFAULT_PREVIEW_BASE, sampleBase = SAMPLE_BASE) {
+  const list = Array.isArray(ids) ? ids.map((id) => DESIGNS.find((d) => d.id === id)).filter(Boolean) : DESIGNS;
+  const docs = list.map((d) => {
+    const ex = exampleOf(d.id);
+    if (!ex) return oneDoc(applyDesign(site, d), academy, base);
+    const a = exampleApplied(d, ex);
+    return oneDoc(withSampleUrls(a.site, d.id, sampleBase), withSampleUrls(a.academy, d.id, sampleBase), base);
+  });
+  return { docs, ids: list.map((d) => d.id) };
+}
+
+/**
+ * 디자인 하나를 입힌 결과. 예시가 있는 디자인이면 { site, academy } (예시 한 벌 전체).
+ * 예시가 없으면 { site } (영역순서·지워도됨 규칙은 그대로).
+ * 직접 고친 내용이 있으면 지워도됨: true 없이는 바꾸지 않고 { warning, lost } 를 돌려준다.
  * 없는 디자인이면 null.
  */
-export function designApply(site, id, { 영역순서 = false, 지워도됨 = false } = {}) {
+export function designApply(site, id, { 영역순서 = false, 지워도됨 = false, academy } = {}) {
   const d = DESIGNS.find((x) => x.id === id);
   if (!d) return null;
+  const ex = exampleOf(d.id);
+  if (ex) {
+    if (!지워도됨) {
+      const lost = exampleLost(site, academy);
+      if (lost.length) return { warning: `디자인 예시로 바꾸면 직접 고친 내용이 지워집니다: ${lost.map((l) => l.label).join(', ')}. 그래도 바꾸려면 확인해 주세요.`, lost };
+    }
+    return exampleApplied(d, ex);
+  }
   try {
     return { site: applyDesign(site, d, { 영역순서: !!영역순서, 지워도됨: !!지워도됨 }) };
   } catch (e) {

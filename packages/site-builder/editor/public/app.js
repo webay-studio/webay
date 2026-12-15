@@ -227,13 +227,19 @@ function cancelPreview() {
 // 확정: 되돌리기 기록은 이때 한 번만 남는다
 async function applyPickedDesign() {
   const d = designPreview; if (!d) return;
-  const r = await api('/api/design-apply', { id: d.id, site });
+  let r = await api('/api/design-apply', { id: d.id, site, academy });
   if (r.error) return toast(r.error);
+  // 직접 고친 내용이 있으면 지워질 것을 먼저 알린다 (LayoutWarning 과 같은 확인 흐름)
+  if (r.warning) {
+    if (!(await askYes('디자인 예시로 바꿀까요?', r.warning, '바꾸기', true))) return;
+    r = await api('/api/design-apply', { id: d.id, site, academy, 지워도됨: true });
+    if (r.error) return toast(r.error);
+  }
   if (designPreview !== d) return;  // 확인하는 사이 취소했다면 그대로 둔다
   designPreview = null;
   designBtns.forEach((b) => b.classList.remove('pv'));
   iframe.removeAttribute('srcdoc');
-  act(() => { site = r.site; });
+  act(() => { site = r.site; if (r.academy) academy = r.academy; });
   drawDesignFoot();
   toast('새 디자인으로 바꿨어요');
 }

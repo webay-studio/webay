@@ -16,6 +16,7 @@ import { cleanUsage } from './public/data.js';
 import { DESIGNS, applyDesign, designList, LayoutWarning } from './designs.js';
 import { shapeGroup } from './shape-groups.js';
 import { designGroups, groupChips } from './design-groups.js';
+import { designApply, designPreviews, exampleOf, exampleFilePath } from './core.js';
 
 // 조사 숫자: 학원 419곳(대학·학원 아님 제외) 분석 — docs/research/academy-design-deep.md
 export const RESEARCH_SITES = 419;
@@ -83,6 +84,14 @@ const readBody = async (req) => JSON.parse((await readRaw(req)).toString('utf8')
 const pageList = (site) => site.페이지.map((p, i) => ({ id: p.id, 제목: p.제목, file: i === 0 ? 'index.html' : `${p.id}.html` }));
 const send = (res, name, body) => { res.writeHead(200, { 'content-type': MIME[extname(name)] ?? 'application/octet-stream', 'cache-control': 'no-store' }); res.end(body); };
 
+/** 디자인 예시의 사진을 작업 폴더 images/ 에 복사한다 (예시를 입히면 그 사진이 쓰인다). 같은 이름은 덮어쓴다. */
+async function copyExampleImages(dir, id) {
+  const ex = exampleOf(id);
+  if (!ex?.images.length) return;
+  await mkdir(join(dir, 'images'), { recursive: true });
+  for (const name of ex.images) await cp(join(ex.dir, 'images', name), join(dir, 'images', name));
+}
+
 /** 기본 폴더 안 파일 하나를 안전하게 읽는다 (폴더 밖·images 밖 접근 막기) */
 async function sendImage(res, root, name) {
   const safe = normalize(name);
@@ -140,22 +149,25 @@ export function createEditorServer(dir) {
       }
       if (path === '/api/design-previews' && req.method === 'POST') {
         // 지금 내용에 디자인 하나씩을 입힌 홈 미리보기. ids 를 주면 그 디자인만(화면에 보이는 것만 그리기), 없으면 목록 전체 순서대로
+        // 예시가 있는 디자인은 그 예시(학원 정보·페이지·사진)를, 없으면 지금 내용에 입힌 것을 보여 준다 (core.js designPreviews)
         const { site, academy, ids } = await readBody(req);
-        const list = Array.isArray(ids) ? ids.map((id) => DESIGNS.find((d) => d.id === id)).filter(Boolean) : DESIGNS;
-        return json(res, 200, { docs: list.map((d) => oneDoc(applyDesign(site, d), academy)), ids: list.map((d) => d.id) });
+        return json(res, 200, designPreviews(site, academy, ids, '/preview/', '/design-sample'));
       }
       if (path === '/api/design-apply' && req.method === 'POST') {
-        // 영역순서: true 면 디자인의 기본 섹션 구성으로 홈을 바꾼다. 고친 섹션이 지워지면 지워도됨: true 없이는
-        // 바꾸지 않고 경고(warning·lost)만 돌려준다 → 화면에서 확인을 받은 뒤 지워도됨: true 로 다시 부른다.
-        const { id, site, 영역순서, 지워도됨 } = await readBody(req);
-        const d = DESIGNS.find((x) => x.id === id);
-        if (!d) return json(res, 400, { error: '없는 디자인입니다.' });
-        try {
-          return json(res, 200, { site: applyDesign(site, d, { 영역순서: !!영역순서, 지워도됨: !!지워도됨 }) });
-        } catch (e) {
-          if (e instanceof LayoutWarning) return json(res, 200, { warning: e.message, lost: e.lost });
-          throw e;
-        }
+        // 예시가 있으면 학원 정보·페이지·사진까지 바꾼다(사진은 images/ 에 복사). 직접 고친 내용이 있으면
+        // 지워도됨: true 없이는 바꾸지 않고 경고(warning·lost)만 돌려준다 → 화면에서 확인을 받은 뒤 다시 부른다.
+        const { id, site, academy, 영역순서, 지워도됨 } = await readBody(req);
+        const r = designApply(site, id, { 영역순서, 지워도됨, academy });
+        if (!r) return json(res, 400, { error: '없는 디자인입니다.' });
+        if (r.warning) return json(res, 200, { warning: r.warning, lost: r.lost });
+        if (exampleOf(id)) await copyExampleImages(root, id);
+        return json(res, 200, r.academy ? { site: r.site, academy: r.academy } : { site: r.site });
+      }
+      if (path === '/design-sample' && req.method === 'GET') {
+        // 미리보기 안의 예시 사진 (samples/디자인/<id>/images/… 만, 폴더 밖은 막는다)
+        const file = exampleFilePath(url.searchParams.get('id') ?? '', url.searchParams.get('name') ?? '');
+        if (!file) { res.writeHead(404); return res.end('없는 파일'); }
+        return send(res, file, await readFile(file));
       }
       if (path === '/api/render' && req.method === 'POST') {
         const { site, academy } = await readBody(req);

@@ -13,6 +13,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   reset: 'POST',
   'design-previews': 'POST',
   'design-apply': 'POST',
+  'design-sample': 'GET',
   render: 'POST',
   thumb: 'POST',
   upload: 'POST',
@@ -38,7 +39,13 @@ export async function editorRoute(req: Request, action: string, store: Store, re
     }
     case 'design-apply': {
       const b = await readJson(req);
-      return Response.json(sites.designApply(b.site, b.id, { 영역순서: b.영역순서, 지워도됨: b.지워도됨 }));
+      return Response.json(await sites.designApply(store, u, b.site, b.academy, b.id, { 영역순서: b.영역순서, 지워도됨: b.지워도됨 }));
+    }
+    case 'design-sample': {
+      const q = new URL(req.url).searchParams;
+      const hit = await sites.designSample(q.get('id') ?? '', q.get('name') ?? '');
+      if (!hit) return new Response('없는 파일', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+      return new Response(hit.body as unknown as BodyInit, { headers: { 'content-type': hit.type, 'cache-control': 'no-store' } });
     }
     case 'render': {
       const b = await readJson(req);
