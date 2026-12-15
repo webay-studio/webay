@@ -19,7 +19,12 @@
             "제목": "궁금한 건\n언제든 물어보세요",
             "본문": "수업 전후로 질문을 받고, 필요한 만큼 다시 설명합니다.",
             "버튼글자": "상담 신청",
-            "버튼링크": "consult.html"
+            "버튼링크": "consult.html",
+            "사진": [
+              "images/hero-room.webp",
+              "images/window-view.webp",
+              "images/lobby.webp"
+            ]
           }
         },
         {

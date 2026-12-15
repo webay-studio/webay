@@ -50,7 +50,13 @@ const browser = await chromium.launch({ executablePath: CHROME, args: ['--no-san
 const openDoc = async (id, w, h, dpr = 1) => {
   const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: dpr });
   await page.setContent(docById.get(id), { waitUntil: 'load' });
-  // 미리보기 사진은 lazy 라 화면 밖이면 안 읽힌다 → 전부 바로 읽게 하고 다 올라올 때까지 기다린다
+  await settle(page);
+  return page;
+};
+// 미리보기는 스크롤 때 나타나는 애니메이션(흐림 → 선명)이 있어 찍으면 옅게 나온다 → 애니메이션을 끄고 전부 보이게 한다.
+// 사진은 lazy 라 화면 밖이면 안 읽힌다 → 전부 바로 읽게 하고 다 올라올 때까지 기다린다.
+const settle = async (page) => {
+  await page.addStyleTag({ content: '*,*::before,*::after{opacity:1!important;transform:none!important;transition:none!important;animation:none!important;filter:none!important}' });
   await page.evaluate(async () => {
     document.querySelectorAll('img').forEach((i) => { i.loading = 'eager'; i.decoding = 'sync'; });
     await Promise.all([...document.images].map((i) => (i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; }))));
@@ -60,18 +66,63 @@ const openDoc = async (id, w, h, dpr = 1) => {
   return page;
 };
 const names = [];
+if (MODE === 'debug') {
+  // 사진이 빈 칸으로 나오는 원인 찾기: 각 img 의 주소·읽힌 크기, 실패한 요청, 배경 그림 주소를 적는다
+  const report = {};
+  for (const id of (arg('--ids', 'c14,c16,c15,c44,c41,c28,c40')).split(',')) {
+    const page = await browser.newPage({ viewport: { width: THUMB_W, height: THUMB_H }, deviceScaleFactor: 1 });
+    const failed = [];
+    page.on('response', (r) => { if (r.status() >= 400) failed.push(`${r.status()} ${r.url()}`); });
+    page.on('requestfailed', (r) => failed.push(`FAIL ${r.url()} ${r.failure()?.errorText}`));
+    await page.setContent(docById.get(id), { waitUntil: 'load' });
+    await settle(page);
+    await page.screenshot({ path: join(OUT, `dbg2-${id}.png`), clip: { x: 0, y: 0, width: THUMB_W, height: THUMB_H } });
+    report[id] = await page.evaluate(() => ({
+      imgs: [...document.images].map((i) => ({ src: i.getAttribute('src')?.slice(0, 90), w: i.naturalWidth, h: i.naturalHeight, boxW: Math.round(i.getBoundingClientRect().width), top: Math.round(i.getBoundingClientRect().top + scrollY) })),
+      bg: [...document.querySelectorAll('*')].map((e) => getComputedStyle(e).backgroundImage).filter((b) => b && b !== 'none').map((b) => b.slice(0, 90)).slice(0, 12),
+    }));
+    report[id].failed = failed.slice(0, 10);
+    report[id].pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    await mkdir(join(OUT, 'full'), { recursive: true });
+    await page.screenshot({ path: join(OUT, 'full', `${id}.png`), fullPage: true });
+    await page.close();
+  }
+  await writeFile(join(OUT, 'debug.json'), JSON.stringify(report, null, 1));
+}
+// 장면 설정(디자인별, 카드 한 장에서 학원이 알아보이게). w: 찍는 폭(기본 1100). y·hh: 머리글(0~hh)을 위에 붙이고 y 아래 본문을 이어 붙인다
+// (큰 사진·제목이 첫 화면 아래에 있을 때). 근거: 전체 길이 그림에서 확인 (T-256)
+const SCENES = { c28: { w: 1400 }, c40: { y: 700, hh: 81 } };
+const thumbShot = async (page, id, W, H) => {
+  const sc = SCENES[id] ?? {};
+  const png = join(tmpShots, `${id}.png`);
+  if (!sc.y) { await page.screenshot({ path: png, clip: { x: 0, y: 0, width: W, height: H } }); return png; }
+  const hh = sc.hh, bh = H - hh;
+  // 뷰포트를 y+bh 높이로 잡아 두었으므로(아래 loop) 클립이 화면 안에 들어간다
+  await page.screenshot({ path: join(tmpShots, `${id}-head.png`), clip: { x: 0, y: 0, width: W, height: hh } });
+  await page.screenshot({ path: join(tmpShots, `${id}-body.png`), clip: { x: 0, y: sc.y, width: W, height: bh } });
+  const comp = join(tmpShots, `${id}-comp.html`);
+  await writeFile(comp, `<!doctype html><body style="margin:0;width:${W}px;height:${H}px;position:relative;overflow:hidden">` +
+    `<img src="${id}-head.png" style="position:absolute;left:0;top:0;width:${W}px;height:${hh}px">` +
+    `<img src="${id}-body.png" style="position:absolute;left:0;top:${hh}px;width:${W}px;height:${bh}px"></body>`);
+  const cp = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 2 });
+  await cp.goto('file://' + comp, { waitUntil: 'load' });
+  await cp.screenshot({ path: png, clip: { x: 0, y: 0, width: W, height: H } });
+  await cp.close();
+  return png;
+};
 try {
   if (MODE === 'all' || MODE === 'thumbs' || MODE === 'names') {
     for (const id of ids) {
-      const page = await openDoc(id, THUMB_W, THUMB_H, 2);
+      const W = SCENES[id]?.w ?? THUMB_W, H = Math.round(W * 10 / 16);
+      const VH = SCENES[id]?.y ? SCENES[id].y + H - SCENES[id].hh : H;
+      const page = await openDoc(id, W, VH, 2);
       const h1 = await page.evaluate(() => {
         const t = (s) => document.querySelector(s)?.innerText.replace(/\s+/g, ' ').trim() ?? '';
         return t('h1') || t('h2') || t('h3');
       });
       names.push({ id, 학원이름: nameOf(id), 메인제목: h1 });
       if (MODE !== 'names') {
-        const png = join(tmpShots, `${id}.png`);
-        await page.screenshot({ path: png, clip: { x: 0, y: 0, width: THUMB_W, height: THUMB_H } });
+        const png = await thumbShot(page, id, W, H);
         execFileSync('cwebp', ['-quiet', '-q', process.env.WEBP_Q ?? '82', '-resize', '960', '600', png, '-o', join(thumbsDir, `${id}.webp`)]);
       }
       await page.close();

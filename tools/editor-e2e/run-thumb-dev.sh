@@ -13,6 +13,7 @@ RUN="t236-thumb-$(date +%H%M%S)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
+# 커밋본(HEAD)을 보낸다. 작업 폴더를 tar 로 그대로 보내면 macOS 의 한글 폴더 이름(NFD)이 달라져 예시를 못 찾는다(빈 미리보기). 그래서 먼저 commit 한다.
 git -C "$WEBAY" archive HEAD packages/site-builder | tar -x -C "$TMP"
 mkdir -p "$TMP/harness" && cp "$HERE/thumb-render.mjs" "$TMP/harness/"
 tar -C "$TMP" -cf - packages harness | ssh "$HOST" "rm -rf /home/psedu/$RUN && mkdir -p /home/psedu/$RUN && tar -C /home/psedu/$RUN -xf -"
@@ -20,7 +21,7 @@ ssh "$HOST" "docker create --name $RUN --memory=3g --cpus=2 node:24-bookworm sh 
   set -e
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends chromium webp fonts-noto-cjk ca-certificates >/dev/null
   mkdir -p /work/pw && cd /work/pw && npm i --silent playwright-core >/dev/null 2>&1
-  cd /work && WEBP_Q=$WEBP_Q PW_DIR=/work/pw CHROME=/usr/bin/chromium node harness/thumb-render.mjs --sb /work/packages/site-builder --out /work/out --mode $MODE
+  cd /work && WEBP_Q=${WEBP_Q:-60} PW_DIR=/work/pw CHROME=/usr/bin/chromium node harness/thumb-render.mjs --sb /work/packages/site-builder --out /work/out --mode $MODE
   echo HARNESS_EXIT=\$?' >/dev/null"
 ssh "$HOST" "docker cp /home/psedu/$RUN/. $RUN:/work/ && docker start -a $RUN" || true
 ssh "$HOST" "docker logs $RUN 2>&1 | tail -40" || true
