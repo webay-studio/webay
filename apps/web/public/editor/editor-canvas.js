@@ -226,7 +226,8 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
       // 사진 위에 올라타는 투명 판: 끌기만 받는다. touch-action:none 이라 손가락 끌기에 화면이 스크롤되지 않는다.
       ov = make('div', { className: 'ec-drag', role: 'slider', 'aria-label': '사진 보이는 곳 끌기' });
       ov.style.cssText = 'position:absolute;z-index:2147483050;touch-action:none;cursor:move;background:transparent';
-      ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); ov.setPointerCapture?.(e.pointerId); drag = { sx: e.clientX, sy: e.clientY, x0: x, y0: y }; });
+      let capId = null;
+      ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); capId = e.pointerId; ov.setPointerCapture?.(e.pointerId); drag = { sx: e.clientX, sy: e.clientY, x0: x, y0: y }; });
       ov.addEventListener('pointermove', (e) => {
         if (!drag) return;
         const { fx, fy } = overflow();
@@ -235,7 +236,8 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
         if (Math.abs(fy) >= 1) y = Math.min(100, Math.max(0, drag.y0 + ((e.clientY - drag.sy) / fy) * 100));
         apply();
       });
-      const up = () => { drag = null; };
+      // 끌기가 끝나면 포인터 점유를 푼다(안 풀면 다음 탭이 단추에 닿지 않는다: 390 확인)
+      const up = () => { drag = null; if (capId != null) { ov.releasePointerCapture?.(capId); capId = null; } };
       ov.addEventListener('pointerup', up); ov.addEventListener('pointercancel', up);
       ov.addEventListener('click', (e) => e.stopPropagation());
       root.append(ov);
