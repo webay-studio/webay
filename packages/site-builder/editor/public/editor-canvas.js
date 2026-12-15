@@ -44,11 +44,23 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
     return s;
   };
   // 도구 단추: 글자와 아이콘을 함께 쓴다. 누르기 전에 글 칸의 포커스를 뺏지 않는다(글 고치는 중에도 누를 수 있게)
-  const btn = (text, title, fn, { ic, cls = '', disabled = false } = {}) => make('button', {
-    type: 'button', title, 'aria-label': title, className: cls, disabled: disabled ? '' : null,
-    onmousedown: (e) => e.preventDefault(),
-    onclick: (e) => { e.stopPropagation(); fn(); },
-  }, ic ? icon(ic) : null, text || null);
+  // 터치는 손을 떼는 순간(pointerup) 바로 실행한다. 끌기 뒤 첫 탭은 click 이 안 나는 일이 있어서(시험 확인), click 만 믿으면 안 먹는다.
+  // 그 뒤에 오는 click 은 한 번 무시하고, touchend 에서 막아 아래 있던 미리보기 칸이 눌리지 않게 한다. 마우스·키보드는 click 그대로.
+  const btn = (text, title, fn, { ic, cls = '', disabled = false } = {}) => {
+    let touching = false, skipClick = false;
+    return make('button', {
+      type: 'button', title, 'aria-label': title, className: cls, disabled: disabled ? '' : null,
+      onmousedown: (e) => e.preventDefault(),
+      onpointerdown: (e) => { if (e.pointerType === 'touch') touching = true; },
+      onpointerup: (e) => {
+        if (e.pointerType !== 'touch' || !touching || disabled) { touching = false; return; }
+        touching = false; skipClick = true; setTimeout(() => { skipClick = false; }, 700);
+        e.stopPropagation(); fn();
+      },
+      ontouchend: (e) => { if (e.cancelable) e.preventDefault(); },
+      onclick: (e) => { e.stopPropagation(); if (skipClick) { skipClick = false; return; } fn(); },
+    }, ic ? icon(ic) : null, text || null);
+  };
   const sep = () => make('span', { className: 'ec-sep' });
   const label = (text) => make('span', { className: 'ec-lbl' }, text);
   // 입력 칸(주소 칸)을 누를 때는 포커스를 뺏지 않는 단추 규칙을 빼 준다
