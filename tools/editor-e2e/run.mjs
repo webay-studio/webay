@@ -60,7 +60,7 @@ async function runWidth(w, shotsDir, fixture) {
   // 글 막대(.ec-bar)와 영역 막대(.ed-bar)가 화면에서 겹치는지
   const frameGeo = async () => (await frameH()).evaluate(() => {
     const vis = (e) => e && getComputedStyle(e).display !== 'none';
-    const a = document.querySelector('.ec-bar'), b = document.querySelector('.ed-bar');
+    const a = document.querySelector('.ec-bar'), b = document.querySelector('.ec-bar[data-kind="sec"]');
     if (!vis(a) || !vis(b)) return { overlap: false, detail: '두 막대 중 하나가 안 보임' };
     const r1 = a.getBoundingClientRect(), r2 = b.getBoundingClientRect();
     const ox = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left), oy = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top);
@@ -133,7 +133,7 @@ async function runWidth(w, shotsDir, fixture) {
     const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), act(bar)]);
     const [up] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/upload'), { timeout: 15000 }).catch(() => null), fc.setFiles(fixture)]);
     await page.waitForTimeout(1500);
-    res.notes.push(`사진 파일 고르기 창 뒤(${w}px): 남은 파일 입력 ${await page.locator('input[type=file]').count()}개`);
+    res.notes.push(`사진 파일 고르기 창 뒤(${w}px): 남은 파일 입력 ${await page.locator('input[type=file]').count()}개, 파일 이름 ${await page.locator('input[type=file]').first().evaluate((x) => x.files?.length ?? -1).catch(() => 'x')}`);
     const toasts = await page.locator('.toast').allTextContents();
     res.notes.push(`사진 올린 뒤 알림(${w}px): ${JSON.stringify(toasts)}`);
     const body = up ? await up.json().catch(() => ({})) : {};
@@ -180,6 +180,7 @@ async function runWidth(w, shotsDir, fixture) {
     check('＋ 항목 추가: 새 항목 글 칸이 바로 열림', opened);
     const bars = await F().locator('.ec-item').count();
     res.notes.push(`＋ 항목 추가 뒤(${w}px): 글 칸 ${await F().locator('[contenteditable]').count()}개, 항목 막대 ${bars}개`);
+    res.notes.push(`진단(${w}px): 새 항목 안내 글 화면에 ${await F().getByText('여기를 눌러 내용을 쓰세요').count()}개, 목록 찾기 ${await page.evaluate(() => JSON.stringify(window.__editor.itemHits.map((h) => h.text)))}`);
   });
 
   // 4. 휴대폰(390) 한 줄 윗줄 · 더보기 메뉴, 넓은 화면은 보기 전환

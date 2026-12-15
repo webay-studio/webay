@@ -9,7 +9,6 @@ import { iconSvg } from './editor-icons.js';
 
 const BAR_H = 46;           // 막대 높이(단추 36px + 여백)
 const GAP = 8;              // 칸과 막대 사이 간격
-const OUT_MS = 140;         // 사라질 때 걸리는 시간
 const DOCK_H = 60;          // 좁은 화면 하단 도구줄 높이(여백 포함)
 const NARROW = 640;         // 이 폭 이하는 좁은 화면
 const PRESS_MS = 700;       // 막대를 누른 뒤 이 시간 안의 포커스 빠짐은 글 고치기를 끝내지 않는다
@@ -93,12 +92,6 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
     node.style.left = x + 'px';
     node.style.top = Math.max(minY, Math.min(top, maxY)) + 'px';
   }
-  // 사라질 때 살짝 줄어들며 사라진다
-  function drop(node) {
-    if (!node) return;
-    node.classList.add('out');
-    setTimeout(() => node.remove(), OUT_MS);
-  }
   function showBar(r, parts, k, align = 'left', section = false) {
     hideBar();
     bar = make('div', { className: 'ec-bar', 'data-kind': k, onmousedown: keepFocusUnlessInput }, ...parts);
@@ -108,8 +101,9 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
     place(bar, r, align, section);
     return bar;
   }
+  // 막대는 바로 뗀다: 떠나는 막대가 남아 있으면 한 번에 둘이 보이게 된다
   function hideBar() {
-    drop(bar); bar = null; kind = null;
+    bar?.remove(); bar = null; kind = null;
     doc.body.classList.remove('ec-busy');
   }
   const pressing = () => Date.now() - pressAt < PRESS_MS;
