@@ -72,12 +72,12 @@
             "소개": "기록이 쌓이는 교실의 모습입니다.",
             "항목": [
               {
-                "그림": "images/record-chalk.webp",
-                "설명": "칠판과 책상이 있는 교실"
+                "그림": "images/classroom-desks.webp",
+                "설명": "창가에 책상이 줄지어 있는 교실"
               },
               {
-                "그림": "images/record-sun.webp",
-                "설명": "햇빛이 드는 교실"
+                "그림": "images/reading-lounge.webp",
+                "설명": "나무 칸막이가 있는 자습 공간"
               },
               {
                 "그림": "images/record-desks.webp",

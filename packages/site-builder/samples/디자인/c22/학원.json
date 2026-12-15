@@ -27,8 +27,8 @@
   ],
   "사진": [
     { "그림": "images/record-board.webp", "설명": "칠판이 있는 빈 교실" },
-    { "그림": "images/record-chalk.webp", "설명": "칠판과 책상이 있는 교실" },
-    { "그림": "images/record-sun.webp", "설명": "햇빛이 드는 교실" },
+    { "그림": "images/classroom-desks.webp", "설명": "창가에 책상이 줄지어 있는 교실" },
+    { "그림": "images/reading-lounge.webp", "설명": "나무 칸막이가 있는 자습 공간" },
     { "그림": "images/record-desks.webp", "설명": "책상이 줄지어 놓인 교실" },
     { "그림": "images/record-city.webp", "설명": "창밖으로 보이는 건물" }
   ]
