@@ -39,7 +39,7 @@ export function openMenu(anchor, items) {
   const m = make('div', { class: 'menu tb-menu', role: 'menu' }, items.map((it) => {
     if (it.sep) return make('hr', { class: 'tb-sep' });
     if (it.h) return make('div', { class: 'tb-mh' }, it.h);
-    return make('button', { type: 'button', role: 'menuitem', class: [it.danger ? 'danger' : '', it.on ? 'on' : ''].join(' ').trim(), disabled: !!it.disabled, onclick: () => { closeMenu(); it.fn?.(); } }, it.label);
+    return make('button', { type: 'button', role: 'menuitem', class: [it.danger ? 'danger' : '', it.on ? 'on' : ''].join(' ').trim(), disabled: !!(typeof it.disabled === 'function' ? it.disabled() : it.disabled), onclick: () => { closeMenu(); it.fn?.(); } }, it.label);
   }));
   m.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 260))}px`;
   m.style.top = `${r.bottom + 6}px`;

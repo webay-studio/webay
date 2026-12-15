@@ -219,7 +219,9 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
         cancelPos = null;
         win.removeEventListener('resize', placeOv); win.removeEventListener('scroll', placeOv);
         ov?.remove(); ov = null; hideBar();
-        if (commit) onDone?.(`${x}% ${y}%`); else img.style.objectPosition = origPos;
+        // 저장은 소수 한 자리(렌더가 받는 글자 모양)로 맞춘다. 끌기 값을 그대로 넣으면 렌더가 버린다.
+        const r1 = (n) => Math.round(n * 10) / 10;
+        if (commit) onDone?.(`${r1(x)}% ${r1(y)}%`); else img.style.objectPosition = origPos;
       };
       const cell = (t, px, py) => btn('', `${t}에 맞춰요`, () => { x = px; y = py; apply(); }, { cls: 'pos-cell' });
       // 아홉 자리는 '자리 ▾'를 눌러 펼친다(기본은 한 줄 막대라 사진 위 글을 가리지 않는다)
