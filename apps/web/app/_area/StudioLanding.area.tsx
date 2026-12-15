@@ -34,12 +34,10 @@ export function StudioLanding() {
         </header>
         <main id="main-content">
           <section className="studio-hero studio-container">
+            <p className="hero-tag">학원 홈페이지를 무료로 만드는 곳</p>
             <h1><span className="studio-nowrap">수많은 디자인,</span><br /><span className="studio-nowrap">전부 무료</span></h1>
-            <p className="studio-description"><span className="studio-nowrap">디자인도, 호스팅도 무료.</span> <span className="studio-nowrap">10분이면 우리 학원</span> <span className="studio-nowrap">홈페이지가 생겨요.</span></p>
+            <p className="studio-description"><span className="studio-nowrap">디자인도, 호스팅도 무료.</span> <span className="studio-nowrap">금방 우리 학원</span> <span className="studio-nowrap">홈페이지가 생겨요.</span></p>
             <a href="#designs" className="studio-button">디자인 살펴보기 <ArrowRight size={15} /></a>
-            <ul className="hero-stats" aria-label="webay 강점">
-              {STRENGTHS.map(s => <li key={s.title}><strong><Check size={16} />{s.title}</strong><span>{s.sub}</span></li>)}
-            </ul>
             <div className="hero-stage">
               <ul className="hero-badges" aria-label="webay 장점">
                 {heroBadges.slice(0, 2).map(b => <HeroBadge key={b.title} {...b} />)}
@@ -47,12 +45,29 @@ export function StudioLanding() {
               <div className="hero-mock" aria-label="webay로 만든 학원 홈페이지 미리보기">
                 <div className="mock-screen"><Image src="/builder/result-home.png" alt="새봄학원 예시 홈페이지 (노트북 화면)" width={1440} height={900} priority className="mock-image" /></div>
                 <div className="mock-base" />
-                <div className="mock-phone"><Image src="/builder/phone-home.png" alt="새봄학원 예시 홈페이지 (휴대폰 화면)" width={780} height={1688} className="mock-image" /></div>
+                <div className="mock-phone">
+                  <div className="mock-phone-screen">
+                    <div className="mock-status" aria-hidden="true">
+                      <span className="mock-time">9:41</span>
+                      <i className="mock-island" />
+                      <span className="mock-sys">
+                        <svg viewBox="0 0 18 12" aria-hidden="true"><rect x="0" y="8" width="3" height="4" rx="0.8" /><rect x="5" y="5.5" width="3" height="6.5" rx="0.8" /><rect x="10" y="3" width="3" height="9" rx="0.8" /><rect x="15" y="0" width="3" height="12" rx="0.8" /></svg>
+                        <svg viewBox="0 0 16 12" aria-hidden="true"><path d="M8 2.6c2.2 0 4.2.8 5.7 2.2l1.1-1.1C12.9 2.2 10.5 1.2 8 1.2S3.1 2.2 1.2 3.7l1.1 1.1C3.8 3.4 5.8 2.6 8 2.6zm0 3.4c1.3 0 2.5.5 3.4 1.3l1.1-1.1C11.2 5.1 9.7 4.5 8 4.5s-3.2.6-4.5 1.7l1.1 1.1C5.5 6.5 6.7 6 8 6zm0 3.4 1.5-1.5C9.1 7.5 8.6 7.3 8 7.3s-1.1.2-1.5.6L8 9.4z" /></svg>
+                        <svg viewBox="0 0 26 12" aria-hidden="true"><rect x="0.5" y="0.5" width="22" height="11" rx="3" fill="none" stroke="currentColor" strokeOpacity="0.45" /><rect x="2" y="2" width="17" height="8" rx="1.8" /><rect x="23.5" y="4" width="1.8" height="4" rx="0.8" fillOpacity="0.5" /></svg>
+                      </span>
+                    </div>
+                    <Image src="/builder/phone-home.png" alt="새봄학원 예시 홈페이지 (휴대폰 화면)" width={780} height={1688} className="mock-image mock-phone-image" />
+                    <div className="mock-home" aria-hidden="true"><i className="mock-homebar" /></div>
+                  </div>
+                </div>
               </div>
               <ul className="hero-badges" aria-label="webay 장점 (계속)">
                 {heroBadges.slice(2).map(b => <HeroBadge key={b.title} {...b} />)}
               </ul>
             </div>
+            <ul className="hero-stats" aria-label="webay 강점">
+              {STRENGTHS.map(s => <li key={s.title}><strong><Check size={16} />{s.title}</strong><span>{s.sub}</span></li>)}
+            </ul>
           </section>
           <div className="design-marquee" aria-label="디자인 썸네일 흐름">
             {[designs.slice(0, 30), designs.slice(30)].map((row, r) => (
