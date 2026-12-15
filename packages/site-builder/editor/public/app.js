@@ -108,7 +108,7 @@ async function openDesigns() {
   if (!S.designsOpen) return;
   designHolders = designList.map(() => el('div', { class: 'thumb' }, el('div', { class: 'loading' }, '미리보기 준비 중…')));
   designDrawn = designList.map(() => -1);
-  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: `${d.이름}: 눌러서 미리 보기 (내용은 그대로예요)`, 'aria-label': d.이름, onclick: () => pickDesign(d) }, designHolders[k], el('span', { class: 'nm' }, d.이름)));
+  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: '눌러서 미리 보기 (내용은 그대로예요)', 'aria-label': `디자인 ${k + 1}`, onclick: () => pickDesign(d) }, designHolders[k]));
   designGrid = el('div', { class: 'dgrid' }, ...designBtns);
   designBody = el('div', { class: 'dbody' });
   designFilterBar = el('div', { class: 'dfilter' });
@@ -215,14 +215,14 @@ async function applyPickedDesign() {
   iframe.removeAttribute('srcdoc');
   act(() => { site = r.site; });
   drawDesignFoot();
-  toast(`“${d.이름}” 디자인으로 바꿨어요`);
+  toast('새 디자인으로 바꿨어요');
 }
 function drawDesignFoot() {
   if (!designFoot) return;
   const d = designPreview;
   if (!d) return designFoot.replaceChildren(el('div', { class: 'idle' }, '디자인을 누르면 내 홈페이지에 입혀서 미리 보여 드려요.'));
   designFoot.replaceChildren(
-    el('div', { class: 'pvnote' }, el('b', {}, `“${d.이름}” 미리보기`), ' · 아직 적용되지 않았어요'),
+    el('div', { class: 'pvnote' }, el('b', {}, '디자인 미리보기'), ' · 아직 적용되지 않았어요'),
     el('div', { class: 'pvhint' }, '직접 바꾼 영역 모양도 새 디자인으로 바뀌어요. 적용 후 되돌리기로 되돌릴 수 있어요.'),
     el('div', { class: 'pvbtns' },
       el('button', { type: 'button', class: 'ghost', onclick: cancelPreview }, '취소'),

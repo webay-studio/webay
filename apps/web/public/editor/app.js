@@ -215,7 +215,7 @@ async function applyPickedDesign() {
   iframe.removeAttribute('srcdoc');
   act(() => { site = r.site; });
   drawDesignFoot();
-  toast('디자인으로 바꿨어요');
+  toast('새 디자인으로 바꿨어요');
 }
 function drawDesignFoot() {
   if (!designFoot) return;
