@@ -7,6 +7,8 @@
 .ec-bar button,.ec-pill button{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:6px;height:32px;min-width:32px;padding:0 10px;border-radius:7px;color:#fff;cursor:pointer;font:600 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;white-space:nowrap}
 .ec-bar button:hover,.ec-pill button:hover{background:rgba(255,255,255,.14)}
 .ec-bar button.ic{width:32px;padding:0}
+.ec-bar button.fmt-b{width:32px;padding:0;font:800 14px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif}
+.ec-bar button.fmt-i{width:32px;padding:0;font:italic 700 14px/1 Georgia,serif}
 .ec-bar button.done{padding:0 12px;background:rgba(255,255,255,.14)}
 .ec-bar button.done:hover{background:rgba(255,255,255,.22)}
 .ec-bar button[disabled],.ec-pill button[disabled]{opacity:.35;cursor:default;background:none}

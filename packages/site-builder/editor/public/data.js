@@ -1,4 +1,5 @@
 // 화면 없이 쓰는 계산 모음: 입력 항목이 실제로 어디에 저장되는지(학원 정보인지, 이 영역 안인지) 찾아 준다.
+import { plainOf } from './rich.js';
 export const REF = /^\{학원\.([^}.]+)\}$/;
 export const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
@@ -106,7 +107,7 @@ export function blankItem(sample) {
 /** 화면에서 읽은 글자(줄바꿈 포함)와 같은 값을 가진 저장 위치 */
 export function findLeaf(leaves, text) {
   const t = norm(text);
-  return t ? leaves.find((l) => norm(l.value) === t) : undefined;
+  return t ? leaves.find((l) => norm(plainOf(l.value)) === t) : undefined;
 }
 
 /** 스타일 묶음 */

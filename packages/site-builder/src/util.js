@@ -1,7 +1,11 @@
 // 공통 도우미: HTML 이스케이프, 링크 검사, 값 해석
+import { sanitizeRich } from './rich.js';
 
+// 평문은 예전처럼 그대로 이스케이프. '<'가 든 글(꾸민 글)은 허용 태그만 남기는 정리를 거친다.
 export function esc(v) {
-  return String(v ?? '')
+  const s = String(v ?? '');
+  if (s.includes('<')) return sanitizeRich(s);
+  return s
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }

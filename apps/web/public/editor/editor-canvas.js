@@ -74,9 +74,27 @@ export function createCanvasTools(doc) {
     owns: (t) => root.contains(t),
     // 글 고치는 중: 완료 단추(또는 Enter·Esc·칸 밖 누르기)로 끝낸다
     // link: 있으면 '주소' 단추가 붙는다. 누르면 주소 칸이 막대 안에 열리고, 완료(Enter)하면 done(주소)로 넘어간다.
-    showText(node, done, link) {
-      let input = null;
+    // fmt: { bold(), italic(), remember(), link(href) → 참이면 적용 }. 굵게·기울임·선택 글 링크를 이 막대에서 쓴다.
+    showText(node, done, link, fmt) {
+      let input = null, linkInput = null;
       const parts = [make('span', { className: 'ec-lbl' }, '글 고치는 중')];
+      if (fmt) {
+        parts.push(
+          btn('B', '굵게 (Ctrl+B)', () => fmt.bold(), { cls: 'fmt-b' }),
+          btn('I', '기울임 (Ctrl+I)', () => fmt.italic(), { cls: 'fmt-i' }),
+          btn('', '고른 글에 링크를 달아요', () => {
+            if (linkInput) return linkInput.focus();
+            fmt.remember();
+            linkInput = make('input', { type: 'text', className: 'ec-in', placeholder: 'https://… 또는 전화·메일',
+              onkeydown: (e) => {
+                if (e.isComposing) return;
+                if (e.key === 'Enter') { e.preventDefault(); if (fmt.link(linkInput.value)) { linkInput.remove(); linkInput = null; } }
+                else if (e.key === 'Escape') { e.stopPropagation(); linkInput.remove(); linkInput = null; node.focus(); }
+              } });
+            bar.insertBefore(linkInput, bar.lastChild); linkInput.focus();
+          }, { ic: 'link' }),
+          sep());
+      }
       if (link) {
         parts.push(btn('주소', '이 글이 가는 주소를 고쳐요', () => {
           if (input) return input.focus();
@@ -102,7 +120,7 @@ export function createCanvasTools(doc) {
     showMedia(node, { logo = false, hasImage = false, onReplace, onRemove }) {
       const what = logo ? '로고' : '사진';
       showBar(rect(node), [
-        btn(hasImage ? `${what} 바꾸기` : `${what} 올리기`, '내 파일로 바꿔요', onReplace, { ic: 'up' }),
+        btn(hasImage ? `${what} 바꾸기` : `${what} 올리기`, '내 파일로 바꿔요 (파일을 사진 위에 끌어다 놓아도 돼요)', onReplace, { ic: 'up' }),
         hasImage ? sep() : null,
         hasImage ? btn('', `${what} 빼기`, onRemove, { ic: 'trash' }) : null,
       ], 'media');

@@ -2,6 +2,7 @@
 import { REF, isObj, clone, norm, ptr, propPtr, mutableList, listsOf, itemKeyField, itemKeyText, blankItem, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape } from './data.js';
 import { buildToolbar, openMenu, icon } from './editor-toolbar.js';
 import { createCanvasTools } from './editor-canvas.js';
+import { plainOf, sanitizeRich, safeHref, encText, hasRichTags } from './rich.js';
 
 const $app = document.getElementById('app');
 const el = (tag, attrs = {}, ...kids) => {
@@ -351,6 +352,7 @@ const FRAME_CSS = `
 .ed-hit{outline:2px dashed #1d1d1b88!important;outline-offset:2px;cursor:text!important}
 .ed-img{outline:3px solid #1d1d1baa!important;outline-offset:-3px;cursor:pointer!important}
 .ed-live{outline:2px solid #1d1d1b!important;outline-offset:3px;background:#fff!important;color:#1c2330!important;cursor:text!important;min-width:20px}
+.ed-drop{outline:3px dashed #1d1d1b!important;outline-offset:-3px!important}
 `;
 let fdoc, box, bar, adds = [], hoverSec = null, canvasTools = null;
 function secWrap(i) { return fdoc?.querySelector(`[data-sec="${i}"]`); }
@@ -376,6 +378,8 @@ function onFrameLoad() {
   doc.addEventListener('mouseover', onFrameOver);
   doc.addEventListener('mouseover', onItemOver);
   doc.addEventListener('submit', (e) => e.preventDefault(), true);
+  doc.addEventListener('dragover', onFrameDragOver);
+  doc.addEventListener('drop', onFrameDrop);
   new ResizeObserver(layoutOverlays).observe(doc.body);
   doc.defaultView.addEventListener('load', layoutOverlays);
   doc.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !S.editing) { e.preventDefault(); e.shiftKey ? redo() : undo(); } });
@@ -448,10 +452,47 @@ function onFrameOver(e) {
 
 // 화면의 글자·사진이 어느 칸에 저장돼 있는지 찾기
 const secDef = (i) => blockOf(site.페이지[S.page].섹션[i]?.type);
+// 글 칸의 화면 글자 (줄바꿈 포함). 저장 값과 비교할 때·찾을 때 쓴다
 function domText(node) {
   let s = '';
-  const walk = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3) s += c.nodeValue; else if (c.nodeName === 'BR') s += '\n'; else if (c.nodeType === 1 && !['STYLE', 'SCRIPT'].includes(c.nodeName)) walk(c); } };
+  const walk = (n) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) s += c.nodeValue;
+      else if (c.nodeName === 'BR') s += '\n';
+      else if (c.nodeType === 1 && !['STYLE', 'SCRIPT'].includes(c.nodeName)) {
+        if ((c.nodeName === 'DIV' || c.nodeName === 'P') && s && !s.endsWith('\n')) s += '\n';
+        walk(c);
+      }
+    }
+  };
   walk(node); return s;
+}
+// 글 칸을 저장 형식의 HTML 로: 굵게(b)·기울임(i)·링크(a)·줄바꿈(br)만 남기고, 글자는 모두 이스케이프한다.
+// 편집 칸의 DOM 을 그대로 넣지 않고 이 함수로 다시 만들기 때문에 임의 태그·속성이 저장되지 않는다.
+function domRich(node) {
+  let out = '';
+  const walk = (n) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) { out += encText(c.nodeValue); continue; }
+      if (c.nodeType !== 1) continue;
+      const t = c.nodeName;
+      if (t === 'BR') out += '<br>';
+      else if (t === 'DIV' || t === 'P') { if (out && !out.endsWith('<br>')) out += '<br>'; walk(c); }
+      else if (t === 'B' || t === 'STRONG') { out += '<b>'; walk(c); out += '</b>'; }
+      else if (t === 'I' || t === 'EM') { out += '<i>'; walk(c); out += '</i>'; }
+      else if (t === 'A') {
+        const h = safeHref(c.getAttribute('href'));
+        if (h) { out += `<a href="${encText(h)}">`; walk(c); out += '</a>'; } else walk(c);
+      } else if (!['STYLE', 'SCRIPT'].includes(t)) walk(c);
+    }
+  };
+  walk(node);
+  return out.replace(/(<br>)+$/, '');
+}
+// 저장할 값: 꾸밈이 없으면 예전처럼 평문, 있으면 정리한 HTML
+function valueOf(node) {
+  const rich = domRich(node);
+  return hasRichTags(rich) ? sanitizeRich(rich) : domText(node).replace(/\n+$/, '');
 }
 function bgUrl(node) {
   const cs = node.ownerDocument.defaultView.getComputedStyle(node).backgroundImage;
@@ -517,41 +558,82 @@ function showMediaBar(hit) {
 // 학원 정보에 있는 글·사진이면 학원 정보 칸을 고친다 (화면에서 고쳐도 학원 정보와 같이 바뀌게)
 function acadLeaf(value) {
   const v = norm(value); if (!v) return undefined;
-  const k = Object.keys(academy).find((key) => typeof academy[key] === 'string' && norm(academy[key]) === v);
+  const k = Object.keys(academy).find((key) => typeof academy[key] === 'string' && norm(plainOf(academy[key])) === v);
   if (!k) return undefined;
   return { value, set: (x) => { if (x === '' && !schema.academy.required.includes(k)) delete academy[k]; else academy[k] = x; } };
 }
+// 글 고치기: contenteditable 로 연다. 굵게·기울임·링크는 같은 칸에서 바로 입히고, 저장은 domRich/valueOf 가 허용 태그만 남긴다.
 function startTextEdit(node, leaf) {
   if (S.editing) return;
   S.editing = true;
-  const multi = /\n/.test(leaf.value) || node.tagName === 'P' || node.tagName === 'BLOCKQUOTE' || node.tagName === 'DIV';
-  const before = domText(node);
+  const multi = /\n/.test(plainOf(leaf.value)) || /<br>/i.test(leaf.value) || node.tagName === 'P' || node.tagName === 'BLOCKQUOTE' || node.tagName === 'DIV';
+  const beforeRich = domRich(node);
   const a = node.closest?.('a[href]') ?? null;
   const link = a ? linkLeafOf(a) : null;   // 글이 링크이면 같은 자리에서 주소도 고친다
-  node.classList.add('ed-live'); node.setAttribute('contenteditable', 'plaintext-only'); node.focus();
+  const ac = new AbortController();         // 글 고치기가 끝나면 한꺼번에 떼어 낸다
+  const opt = { signal: ac.signal };
+  let composing = false;                    // 한글 조합 중에는 서식 명령·Enter 로 끝내기를 하지 않는다
+  let saved = null;                         // 링크를 달 글 범위 (주소 칸을 여는 동안 기억)
+  node.classList.add('ed-live'); node.setAttribute('contenteditable', 'true'); node.focus();
   const sel = fdoc.getSelection(); sel.selectAllChildren(node); // 처음 누르면 전체 선택: 바로 치면 새 글로 바뀐다
   let closed = false;
   const finish = (ok, href) => {
     if (closed) return; closed = true;
-    node.removeEventListener('blur', onBlur); node.removeEventListener('keydown', onKey);
+    ac.abort();
     canvasTools?.hideBar();
-    const text = domText(node).replace(/\n+$/, '');
+    const afterRich = domRich(node);
     node.removeAttribute('contenteditable'); node.classList.remove('ed-live'); S.editing = false;
-    if (!ok) node.textContent = before;
-    const textChanged = ok && text !== before.replace(/\n+$/, '');
+    const textChanged = ok && afterRich !== beforeRich;
+    const newText = textChanged ? valueOf(node) : null;
     const h = typeof href === 'string' ? href.trim() : '';
     const linkChanged = !!link && ok && !!h && h !== link.value;
-    if (textChanged || linkChanged) act(() => { if (textChanged) leaf.set(text); if (linkChanged) link.set(h); }, { key: 'text:' + before.slice(0, 20) });
+    if (textChanged || linkChanged) act(() => { if (textChanged) leaf.set(newText); if (linkChanged) link.set(h); }, { key: 'text:' + beforeRich.slice(0, 20) });
     refreshPreview();
   };
   // 주소 칸으로 포커스가 옮겨 갈 때는 글 고치기를 끝내지 않는다
   const onBlur = (ev) => { if (ev?.relatedTarget && canvasTools?.owns(ev.relatedTarget)) return; finish(true); };
   const onKey = (ev) => {
+    if (ev.isComposing || composing || ev.keyCode === 229) return;
     if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
     else if (ev.key === 'Enter' && (!multi || ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); node.blur(); }
   };
-  node.addEventListener('blur', onBlur); node.addEventListener('keydown', onKey);
-  canvasTools?.showText(node, (href) => finish(true, href), link ? { value: link.value } : null);
+  // 붙여넣기: 허용 태그만 남기고 나머지 서식은 걷어 낸다 (글은 그대로)
+  const onPaste = (ev) => {
+    ev.preventDefault();
+    const html = ev.clipboardData?.getData('text/html') ?? '';
+    const text = ev.clipboardData?.getData('text/plain') ?? '';
+    if (html) {
+      let r = domRich(new DOMParser().parseFromString(html, 'text/html').body);
+      if (!multi) r = r.replace(/<br>/g, ' ');
+      fdoc.execCommand('insertHTML', false, sanitizeRich(r));
+    } else fdoc.execCommand('insertText', false, multi ? text : text.replace(/\s*\n+\s*/g, ' '));
+  };
+  node.addEventListener('blur', onBlur, opt);
+  node.addEventListener('keydown', onKey, opt);
+  node.addEventListener('paste', onPaste, opt);
+  node.addEventListener('compositionstart', () => { composing = true; }, opt);
+  node.addEventListener('compositionend', () => { composing = false; }, opt);
+  // 도구 막대의 굵게·기울임·링크
+  const fmt = {
+    bold: () => { if (!composing) fdoc.execCommand('bold'); },
+    italic: () => { if (!composing) fdoc.execCommand('italic'); },
+    remember: () => {
+      const r = sel.rangeCount ? sel.getRangeAt(0) : null;
+      if (r && !r.collapsed && node.contains(r.commonAncestorContainer)) { saved = r.cloneRange(); return; }
+      saved = fdoc.createRange(); saved.selectNodeContents(node);
+    },
+    link: (v) => {
+      const raw = String(v ?? '').trim();
+      const h = safeHref(/^[a-z][a-z0-9+.-]*:/i.test(raw) || !/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(raw) ? raw : `https://${raw}`);
+      if (!h) { toast('http, https, 전화(tel:), 메일(mailto:) 주소만 달 수 있어요'); return false; }
+      if (node.closest('a')) { toast('이미 링크인 글에는 링크를 또 달 수 없어요'); return false; }
+      node.focus();
+      if (saved) { sel.removeAllRanges(); sel.addRange(saved); }
+      fdoc.execCommand('createLink', false, h);
+      return true;
+    },
+  };
+  canvasTools?.showText(node, (href) => finish(true, href), link ? { value: link.value } : null, fmt);
 }
 // 링크 주소를 고칠 칸 (화면 글자가 아니라 주소 자체와 같은 값을 가진 저장 위치)
 function linkLeafOf(a) {
@@ -598,7 +680,7 @@ function locateItems() {
     const def = secDef(si), w = secWrap(si);
     if (!def || !w || w.hasAttribute('data-hole')) return;
     for (const list of listsOf(sec, def, academy)) {
-      const keys = list.items.map((it) => norm(itemKeyText(it)));
+      const keys = list.items.map((it) => norm(plainOf(itemKeyText(it))));
       if (keys.some((k) => !k)) continue;
       const found = keys.map((k, i) => findItemBox(w, k, keys.filter((_, j) => j !== i)));
       if (found.some((f) => !f)) continue;
@@ -764,18 +846,49 @@ function field(label, input, help) { return el('div', { class: 'field' }, label 
 function textInput(p, { long = false, ph = '', key = '', required = false } = {}) {
   const v = p.get();
   const onv = (e) => act(() => { const x = e.target.value; if (x === '' && !required && p.own !== false && p.optionalDelete) p.optionalDelete(); else p.set(x); }, { key: 'f:' + key, panel: false });
-  return long ? el('textarea', { placeholder: ph, oninput: onv }, typeof v === 'string' ? v : '') : el('input', { type: 'text', placeholder: ph, value: typeof v === 'string' ? v : '', oninput: onv });
+  const shown = typeof v === 'string' ? plainOf(v) : ''; // 칸에는 화면 글자만 (꾸밈 태그는 보이지 않게)
+  return long ? el('textarea', { placeholder: ph, oninput: onv }, shown) : el('input', { type: 'text', placeholder: ph, value: shown, oninput: onv });
+}
+// 사진 올리기 (파일 고르기·끌어다 놓기 공용)
+async function uploadImage(f, setter) {
+  if (!f) return;
+  if (f.size > 20e6) return toast('사진이 너무 커요 (20MB 이하로 올려 주세요)');
+  toast('사진 올리는 중…');
+  const r = await (await fetch(`${API}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).json();
+  if (r.error) return toast(r.error);
+  act(() => setter(r.path)); toast('사진을 바꿨어요');
 }
 function pickImage(setter) {
-  const inp = el('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: async () => {
-    const f = inp.files[0]; inp.remove(); if (!f) return;
-    if (f.size > 20e6) return toast('사진이 너무 커요 (20MB 이하로 올려 주세요)');
-    toast('사진 올리는 중…');
-    const r = await (await fetch(`${API}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).json();
-    if (r.error) return toast(r.error);
-    act(() => setter(r.path)); toast('사진을 바꿨어요');
+  const inp = el('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: () => {
+    const f = inp.files[0]; inp.remove(); uploadImage(f, setter);
   } });
   document.body.append(inp); inp.click();
+}
+// 미리보기 위의 사진에 파일을 끌어다 놓으면 그 자리에서 바뀐다
+function photoAt(t) {
+  const w = t?.closest?.('[data-sec]'); if (!w || w.hasAttribute('data-hole')) return null;
+  const hit = hitAt(t, Number(w.dataset.sec));
+  return hit?.kind === 'image' ? hit : null;
+}
+function hasFiles(e) { return !!e.dataTransfer && [...e.dataTransfer.types].includes('Files'); }
+function onFrameDragOver(e) {
+  if (!hasFiles(e)) return;
+  fdoc.querySelectorAll('.ed-drop').forEach((x) => x.classList.remove('ed-drop'));
+  const hit = photoAt(e.target);
+  if (!hit) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  hit.el.classList.add('ed-drop');
+}
+function onFrameDrop(e) {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  fdoc.querySelectorAll('.ed-drop').forEach((x) => x.classList.remove('ed-drop'));
+  const hit = photoAt(e.target);
+  const f = [...e.dataTransfer.files].find((x) => x.type.startsWith('image/'));
+  if (!hit) return toast('사진 위에 놓아 주세요');
+  if (!f) return toast('사진 파일만 놓을 수 있어요');
+  if (!hit.leaf) return toast('이 사진 자리는 영역 칸의 “사진 바꾸기”로 올려 주세요');
+  uploadImage(f, hit.leaf.set);
 }
 function imageInput(getPath, setPath, { clearable = true } = {}) {
   const path = getPath();
