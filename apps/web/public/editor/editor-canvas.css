@@ -50,7 +50,9 @@
 .ed-add-item{position:absolute;z-index:2147483080;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:2px dashed #1d1d1b;border-radius:18px;background:#fff;color:#1d1d1b;font:700 13.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;cursor:pointer;box-shadow:0 4px 12px -6px rgba(0,0,0,.3);transition:background .12s,transform .12s;animation:ecIn .2s ease-out both}
 .ed-add-item:hover{background:#1d1d1b;color:#fff;border-style:solid;transform:translateY(-1px)}
 /* 사진 보이는 위치: 기본은 한 줄 막대(안내 · 자리 ▾ · 가운데로 · 취소 · 완료). '자리 ▾'를 누르면 3×3 격자가 막대 아래 한 줄로 펼쳐진다. */
-.ec-bar[data-kind="pos"]{flex-wrap:wrap;justify-content:center}
+/* 자리 막대는 글 크기만큼 넓게 둔다(절대 위치라 안 정하면 좁아져 한 칸씩 줄바꿈된다). 격자는 펼칠 때만 다음 줄로 간다. */
+.ec-bar[data-kind="pos"]{flex-wrap:wrap;justify-content:center;width:max-content}
+.ec-bar.dock[data-kind="pos"]{width:100%;max-width:100%}
 .ec-grid{display:inline-grid;grid-template-columns:repeat(3,22px);gap:3px;padding:4px 0 0}
 .ec-grid[hidden]{display:none}
 .ec-bar .ec-grid{flex-basis:100%;justify-content:center;margin:0 auto}
