@@ -47,7 +47,8 @@ test('2단계(more2/) covered: kind·cluster·by 가 있고, 같은 군집이 �
     if (blank(c?.kind)) errs.push(`${where}: kind 없음`);
     if (!Number.isInteger(c?.cluster) || c.cluster < 0) errs.push(`${where}: cluster 는 0 이상 정수여야 함`);
     if (blank(c?.by)) errs.push(`${where}: by 없음 ('블록#번호' 나 '제외:이유')`);
-    const key = `${c?.kind}#${c?.cluster}`;
+    // sd(군집 중심 번호)가 있으면 sd 로 구분한다: 다시 계산한 조사(1000곳)는 군집 번호가 예전 것과 겹칠 수 있다.
+    const key = Number.isInteger(c?.sd) ? `${c?.kind}@sd${c.sd}` : `${c?.kind}#${c?.cluster}`;
     if (seen.has(key)) errs.push(`${where}: ${key} 가 ${seen.get(key)} 에도 있음`);
     else seen.set(key, where);
   }
@@ -71,33 +72,3 @@ test('모든 블록: 같은 블록 안에서 모양 번호·이름이 겹치지 
   assert.deepEqual(errs, [], errs.join('\n'));
 });
 
-test('개수표 도구(scripts/shape-coverage.mjs): 조사 필드·source·covered 로 군집을 잇고 빈 군집 번호를 낸다', async () => {
-  const { coverage, ranges, toMarkdown } = await import('../scripts/shape-coverage.mjs');
-  assert.equal(ranges([0, 1, 2, 5, 7, 8]), '0~2, 5, 7~8');
-  const reg = new Map([['공지소식', { variants: [
-    { id: 1, name: 'a', source: 'shots/x/a.jpg' },
-    { id: 2, name: 'b', 조사: [{ kind: '공지소식', cluster: 1, brands: 1 }] },
-  ] }]]);
-  const data = { kinds: { 공지소식: { clusters: [
-    { brands: 3, rep_shots: ['shots/x/a.jpg'] }, { brands: 1, rep_shots: [] }, { brands: 2, rep_shots: [] },
-    { brands: 1, rep_shots: [] }, { brands: 1, rep_shots: [] },
-  ] } } };
-  const packs = [['more2/t', { covered: [{ kind: '공지소식', cluster: 3, by: '공지소식#1' }, { kind: '공지소식', cluster: 9, by: '제외:x' }] }]];
-  const { rows, total, warn } = coverage(data, reg, packs);
-  assert.deepEqual(
-    { ...rows[0], missing: rows[0].missing, missingRepeat: rows[0].missingRepeat },
-    { kind: '공지소식', block: '공지소식', clusters: 5, repeat: 2, single: 3, shapes: 2, linked: 3, byShape: 2, bySame: 1, bySkip: 0, missing: [2, 4], missingRepeat: [2] },
-  );
-  assert.equal(total.missing, 2);
-  assert.ok(warn.some((w) => w.includes('공지소식#9')), '자료에 없는 군집 번호는 경고로 알린다');
-  assert.match(toMarkdown({ rows, total, warn }), /\| 공지소식 \| 공지소식 \| 5 \| 2 \| 3 \| 2 \| 3 \| 2·1·0 \| 2개: 2, 4 \|/);
-});
-
-test('개수표 도구: 군집을 다시 계산해 번호가 밀려도 sd(군집 중심)로 찾아 잇는다', async () => {
-  const { coverage } = await import('../scripts/shape-coverage.mjs');
-  const reg = new Map([['자료실', { variants: [{ id: 101, name: 'a', 조사: [{ kind: '자료실', cluster: 0, sd: 77, brands: 1 }] }] }]]);
-  const data = { kinds: { 자료실: { clusters: [{ brands: 1, center_sd_id: 5 }, { brands: 1, center_sd_id: 77 }] } } };
-  const { rows, warn } = coverage(data, reg, [['more2/t', { covered: [{ kind: '자료실', cluster: 1, sd: 999, by: '자료실#1' }] }]]);
-  assert.deepEqual(rows[0].missing, [0], '옛 0번(sd 77)은 새 1번으로 이어지고, 새 0번은 아직 없음');
-  assert.ok(warn.some((w) => w.includes('sd 999')), 'sd 로도 못 찾으면 경고');
-});

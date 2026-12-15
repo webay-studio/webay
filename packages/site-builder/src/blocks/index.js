@@ -48,13 +48,21 @@ import np18 from './more2/p18-tables.js';
 import np19 from './more2/p19-features.js';
 import np20 from './more2/p20-video.js';
 import np21 from './more2/p21-gallery-map.js';
+import np22 from './more2/p22-hero3.js';
+import np23 from './more2/p23-news2.js';
+import np24 from './more2/p24-features2.js';
+import np25 from './more2/p25-contact2.js';
+import np26 from './more2/p26-menu-footer-result.js';
+import np27 from './more2/p27-course-teacher-gallery.js';
+import np29 from './more2/p29-new1500.js';
+import np28 from './more2/p28-video-tables.js';
 
 /** [이름, 묶음] 목록. 이름은 에러 글에 나온다. */
 export const PACKS = Object.entries({ w1, w2, w3, w4, w5, w6, w7, w8, w9 }).map(([k, p]) => [`top10/${k}`, p]);
 /** T-104 모양 늘리기 묶음 목록 */
 export const MORE_PACKS = Object.entries({ ma, mb1, mb2, mc, md, me, mf, mg, mh, mi, mj }).map(([k, p]) => [`more/${k}`, p]);
 /** T-104 2단계 묶음 목록 */
-export const MORE2_PACKS = Object.entries({ np01, np02, np03, np04, np05, np06, np07, np08, np09, np10, np11, np12, np13, np14, np15, np16, np17, np18, np19, np20, np21 }).map(([k, p]) => [`more2/${k}`, p]);
+export const MORE2_PACKS = Object.entries({ np01, np02, np03, np04, np05, np06, np07, np08, np09, np10, np11, np12, np13, np14, np15, np16, np17, np18, np19, np20, np21, np22, np23, np24, np25, np26, np27, np28, np29 }).map(([k, p]) => [`more2/${k}`, p]);
 /** 새 블록을 더하는 모든 묶음 (top10 + more + more2) */
 export const ALL_PACKS = [...PACKS, ...MORE_PACKS, ...MORE2_PACKS];
 
