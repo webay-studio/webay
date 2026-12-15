@@ -70,6 +70,39 @@ export function leavesOf(sec, def, academy) {
   return out;
 }
 
+/** 목록 칸: 항목이 2개 이상인 목록 입력을 모두 모은다. 기본 목록도 포함한다(고칠 때 p.set 으로 복사본을 만든다). */
+export function listsOf(sec, def, academy) {
+  const out = [];
+  if (!def) return out;
+  for (const k of Object.keys(def.inputs)) {
+    if (def.inputs[k].type !== 'list') continue;
+    const p = propPtr(sec, def, academy, k);
+    const v = p.get();
+    if (!Array.isArray(v) || v.length < 2) continue;
+    out.push({ key: k, p, items: v });
+  }
+  return out;
+}
+const IMG_PATH = /\.(jpe?g|png|webp|gif|svg)$/i;
+/** 항목 하나의 대표 글자 칸(목록 항목을 화면에서 찾는 열쇠). 사진 경로와 학원 정보 참조는 뺀다. */
+export function itemKeyField(it) {
+  if (typeof it === 'string') return undefined; // 글만 있는 항목은 그 글 자체가 열쇠다
+  if (!isObj(it)) return undefined;
+  return Object.keys(it).find((k) => typeof it[k] === 'string' && it[k].trim() && !IMG_PATH.test(it[k]) && !/\{학원\./.test(it[k]));
+}
+export const itemKeyText = (it) => (typeof it === 'string' ? (IMG_PATH.test(it) ? '' : it) : isObj(it) ? (it[itemKeyField(it)] ?? '') : '');
+/** 새 항목: 지난 항목과 같은 칸 모양, 글은 비우고 대표 칸에만 '새 항목'을 넣는다(화면에서 바로 찾아 고칠 수 있게) */
+export function blankItem(sample) {
+  if (typeof sample === 'string') return '새 항목';
+  const o = {}; const key = itemKeyField(sample);
+  for (const [k, v] of Object.entries(sample)) {
+    if (Array.isArray(v)) o[k] = [];
+    else if (typeof v === 'boolean') o[k] = false;
+    else if (typeof v === 'string') o[k] = k === key ? '새 항목' : '';
+  }
+  return o;
+}
+
 /** 화면에서 읽은 글자(줄바꿈 포함)와 같은 값을 가진 저장 위치 */
 export function findLeaf(leaves, text) {
   const t = norm(text);

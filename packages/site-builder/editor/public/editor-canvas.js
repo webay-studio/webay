@@ -16,7 +16,7 @@ export function createCanvasTools(doc) {
   const root = doc.createElement('div');
   root.className = 'ec-root';
   doc.body.append(root);
-  let bar = null, pill = null;
+  let bar = null, pill = null, itemPill = null;
 
   // 화면 좌표(스크롤 포함)로 바꾼 칸 자리
   const rect = (node) => {
@@ -48,6 +48,8 @@ export function createCanvasTools(doc) {
     onclick: (e) => { e.stopPropagation(); fn(); },
   }, ic ? icon(ic) : null, text || null);
   const sep = () => make('span', { className: 'ec-sep' });
+  // 입력 칸(주소 칸)을 누를 때는 포커스를 뺏지 않는 단추 규칙을 빼 준다
+  const keepFocusUnlessInput = (e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); };
 
   // 막대는 칸 위(자리가 없으면 아래)에 붙이고, 화면 밖으로 나가지 않게 맞춘다
   function place(node, r) {
@@ -59,19 +61,42 @@ export function createCanvasTools(doc) {
   }
   function showBar(r, parts, kind) {
     hideBar();
-    bar = make('div', { className: 'ec-bar', 'data-kind': kind, onmousedown: (e) => e.preventDefault() }, ...parts);
+    bar = make('div', { className: 'ec-bar', 'data-kind': kind, onmousedown: keepFocusUnlessInput }, ...parts);
     root.append(bar);
     place(bar, r);
   }
   function hideBar() { bar?.remove(); bar = null; }
   function hidePill() { pill?.remove(); pill = null; }
+  function hideItem() { itemPill?.remove(); itemPill = null; }
 
   return {
     // 도구 안쪽을 눌렀는가 (미리보기 클릭 처리에서 무시하려고)
     owns: (t) => root.contains(t),
     // 글 고치는 중: 완료 단추(또는 Enter·Esc·칸 밖 누르기)로 끝낸다
-    showText(node, done) {
-      showBar(rect(node), [make('span', { className: 'ec-lbl' }, '글 고치는 중'), btn('완료', '글 고치기를 끝내요', done, { cls: 'done' })], 'text');
+    // link: 있으면 '주소' 단추가 붙는다. 누르면 주소 칸이 막대 안에 열리고, 완료(Enter)하면 done(주소)로 넘어간다.
+    showText(node, done, link) {
+      let input = null;
+      const parts = [make('span', { className: 'ec-lbl' }, '글 고치는 중')];
+      if (link) {
+        parts.push(btn('주소', '이 글이 가는 주소를 고쳐요', () => {
+          if (input) return input.focus();
+          input = make('input', { type: 'text', className: 'ec-in', value: link.value, placeholder: 'https://… 또는 #상담',
+            onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); done(input.value); } else if (e.key === 'Escape') { e.stopPropagation(); input.value = link.value; input.blur(); } } });
+          input.addEventListener('blur', () => { if (input.isConnected) done(input.value); });
+          bar.insertBefore(input, bar.lastChild); input.focus(); input.select();
+        }, { ic: 'link' }));
+      }
+      parts.push(btn('완료', '글 고치기를 끝내요', () => done(input ? input.value : undefined), { cls: 'done' }));
+      showBar(rect(node), parts, 'text');
+      return { inputEl: () => input };
+    },
+    // 글 칸이 없는 링크(그림 단추 따위): 주소만 고친다
+    showLinkOnly(node, value, done) {
+      let input = make('input', { type: 'text', className: 'ec-in', value, placeholder: 'https://… 또는 #상담',
+        onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); done(input.value); } else if (e.key === 'Escape') { e.preventDefault(); done(undefined); } } });
+      input.addEventListener('blur', () => { if (input.isConnected) done(input.value); });
+      showBar(rect(node), [make('span', { className: 'ec-lbl' }, '주소'), input, btn('완료', '주소를 저장해요', () => done(input.value), { cls: 'done' })], 'link');
+      input.focus(); input.select();
     },
     // 사진·로고: 내 파일로 바꾸거나 뺀다
     showMedia(node, { logo = false, hasImage = false, onReplace, onRemove }) {
@@ -81,10 +106,6 @@ export function createCanvasTools(doc) {
         hasImage ? sep() : null,
         hasImage ? btn('', `${what} 빼기`, onRemove, { ic: 'trash' }) : null,
       ], 'media');
-    },
-    // 카카오톡 채널처럼 주소를 고치는 단추
-    showLink(node, onEdit) {
-      showBar(rect(node), [btn('채널 주소 바꾸기', '카카오톡 채널 주소를 고쳐요', onEdit, { ic: 'link' })], 'link');
     },
     // 영역 오른쪽 위의 '‹ 다른 모양 ›' 알약(디자인: top·right 8px). 가운데 글을 누르면 모양 고르기 창이 열린다.
     // 같은 묶음에 모양이 없는 쪽 화살표는 흐리게 한다. r: 영역의 페이지 좌표 { top, bottom, left, right } (app.js 의 rectOf)
@@ -100,7 +121,21 @@ export function createCanvasTools(doc) {
     },
     hidePill,
     hideBar,
+    // 목록 항목 하나: 칸 오른쪽 위에 '위로 · 아래로 · 지우기 · 다음에 추가' 알약
+    showItem(r, { canUp, canDown, up, down, remove, add }) {
+      hideItem();
+      itemPill = make('div', { className: 'ec-pill ec-item', onmousedown: (e) => e.preventDefault() },
+        btn('위로', '이 항목을 위로 옮겨요', up, { cls: 'lbl', disabled: !canUp }),
+        btn('아래로', '이 항목을 아래로 옮겨요', down, { cls: 'lbl', disabled: !canDown }),
+        sep(),
+        btn('', '이 항목을 지워요', remove, { ic: 'trash' }),
+        btn('＋ 추가', '바로 다음에 새 항목을 넣어요', add, { cls: 'lbl' }));
+      root.append(itemPill);
+      itemPill.style.top = Math.max(0, r.top - 19) + 'px';
+      itemPill.style.left = Math.max(4, r.right - itemPill.offsetWidth - 8) + 'px';
+    },
+    hideItem,
     // 막대와 알약을 모두 치운다 (글 고치는 중인 칸은 칸이 끝날 때 따로 끝낸다)
-    clear() { hideBar(); hidePill(); },
+    clear() { hideBar(); hidePill(); hideItem(); },
   };
 }

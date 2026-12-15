@@ -1,5 +1,5 @@
 // 학원 홈페이지 만들기 — 누구나 쓰는 편집 화면. 블록 목록·입력 칸은 /api/schema(= src/blocks 정의)에서 자동으로 읽는다.
-import { REF, isObj, clone, norm, ptr, propPtr, mutableList, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape } from './data.js';
+import { REF, isObj, clone, norm, ptr, propPtr, mutableList, listsOf, itemKeyField, itemKeyText, blankItem, itemFieldType, parseItemKeys, itemNoun, parseOptions, leavesOf, findLeaf, COLOR_SETS, FONT_SETS, sortByUsage, usageLabel, groupOf, shapeTabs, sortShapes, neighborShape } from './data.js';
 import { buildToolbar, openMenu, icon } from './editor-toolbar.js';
 import { createCanvasTools } from './editor-canvas.js';
 
@@ -374,11 +374,18 @@ function onFrameLoad() {
   doc.defaultView.scrollTo(0, savedScroll);
   doc.addEventListener('click', onFrameClick, true);
   doc.addEventListener('mouseover', onFrameOver);
+  doc.addEventListener('mouseover', onItemOver);
   doc.addEventListener('submit', (e) => e.preventDefault(), true);
   new ResizeObserver(layoutOverlays).observe(doc.body);
   doc.defaultView.addEventListener('load', layoutOverlays);
   doc.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !S.editing) { e.preventDefault(); e.shiftKey ? redo() : undo(); } });
   layoutOverlays();
+  locateItems();
+  if (itemPending) {
+    const p = itemPending; itemPending = null;
+    const h = itemHits.find((x) => x.si === p.si && x.list.key === p.key && x.i === p.i);
+    if (h && h.keyField !== undefined) startTextEdit(h.text, itemLeaf(h));
+  }
   if (S.focusSec != null) { const w = secWrap(S.focusSec); const r = w && rectOf(w); if (r) doc.defaultView.scrollTo({ top: Math.max(0, r.top - 90), behavior: 'smooth' }); showSecBox(S.focusSec); S.focusSec = null; }
 }
 function layoutOverlays() {
@@ -398,7 +405,7 @@ function showSecBox(i) {
   const hole = !!w.querySelector('[data-hole]') || w.hasAttribute('data-hole');
   const btn = (t, title, fn, cls = '', dis = false) => el('button', { class: cls, title, disabled: dis, onclick: (e) => { e.stopPropagation(); e.preventDefault(); fn(); } }, t);
   bar.replaceChildren(btn('위로', '이 영역을 위로 옮겨요', () => moveSec(i, -1), '', i === 0), btn('아래로', '이 영역을 아래로 옮겨요', () => moveSec(i, 1), '', i === secs.length - 1),
-    btn('내용 고치기', '이 영역의 글·사진·목록을 한곳에서 고쳐요', () => openDrawer('sec', i)), btn('삭제', '이 영역을 지워요', () => delSec(i), 'del'));
+    btn('자세히 고치기', '화면에 안 보이는 칸까지 이 창에서 고쳐요 (글·사진·목록은 화면에서 바로 고칠 수 있어요)', () => openDrawer('sec', i)), btn('삭제', '이 영역을 지워요', () => delSec(i), 'del'));
   void hole;
   const sy = fdoc.defaultView.scrollY, vw = fdoc.documentElement.clientWidth;
   bar.style.display = 'flex';
@@ -451,6 +458,11 @@ function bgUrl(node) {
   const m = /url\(["']?([^"')]+)["']?\)/.exec(cs); if (!m) return '';
   try { const u = new URL(m[1], node.ownerDocument.baseURI); return u.pathname.replace(/^.*\/preview\//, ''); } catch { return ''; }
 }
+// 목록 항목의 글 칸 (목록 찾기 결과에서 같은 글을 찾는다)
+function itemLeafFor(si, t) {
+  const h = itemHits.find((x) => x.si === si && x.key === norm(t));
+  return h && h.keyField !== undefined ? itemLeaf(h) : null;
+}
 function hitAt(target, i) {
   const sec = site.페이지[S.page].섹션[i], def = secDef(i); if (!sec || !def) return null;
   const wrap = secWrap(i);
@@ -460,7 +472,7 @@ function hitAt(target, i) {
   // 글자
   for (let n = target, d = 0; n && n !== wrap && n.nodeType === 1 && d < 5; n = n.parentElement, d++) {
     const t = domText(n); if (!norm(t)) continue;
-    const leaf = acadLeaf(t) ?? findLeaf(leaves, t);
+    const leaf = acadLeaf(t) ?? findLeaf(leaves, t) ?? itemLeafFor(i, t);
     if (leaf) return { kind: 'text', el: n, leaf };
   }
   // 사진
@@ -478,12 +490,16 @@ function onFrameClick(e) {
   e.preventDefault();
   canvasTools?.hideBar();
   const a = t.closest?.('a[href]');
-  if (a && /kakao/i.test(a.getAttribute('href') || '')) { canvasTools?.showLink(a, () => { canvasTools.hideBar(); openDrawer('academy'); }); return; }
   const w = t.closest?.('[data-sec]'); if (!w) return;
   const i = Number(w.dataset.sec);
   if (w.hasAttribute('data-hole')) return openDrawer('sec', i);
   const hit = hitAt(t, i);
-  if (!hit) { showSecBox(i); return; }
+  if (!hit) {
+    const link = a ? linkLeafOf(a) : null;
+    if (link) return linkOnly(a, link);
+    if (a && /kakao/i.test(a.getAttribute('href') || '')) return openDrawer('academy'); // 연결된 학원 정보 칸이 없을 때만
+    showSecBox(i); return;
+  }
   e.stopPropagation();
   if (hit.kind === 'text') startTextEdit(hit.el, hit.leaf);
   else if (hit.leaf) showMediaBar(hit);
@@ -510,24 +526,111 @@ function startTextEdit(node, leaf) {
   S.editing = true;
   const multi = /\n/.test(leaf.value) || node.tagName === 'P' || node.tagName === 'BLOCKQUOTE' || node.tagName === 'DIV';
   const before = domText(node);
+  const a = node.closest?.('a[href]') ?? null;
+  const link = a ? linkLeafOf(a) : null;   // 글이 링크이면 같은 자리에서 주소도 고친다
   node.classList.add('ed-live'); node.setAttribute('contenteditable', 'plaintext-only'); node.focus();
   const sel = fdoc.getSelection(); sel.selectAllChildren(node); // 처음 누르면 전체 선택: 바로 치면 새 글로 바뀐다
-  const finish = (ok) => {
+  let closed = false;
+  const finish = (ok, href) => {
+    if (closed) return; closed = true;
     node.removeEventListener('blur', onBlur); node.removeEventListener('keydown', onKey);
     canvasTools?.hideBar();
     const text = domText(node).replace(/\n+$/, '');
     node.removeAttribute('contenteditable'); node.classList.remove('ed-live'); S.editing = false;
-    if (ok && text !== before.replace(/\n+$/, '')) act(() => leaf.set(text), { key: 'text:' + before.slice(0, 20) });
-    else if (!ok) node.textContent = before;
+    if (!ok) node.textContent = before;
+    const textChanged = ok && text !== before.replace(/\n+$/, '');
+    const h = typeof href === 'string' ? href.trim() : '';
+    const linkChanged = !!link && ok && !!h && h !== link.value;
+    if (textChanged || linkChanged) act(() => { if (textChanged) leaf.set(text); if (linkChanged) link.set(h); }, { key: 'text:' + before.slice(0, 20) });
     refreshPreview();
   };
-  const onBlur = () => finish(true);
+  // 주소 칸으로 포커스가 옮겨 갈 때는 글 고치기를 끝내지 않는다
+  const onBlur = (ev) => { if (ev?.relatedTarget && canvasTools?.owns(ev.relatedTarget)) return; finish(true); };
   const onKey = (ev) => {
     if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
     else if (ev.key === 'Enter' && (!multi || ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); node.blur(); }
   };
   node.addEventListener('blur', onBlur); node.addEventListener('keydown', onKey);
-  canvasTools?.showText(node, () => node.blur());
+  canvasTools?.showText(node, (href) => finish(true, href), link ? { value: link.value } : null);
+}
+// 링크 주소를 고칠 칸 (화면 글자가 아니라 주소 자체와 같은 값을 가진 저장 위치)
+function linkLeafOf(a) {
+  const href = a.getAttribute('href') || '';
+  if (!href || href === '#') return null;
+  const w = a.closest('[data-sec]'); const i = w ? Number(w.dataset.sec) : -1;
+  const sec = i >= 0 ? cur().섹션[i] : null, def = sec ? secDef(i) : null;
+  const leaves = sec && def ? leavesOf(sec, def, academy) : [];
+  return leaves.find((l) => l.value === href) ?? acadLeaf(href) ?? null;
+}
+// 글 칸이 없는 링크(그림 단추 등): 주소만 그 자리에서 고친다
+function linkOnly(a, leaf) {
+  const done = once((v) => {
+    canvasTools?.hideBar();
+    const h = typeof v === 'string' ? v.trim() : '';
+    if (h && h !== leaf.value) act(() => leaf.set(h), { key: 'link:' + leaf.value });
+  });
+  canvasTools?.showLinkOnly(a, leaf.value, done);
+}
+const once = (fn) => { let d = false; return (...x) => { if (!d) { d = true; fn(...x); } }; };
+
+// ───────── 목록 항목: 화면에서 항목을 찾아 그 자리에서 옮기고·지우고·넣는다 ─────────
+let itemHits = [], itemPending = null, curItem = null;
+// 항목 글을 담은 가장 안쪽 요소를 찾고, 다른 항목과 섞이기 전까지 올라가 항목 상자를 정한다
+function findItemBox(root, key, others) {
+  let text = null, len = Infinity;
+  for (const n of root.querySelectorAll('*')) {
+    const t = norm(n.textContent);
+    if (t.includes(key) && t.length < len) { text = n; len = t.length; }
+  }
+  if (!text) return null;
+  let box = text;
+  while (box.parentElement && box.parentElement !== root) {
+    const pt = norm(box.parentElement.textContent);
+    if (others.some((o) => pt.includes(o))) break;
+    box = box.parentElement;
+  }
+  return { box, text };
+}
+function locateItems() {
+  itemHits = [];
+  if (!fdoc || !cur()) return;
+  cur().섹션.forEach((sec, si) => {
+    const def = secDef(si), w = secWrap(si);
+    if (!def || !w || w.hasAttribute('data-hole')) return;
+    for (const list of listsOf(sec, def, academy)) {
+      const keys = list.items.map((it) => norm(itemKeyText(it)));
+      if (keys.some((k) => !k)) continue;
+      const found = keys.map((k, i) => findItemBox(w, k, keys.filter((_, j) => j !== i)));
+      if (found.some((f) => !f)) continue;
+      const boxes = found.map((f) => f.box);
+      if (new Set(boxes).size !== boxes.length || boxes.some((b) => b.parentElement !== boxes[0].parentElement)) continue;
+      list.items.forEach((it, i) => itemHits.push({ si, list, i, box: boxes[i], text: found[i].text, key: keys[i], keyField: itemKeyField(it) }));
+    }
+  });
+}
+const itemHitAt = (t) => [...itemHits].reverse().find((h) => h.box.contains(t)) ?? null;
+// 항목의 글 칸 (목록이 기본값이어도 고칠 때 복사본을 만든다)
+function itemLeaf(h) {
+  const v = h.list.items[h.i];
+  return { value: h.keyField ? v[h.keyField] : v, set: (x) => { const a = mutableList(h.list.p); if (h.keyField) a[h.i][h.keyField] = x; else a[h.i] = x; } };
+}
+function moveItem(h, d) { const j = h.i + d; act(() => { const a = mutableList(h.list.p); [a[h.i], a[j]] = [a[j], a[h.i]]; }); }
+function removeItem(h) { act(() => { mutableList(h.list.p).splice(h.i, 1); }); }
+function addItemAfter(h) {
+  act(() => { const a = mutableList(h.list.p); a.splice(h.i + 1, 0, blankItem(a[h.i])); });
+  // 새 항목은 바로 글 칸을 열어 준다 (화면이 새로 그려진 뒤)
+  itemPending = { si: h.si, key: h.list.key, i: h.i + 1 };
+}
+function onItemOver(e) {
+  const t = e.target; if (canvasTools?.owns(t)) return;
+  const h = itemHitAt(t);
+  if (!h) { if (curItem) { curItem = null; canvasTools?.hideItem(); } return; }
+  if (curItem && curItem.box === h.box) return;
+  curItem = h;
+  canvasTools?.showItem(rectOf(h.box), {
+    canUp: h.i > 0, canDown: h.i < h.list.items.length - 1,
+    up: () => moveItem(h, -1), down: () => moveItem(h, 1), remove: () => removeItem(h), add: () => addItemAfter(h),
+  });
 }
 
 // ───────── 영역 조작 ─────────
@@ -804,5 +907,5 @@ const st = await api('/api/state');
 if (st.error) { $app.append(el('div', { class: 'warn' }, '저장된 홈페이지 파일을 읽지 못했어요. 파일이 손상되었을 수 있어요. ' + st.error)); }
 else { ({ site, academy } = st); showEditor(); } // 저장본이 없으면 서버가 첫 화면 예시를 만들어 준다
 // 공개하기 전에 지금 내용을 먼저 저장한다 (웹 서비스의 위쪽 막대에서 씀)
-window.__editor = { get site() { return site; }, get academy() { return academy; }, hitAt, secDef, leavesOf, flush: () => { clearTimeout(saveTimer); return save(); } };
+window.__editor = { get site() { return site; }, get academy() { return academy; }, get itemHits() { return itemHits.map((h) => ({ si: h.si, key: h.list.key, i: h.i, text: h.key })); }, hitAt, secDef, leavesOf, flush: () => { clearTimeout(saveTimer); return save(); } };
 window.__editorToolbar = () => buildTop();  // 바깥 화면이 공개 뒤 윗줄 주소를 새로 그리라고 부른다

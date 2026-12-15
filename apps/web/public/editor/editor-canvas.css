@@ -18,3 +18,8 @@
 /* 바깥 단추는 화면 안내 한 줄 (캔버스 아래 가운데, 누를 수 없음) */
 .ec-hint{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:17px;background:#fff;border:1px solid #e3e2dc;box-shadow:0 6px 18px -8px rgba(0,0,0,.2);font:500 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;color:#55544f;white-space:nowrap;pointer-events:none;z-index:4}
 .ec-hint svg{display:block}
+/* 주소 칸(글 고치는 막대 안·링크만 고칠 때) 과 목록 항목 알약 */
+.ec-in{box-sizing:border-box;width:220px;height:30px;padding:0 9px;border:1px solid rgba(255,255,255,.3);border-radius:7px;background:rgba(255,255,255,.12);color:#fff;font:500 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;outline:none}
+.ec-in:focus{border-color:#fff;background:rgba(255,255,255,.2)}
+.ec-item{height:34px}
+.ec-item button{height:28px}
