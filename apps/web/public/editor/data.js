@@ -94,13 +94,15 @@ export function itemKeyField(it) {
 export const itemKeyText = (it) => (typeof it === 'string' ? (IMG_PATH.test(it) ? '' : it) : isObj(it) ? (it[itemKeyField(it)] ?? '') : '');
 /** 새 항목: 지난 항목과 같은 칸 모양, 글은 비우고 대표 칸에만 안내 글을 넣는다(안내 글이 있어야 화면에서 바로 찾아 고칠 수 있다) */
 export const NEW_ITEM_TEXT = '여기를 눌러 내용을 쓰세요';
+export const NEW_ITEM_BODY = '내용을 여기에 쓰세요';
 export function blankItem(sample) {
   if (typeof sample === 'string') return NEW_ITEM_TEXT;
   const o = {}; const key = itemKeyField(sample);
   for (const [k, v] of Object.entries(sample)) {
     if (Array.isArray(v)) o[k] = [];
     else if (typeof v === 'boolean') o[k] = false;
-    else if (typeof v === 'string') o[k] = k === key ? NEW_ITEM_TEXT : '';
+    // 글 칸도 안내 글을 넣는다: 글이 비면 화면이 그 항목을 빼 버린다(항목이 안 보이는 문제)
+    else if (typeof v === 'string') o[k] = k === key ? NEW_ITEM_TEXT : (v.trim() && !IMG_PATH.test(v) && !/\{학원\./.test(v) ? NEW_ITEM_BODY : '');
   }
   return o;
 }
