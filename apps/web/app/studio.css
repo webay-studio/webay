@@ -49,7 +49,6 @@
 .design-marquee-track{display:flex;gap:20px;width:max-content;padding-right:20px;animation:design-marquee 94s linear infinite}
 .design-marquee figure{margin:0;width:260px;flex-shrink:0}
 .design-marquee img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;border-radius:10px;border:1px solid #e6ebf3;box-shadow:0 12px 24px -16px #1b2a4a66}
-.design-marquee figcaption{margin-top:9px;font-size:11px;color:#6b7383;text-align:center}
 .design-marquee:hover .design-marquee-track{animation-play-state:paused}
 @keyframes design-marquee{to{transform:translateX(-50%)}}
 @media (prefers-reduced-motion: reduce){.design-marquee{overflow-x:auto}.design-marquee-track{animation:none}}

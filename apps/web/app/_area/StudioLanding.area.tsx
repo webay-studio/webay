@@ -74,8 +74,7 @@ export function StudioLanding() {
               <div key={r} className={r ? 'design-marquee-track is-reverse' : 'design-marquee-track'}>
                 {[...row, ...row].map((d, i) => (
                   <figure key={i} aria-hidden={i >= row.length}>
-                    <img src={`/builder/designs/${d.id}.webp`} alt={i < row.length ? `${d.name} 디자인` : ''} width={960} height={600} loading="lazy" decoding="async" />
-                    <figcaption>{d.name}</figcaption>
+                    <img src={`/builder/designs/${d.id}.webp`} alt={i < row.length ? '학원 홈페이지 디자인 예시' : ''} width={960} height={600} loading="lazy" decoding="async" />
                   </figure>
                 ))}
               </div>
@@ -144,8 +143,8 @@ function DesignShowcase() {
       <ul className="design-grid">
         {shown.map(d => (
           <li key={d.id} className="design-card">
-            <img src={`/builder/designs/${d.id}.webp`} alt={`${d.name} 디자인 첫 화면`} width={960} height={600} loading="lazy" decoding="async" />
-            <div><strong>{d.name}</strong><p>{d.desc}</p></div>
+            <img src={`/builder/designs/${d.id}.webp`} alt="학원 홈페이지 디자인 예시 첫 화면" width={960} height={600} loading="lazy" decoding="async" />
+            <div><p>{d.desc}</p></div>
           </li>
         ))}
       </ul>
