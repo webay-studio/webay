@@ -581,6 +581,7 @@ function showMediaBar(hit) {
 function startPhotoPosition(hit) {
   const src = hit.src;
   canvasTools.startPhotoPos(hit.el, {
+    textEls: () => sectionTextEls(hit.el),
     value: site.사진위치?.[src] ?? '50% 50%',
     onDone: (v) => {
       if (v === (site.사진위치?.[src] ?? '50% 50%')) return;
@@ -590,6 +591,11 @@ function startPhotoPosition(hit) {
       }, { panel: false });
     },
   });
+}
+// 같은 영역 안의 글 요소(사진 말고). 사진 위치 막대가 이 글을 가리지 않는 자리를 고르는 데 쓴다.
+function sectionTextEls(img) {
+  const w = img.closest('[data-sec]'); if (!w) return [];
+  return [...w.querySelectorAll('*')].filter((n) => !n.contains(img) && !img.contains(n) && [...n.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim()));
 }
 // 학원 정보에 있는 글·사진이면 학원 정보 칸을 고친다 (화면에서 고쳐도 학원 정보와 같이 바뀌게)
 function acadLeaf(value) {
@@ -790,7 +796,8 @@ function onItemOver(e) {
     }
     return;
   }
-  if (curItem && curItem.box === h.box) return;
+  // 같은 항목 위에 있어도 막대가 없으면 다시 띄운다 (글 고치기가 끝나면 막대가 떼어지는데, 그 뒤 같은 항목에 머물러도 안 뜨던 문제)
+  if (curItem && curItem.box === h.box && k === 'item') return;
   curItem = h;
   fdoc.querySelectorAll('.ed-item-hit').forEach((x) => x.classList.remove('ed-item-hit'));
   h.box.classList.add('ed-item-hit');

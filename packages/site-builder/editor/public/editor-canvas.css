@@ -49,9 +49,14 @@
 /* 목록 맨 끝의 '＋ 항목 추가' (늘 보인다) */
 .ed-add-item{position:absolute;z-index:2147483080;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border:2px dashed #1d1d1b;border-radius:18px;background:#fff;color:#1d1d1b;font:700 13.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;cursor:pointer;box-shadow:0 4px 12px -6px rgba(0,0,0,.3);transition:background .12s,transform .12s;animation:ecIn .2s ease-out both}
 .ed-add-item:hover{background:#1d1d1b;color:#fff;border-style:solid;transform:translateY(-1px)}
-/* 사진 보이는 위치: 3×3 빠른 단추 · 끌기 판 */
-.ec-grid{display:inline-grid;grid-template-columns:repeat(3,22px);gap:3px;padding:0 4px}
+/* 사진 보이는 위치: 기본은 한 줄 막대(안내 · 자리 ▾ · 가운데로 · 취소 · 완료). '자리 ▾'를 누르면 3×3 격자가 막대 아래 한 줄로 펼쳐진다. */
+.ec-bar[data-kind="pos"]{flex-wrap:wrap;justify-content:center}
+.ec-grid{display:inline-grid;grid-template-columns:repeat(3,22px);gap:3px;padding:4px 0 0}
+.ec-grid[hidden]{display:none}
+.ec-bar .ec-grid{flex-basis:100%;justify-content:center;margin:0 auto}
 .ec-bar button.pos-cell{min-width:22px;height:22px;padding:0;border-radius:5px;background:rgba(255,255,255,.22)}
 .ec-bar button.pos-cell:nth-child(5){background:rgba(255,255,255,.5)}
 .ec-bar.dock button.pos-cell{height:26px;min-width:26px}
+/* 좁은 화면 하단 도구줄: 안내 글은 첫 줄 전체, 단추들은 다음 줄, 격자는 맨 아래 줄 */
+.ec-bar.dock[data-kind="pos"] .ec-lbl{flex-basis:100%;text-align:center;padding:0 0 4px}
 .ec-drag{touch-action:none;cursor:move}
