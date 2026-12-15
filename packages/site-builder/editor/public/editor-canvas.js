@@ -1,15 +1,13 @@
 // 화면에서 바로 고치기 도구 (미리보기 iframe 안에 띄운다). 디자인 원본: docs/design/claude-design-editor/webay Editor Canvas.dc.html
-// 글을 누르면 '글 고치는 중 · 완료' 막대, 사진·로고를 누르면 '바꾸기 · 빼기' 막대, 영역 위에는 '‹ 다른 모양 ›' 알약이 뜬다.
+// 글을 누르면 '굵게 · 기울임 · 링크 · 완료' 막대, 사진을 누르면 '사진 바꾸기 · 빼기' 막대, 영역 위에는 '‹ 다른 모양 ›' 알약,
+// 목록 항목 위에는 '위로 · 아래로 · 지우기 · ＋ 항목 추가' 막대가 뜬다. 한 번에 하나만 뜬다.
 // 이 파일은 그리기만 한다. 실제 저장·업로드·모양 넘기기는 app.js 가 넘겨 준 함수로 한다.
 
-const PATHS = {
-  up: 'M12 15V4M7 9l5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4',
-  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
-  left: 'm15 18-6-6 6-6',
-  right: 'm9 18 6-6-6-6',
-  grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
-  link: 'M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1',
-};
+import { iconSvg } from './editor-icons.js';
+
+const BAR_H = 46;           // 막대 높이(단추 36px + 여백)
+const GAP = 8;              // 칸과 막대 사이 간격
+const OUT_MS = 140;         // 사라질 때 걸리는 시간
 
 export function createCanvasTools(doc) {
   const win = doc.defaultView;
@@ -33,41 +31,48 @@ export function createCanvasTools(doc) {
     e.append(...kids.filter((x) => x != null && x !== false));
     return e;
   };
-  const icon = (name, size = 15) => {
-    const s = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    for (const [k, v] of Object.entries({ width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) s.setAttribute(k, v);
-    const p = doc.createElementNS(s.namespaceURI, 'path');
-    p.setAttribute('d', PATHS[name]);
-    s.append(p);
+  // 아이콘: 공용 한 벌(editor-icons.js). 막대 안에서는 16px로 통일한다
+  const icon = (name) => {
+    const s = make('span', { className: 'ec-ic', 'aria-hidden': 'true' });
+    s.innerHTML = iconSvg(name, 16);
     return s;
   };
-  // 도구 단추: 누르기 전에 글 칸의 포커스를 뺏지 않는다(글 고치는 중에도 누를 수 있게)
+  // 도구 단추: 글자와 아이콘을 함께 쓴다. 누르기 전에 글 칸의 포커스를 뺏지 않는다(글 고치는 중에도 누를 수 있게)
   const btn = (text, title, fn, { ic, cls = '', disabled = false } = {}) => make('button', {
-    type: 'button', title, className: [cls, ic && !text ? 'ic' : ''].join(' ').trim(), disabled: disabled ? '' : null,
+    type: 'button', title, 'aria-label': title, className: cls, disabled: disabled ? '' : null,
     onmousedown: (e) => e.preventDefault(),
     onclick: (e) => { e.stopPropagation(); fn(); },
   }, ic ? icon(ic) : null, text || null);
   const sep = () => make('span', { className: 'ec-sep' });
+  const label = (text) => make('span', { className: 'ec-lbl' }, text);
   // 입력 칸(주소 칸)을 누를 때는 포커스를 뺏지 않는 단추 규칙을 빼 준다
   const keepFocusUnlessInput = (e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); };
 
-  // 막대는 칸 위(자리가 없으면 아래)에 붙이고, 화면 밖으로 나가지 않게 맞춘다
-  function place(node, r) {
+  // 막대를 칸 위에 붙인다(위 자리가 없으면 아래). 가로는 화면 안에 들어오게 맞춘다. 글을 덮지 않도록 칸 바깥에만 둔다.
+  function place(node, r, align = 'left') {
     const sy = win.scrollY, vw = doc.documentElement.clientWidth;
-    let top = r.top - 46;
-    if (top < sy + 4) top = r.bottom + 10;
+    let top = r.top - BAR_H - 2;
+    if (top < sy + 4) top = r.bottom + GAP;
     node.style.top = top + 'px';
-    node.style.left = Math.max(4, Math.min(r.left, vw - node.offsetWidth - 4)) + 'px';
+    const w = node.offsetWidth;
+    const x = align === 'right' ? r.right - w : r.left;
+    node.style.left = Math.max(4, Math.min(x, vw - w - 4)) + 'px';
+  }
+  // 사라질 때 살짝 줄어들며 사라진다
+  function drop(node) {
+    if (!node) return;
+    node.classList.add('out');
+    setTimeout(() => node.remove(), OUT_MS);
   }
   function showBar(r, parts, kind) {
-    hideBar();
+    hideBar(); hideItem();
     bar = make('div', { className: 'ec-bar', 'data-kind': kind, onmousedown: keepFocusUnlessInput }, ...parts);
     root.append(bar);
     place(bar, r);
   }
-  function hideBar() { bar?.remove(); bar = null; }
-  function hidePill() { pill?.remove(); pill = null; }
-  function hideItem() { itemPill?.remove(); itemPill = null; }
+  function hideBar() { drop(bar); bar = null; }
+  function hidePill() { drop(pill); pill = null; }
+  function hideItem() { drop(itemPill); itemPill = null; }
 
   return {
     // 도구 안쪽을 눌렀는가 (미리보기 클릭 처리에서 무시하려고)
@@ -77,12 +82,12 @@ export function createCanvasTools(doc) {
     // fmt: { bold(), italic(), remember(), link(href) → 참이면 적용 }. 굵게·기울임·선택 글 링크를 이 막대에서 쓴다.
     showText(node, done, link, fmt) {
       let input = null, linkInput = null;
-      const parts = [make('span', { className: 'ec-lbl' }, '글 고치는 중')];
+      const parts = [label('글 고치는 중')];
       if (fmt) {
         parts.push(
-          btn('B', '굵게 (Ctrl+B)', () => fmt.bold(), { cls: 'fmt-b' }),
-          btn('I', '기울임 (Ctrl+I)', () => fmt.italic(), { cls: 'fmt-i' }),
-          btn('', '고른 글에 링크를 달아요', () => {
+          btn('굵게', '고른 글을 굵게 (Ctrl+B)', () => fmt.bold(), { cls: 'fmt-b' }),
+          btn('기울임', '고른 글을 기울여요 (Ctrl+I)', () => fmt.italic(), { cls: 'fmt-i' }),
+          btn('링크', '고른 글에 링크를 달아요', () => {
             if (linkInput) return linkInput.focus();
             fmt.remember();
             linkInput = make('input', { type: 'text', className: 'ec-in', placeholder: 'https://… 또는 전화·메일',
@@ -113,16 +118,16 @@ export function createCanvasTools(doc) {
       let input = make('input', { type: 'text', className: 'ec-in', value, placeholder: 'https://… 또는 #상담',
         onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); done(input.value); } else if (e.key === 'Escape') { e.preventDefault(); done(undefined); } } });
       input.addEventListener('blur', () => { if (input.isConnected) done(input.value); });
-      showBar(rect(node), [make('span', { className: 'ec-lbl' }, '주소'), input, btn('완료', '주소를 저장해요', () => done(input.value), { cls: 'done' })], 'link');
+      showBar(rect(node), [label('주소'), input, btn('완료', '주소를 저장해요', () => done(input.value), { cls: 'done' })], 'link');
       input.focus(); input.select();
     },
-    // 사진·로고: 내 파일로 바꾸거나 뺀다
+    // 사진·로고: 누르면 '사진 바꾸기'(파일 고르기 창) · '사진 빼기'. 사진 위에 파일을 끌어다 놓아도 된다.
     showMedia(node, { logo = false, hasImage = false, onReplace, onRemove }) {
       const what = logo ? '로고' : '사진';
       showBar(rect(node), [
-        btn(hasImage ? `${what} 바꾸기` : `${what} 올리기`, '내 파일로 바꿔요 (파일을 사진 위에 끌어다 놓아도 돼요)', onReplace, { ic: 'up' }),
-        hasImage ? sep() : null,
-        hasImage ? btn('', `${what} 빼기`, onRemove, { ic: 'trash' }) : null,
+        btn(hasImage ? `${what} 바꾸기` : `${what} 넣기`, `내 파일을 골라서 ${what}을 바꿔요`, onReplace, { ic: 'photo', cls: 'primary' }),
+        hasImage ? btn('빼기', `${what}을 빼요`, onRemove, { ic: 'trash' }) : null,
+        label('또는 사진 위에 끌어다 놓기'),
       ], 'media');
     },
     // 영역 오른쪽 위의 '‹ 다른 모양 ›' 알약(디자인: top·right 8px). 가운데 글을 누르면 모양 고르기 창이 열린다.
@@ -139,18 +144,18 @@ export function createCanvasTools(doc) {
     },
     hidePill,
     hideBar,
-    // 목록 항목 하나: 칸 오른쪽 위에 '위로 · 아래로 · 지우기 · 다음에 추가' 알약
+    // 목록 항목 하나: 칸 위 오른쪽에 '위로 · 아래로 · 지우기 · ＋ 항목 추가' 막대 (칸 글을 가리지 않게 칸 바깥에 둔다)
     showItem(r, { canUp, canDown, up, down, remove, add }) {
+      if (bar) return; // 글·사진 막대가 떠 있을 때는 목록 막대를 띄우지 않는다
       hideItem();
-      itemPill = make('div', { className: 'ec-pill ec-item', onmousedown: (e) => e.preventDefault() },
-        btn('위로', '이 항목을 위로 옮겨요', up, { cls: 'lbl', disabled: !canUp }),
-        btn('아래로', '이 항목을 아래로 옮겨요', down, { cls: 'lbl', disabled: !canDown }),
+      itemPill = make('div', { className: 'ec-bar ec-item', onmousedown: (e) => e.preventDefault() },
+        btn('위로', '이 항목을 위로 옮겨요', up, { ic: 'up2', disabled: !canUp }),
+        btn('아래로', '이 항목을 아래로 옮겨요', down, { ic: 'down2', disabled: !canDown }),
         sep(),
-        btn('', '이 항목을 지워요', remove, { ic: 'trash' }),
-        btn('＋ 추가', '바로 다음에 새 항목을 넣어요', add, { cls: 'lbl' }));
+        btn('지우기', '이 항목을 지워요 (되돌리기 가능)', remove, { ic: 'trash' }),
+        btn('＋ 항목 추가', '바로 다음에 새 항목을 넣어요', add, { cls: 'primary' }));
       root.append(itemPill);
-      itemPill.style.top = Math.max(0, r.top - 19) + 'px';
-      itemPill.style.left = Math.max(4, r.right - itemPill.offsetWidth - 8) + 'px';
+      place(itemPill, r, 'right');
     },
     hideItem,
     // 막대와 알약을 모두 치운다 (글 고치는 중인 칸은 칸이 끝날 때 따로 끝낸다)

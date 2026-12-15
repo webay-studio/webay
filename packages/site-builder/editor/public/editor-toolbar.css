@@ -73,7 +73,17 @@
 .pcard:hover,.pcard.on{border-color:#1d1d1b}
 .pcard.on{box-shadow:0 0 0 2px #1d1d1b}
 .pcard .now{background:#1d1d1b}
-/* 캔버스 아래 안내 한 줄 (휴대폰 화면에는 없다) */
+/* 처음 한 번 안내 · 저장 중 · 되돌리기 줄: 편집 막대와 같은 어두운 알약 (36px 단추) */
+.first-hint{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;height:48px;padding:0 6px 0 18px;border-radius:24px;background:#1d1d1b;color:#fff;font:600 14px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;box-shadow:0 12px 28px -10px rgba(0,0,0,.5);white-space:nowrap;z-index:6;animation:fhIn .26s ease-out both}
+.first-hint button{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:18px;color:#fff}
+.first-hint button:hover{background:rgba(255,255,255,.16)}
+@keyframes fhIn{from{opacity:0;transform:translate(-50%,6px)}to{opacity:1;transform:translate(-50%,0)}}
+.toast.busy,.toast.toast-act{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 10px 0 18px;border-radius:24px;background:#1d1d1b;color:#fff;font:600 14px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;animation:fhIn .22s ease-out both}
+.toast.toast-act button{all:unset;cursor:pointer;height:36px;padding:0 14px;border-radius:18px;background:#fff;color:#1d1d1b;font-weight:700;display:inline-flex;align-items:center}
+.toast.toast-act button:hover{background:#e9e8e3}
+.spin{width:16px;height:16px;border:2px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* 캔버스 아래 안내 한 줄 (옛 안내 — 지금은 쓰지 않는다) */
 .tb-hint{position:absolute;left:14px;right:14px;bottom:18px;margin:0 auto;width:max-content;max-width:calc(100% - 28px);display:flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:17px;background:#fff;border:1px solid #e3e2dc;box-shadow:0 6px 18px -8px rgba(0,0,0,.2);font:500 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;color:#55544f;white-space:nowrap;pointer-events:none;z-index:4}
 .canvas.with-panel .tb-hint{right:394px}
 .canvas.phone .tb-hint{display:none}

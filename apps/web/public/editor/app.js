@@ -3,6 +3,7 @@ import { REF, isObj, clone, norm, ptr, propPtr, mutableList, listsOf, itemKeyFie
 import { buildToolbar, openMenu, icon } from './editor-toolbar.js';
 import { createCanvasTools } from './editor-canvas.js';
 import { plainOf, sanitizeRich, safeHref, encText, hasRichTags } from './rich.js';
+import { checkPhotoFile, shrinkPhoto } from './editor-photo.js';
 
 const $app = document.getElementById('app');
 const el = (tag, attrs = {}, ...kids) => {
@@ -68,11 +69,25 @@ function fillThumb(th, doc, w = 1100) {
 
 // ───────── 편집 화면 틀 ─────────
 let iframe, canvas, drawerEl;
+// 처음 들어왔을 때 한 번만 보이는 안내. 닫거나 처음 눌러 고치면 다시 뜨지 않는다.
+const HINT_KEY = 'webay.editHint.v1';
+let hintEl = null;
+function hintSeen() { try { return localStorage.getItem(HINT_KEY) === '1'; } catch { return false; } }
+function dismissHint() {
+  if (hintEl) { hintEl.remove(); hintEl = null; }
+  try { localStorage.setItem(HINT_KEY, '1'); } catch { /* 저장이 막힌 브라우저에서는 그냥 한 번 더 뜰 수 있다 */ }
+}
+function showFirstHint() {
+  if (hintSeen()) return;
+  hintEl = el('div', { class: 'first-hint', role: 'note' }, el('span', {}, '글이나 사진을 눌러 바로 고쳐 보세요'),
+    el('button', { type: 'button', title: '안내 닫기', 'aria-label': '안내 닫기', onclick: dismissHint }, icon('close')));
+  canvas.append(hintEl);
+}
 function showEditor() {
   $app.replaceChildren();
   $app.append(el('div', { id: 'top', class: 'tb' }), el('div', { id: 'warn' }));
   canvas = el('div', { class: 'canvas' });
-  canvas.append(el('div', { class: 'tb-hint', 'aria-hidden': 'true' }, icon('pointer'), '글·사진·로고는 눌러서 고치고, 영역에 마우스를 올리면 모양을 바꿀 수 있어요'));
+  showFirstHint();
   iframe = el('iframe', { title: '내 홈페이지 화면' });
   iframe.addEventListener('load', onFrameLoad);
   canvas.append(iframe, el('div', { id: 'designs', class: 'dpanel' })); $app.append(canvas);
@@ -385,6 +400,7 @@ function onFrameLoad() {
   doc.addEventListener('keydown', (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !S.editing) { e.preventDefault(); e.shiftKey ? redo() : undo(); } });
   layoutOverlays();
   locateItems();
+  layoutItemAdds();
   if (itemPending) {
     const p = itemPending; itemPending = null;
     const h = itemHits.find((x) => x.si === p.si && x.list.key === p.key && x.i === p.i);
@@ -394,6 +410,7 @@ function onFrameLoad() {
 }
 function layoutOverlays() {
   if (!fdoc?.body) return;
+  layoutItemAdds();
   adds.forEach((a) => a.remove()); adds = [];
   site.페이지[S.page].섹션.forEach((_, i) => {
     const w = secWrap(i); const r = w && rectOf(w); if (!r) return;
@@ -520,16 +537,25 @@ function hitAt(target, i) {
   for (let n = target, d = 0; n && n !== wrap && d < 6; n = n.parentElement, d++) {
     const src = n.tagName === 'IMG' ? n.getAttribute('src') : bgUrl(n);
     if (src) return { kind: 'image', el: n, src, leaf: acadLeaf(src) ?? leaves.find((l) => l.value === src) };
-    if (n.classList?.contains('ph')) return { kind: 'image', el: n, src: '', leaf: null };
+    if (n.classList?.contains('ph')) return { kind: 'image', el: n, src: '', leaf: imageSlot(i) };
   }
   return null;
 }
+// 빈 사진 자리가 가리키는 사진 칸 (영역의 첫 사진 입력 칸)
+function imageSlot(i) {
+  const sec = site.페이지[S.page].섹션[i], def = secDef(i); if (!sec || !def) return null;
+  const k = Object.keys(def.inputs).find((key) => def.inputs[key].type === 'image');
+  if (!k) return null;
+  const p = propPtr(sec, def, academy, k);
+  return { value: '', set: (x) => p.set(x) };
+}
 function onFrameClick(e) {
   const t = e.target;
-  if (bar?.contains(t) || t.closest?.('.ed-add') || canvasTools?.owns(t)) return;
+  if (bar?.contains(t) || t.closest?.('.ed-add,.ed-add-item') || canvasTools?.owns(t)) return;
   if (t.classList?.contains('ed-live')) return;
   e.preventDefault();
   canvasTools?.hideBar();
+  dismissHint();
   const a = t.closest?.('a[href]');
   const w = t.closest?.('[data-sec]'); if (!w) return;
   const i = Number(w.dataset.sec);
@@ -543,6 +569,8 @@ function onFrameClick(e) {
   }
   e.stopPropagation();
   if (hit.kind === 'text') startTextEdit(hit.el, hit.leaf);
+  // 비어 있는 사진 자리는 누르면 바로 고르기 창이 열린다
+  else if (hit.leaf && !hit.src) pickImage(hit.leaf.set);
   else if (hit.leaf) showMediaBar(hit);
   else { openDrawer('sec', i); toast('이 영역의 “사진 바꾸기” 버튼으로 바꿀 수 있어요'); }
 }
@@ -565,6 +593,7 @@ function acadLeaf(value) {
 // 글 고치기: contenteditable 로 연다. 굵게·기울임·링크는 같은 칸에서 바로 입히고, 저장은 domRich/valueOf 가 허용 태그만 남긴다.
 function startTextEdit(node, leaf) {
   if (S.editing) return;
+  dismissHint();
   S.editing = true;
   const multi = /\n/.test(plainOf(leaf.value)) || /<br>/i.test(leaf.value) || node.tagName === 'P' || node.tagName === 'BLOCKQUOTE' || node.tagName === 'DIV';
   const beforeRich = domRich(node);
@@ -697,18 +726,37 @@ function itemLeaf(h) {
   return { value: h.keyField ? v[h.keyField] : v, set: (x) => { const a = mutableList(h.list.p); if (h.keyField) a[h.i][h.keyField] = x; else a[h.i] = x; } };
 }
 function moveItem(h, d) { const j = h.i + d; act(() => { const a = mutableList(h.list.p); [a[h.i], a[j]] = [a[j], a[h.i]]; }); }
-function removeItem(h) { act(() => { mutableList(h.list.p).splice(h.i, 1); }); }
+function removeItem(h) {
+  act(() => { mutableList(h.list.p).splice(h.i, 1); });
+  toastAction('항목을 지웠어요', '되돌리기', undo);
+}
+// 목록 끝마다 늘 보이는 '＋ 항목 추가' (칸 바로 아래, 화면이 다시 그려질 때마다 자리를 맞춘다)
+let itemAdds = [];
+function layoutItemAdds() {
+  itemAdds.forEach((a) => a.remove()); itemAdds = [];
+  if (!fdoc?.body) return;
+  const last = new Map();
+  for (const h of itemHits) { const k = h.si + '|' + h.list.key; const p = last.get(k); if (!p || h.i > p.i) last.set(k, h); }
+  for (const h of last.values()) {
+    const r = rectOf(h.box); if (!r) continue;
+    const b = el('button', { type: 'button', class: 'ed-add-item', title: '목록 맨 끝에 새 항목을 넣어요', onclick: (e) => { e.stopPropagation(); addItemAfter(h); } }, '＋ 항목 추가');
+    b.style.top = r.bottom + 6 + 'px'; b.style.left = r.left + 'px';
+    fdoc.body.append(b); itemAdds.push(b);
+  }
+}
 function addItemAfter(h) {
   act(() => { const a = mutableList(h.list.p); a.splice(h.i + 1, 0, blankItem(a[h.i])); });
   // 새 항목은 바로 글 칸을 열어 준다 (화면이 새로 그려진 뒤)
   itemPending = { si: h.si, key: h.list.key, i: h.i + 1 };
 }
 function onItemOver(e) {
-  const t = e.target; if (canvasTools?.owns(t)) return;
+  const t = e.target; if (canvasTools?.owns(t) || S.editing) return;
   const h = itemHitAt(t);
-  if (!h) { if (curItem) { curItem = null; canvasTools?.hideItem(); } return; }
+  if (!h) { if (curItem) { curItem = null; canvasTools?.hideItem(); fdoc?.querySelectorAll('.ed-item-hit').forEach((x) => x.classList.remove('ed-item-hit')); } return; }
   if (curItem && curItem.box === h.box) return;
   curItem = h;
+  fdoc.querySelectorAll('.ed-item-hit').forEach((x) => x.classList.remove('ed-item-hit'));
+  h.box.classList.add('ed-item-hit');
   canvasTools?.showItem(rectOf(h.box), {
     canUp: h.i > 0, canDown: h.i < h.list.items.length - 1,
     up: () => moveItem(h, -1), down: () => moveItem(h, 1), remove: () => removeItem(h), add: () => addItemAfter(h),
@@ -850,13 +898,27 @@ function textInput(p, { long = false, ph = '', key = '', required = false } = {}
   return long ? el('textarea', { placeholder: ph, oninput: onv }, shown) : el('input', { type: 'text', placeholder: ph, value: shown, oninput: onv });
 }
 // 사진 올리기 (파일 고르기·끌어다 놓기 공용)
+// 큰 사진은 줄여서(긴 변 2000px, webp) 보내고, 올리는 동안 '사진 올리는 중' 표시를 띄운다
 async function uploadImage(f, setter) {
-  if (!f) return;
-  if (f.size > 20e6) return toast('사진이 너무 커요 (20MB 이하로 올려 주세요)');
-  toast('사진 올리는 중…');
-  const r = await (await fetch(`${API}/upload?name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f })).json();
-  if (r.error) return toast(r.error);
-  act(() => setter(r.path)); toast('사진을 바꿨어요');
+  const bad = checkPhotoFile(f);
+  if (bad) return toast(bad);
+  const busy = el('div', { class: 'toast busy', role: 'status' }, el('span', { class: 'spin', 'aria-hidden': 'true' }), '사진 올리는 중… 잠시만 기다려 주세요');
+  document.body.append(busy);
+  try {
+    const out = await shrinkPhoto(f);
+    const r = await (await fetch(`${API}/upload?name=${encodeURIComponent(out.name)}`, { method: 'POST', body: out })).json();
+    if (r.error) return toast(r.error);
+    act(() => setter(r.path)); toast('사진을 바꿨어요');
+  } catch (e) {
+    toast(e.message || '사진을 올리지 못했어요. 다시 해 주세요');
+  } finally {
+    busy.remove();
+  }
+}
+// 되돌릴 수 있는 안내 줄 ('지웠어요 · 되돌리기')
+function toastAction(msg, label, fn) {
+  const t = el('div', { class: 'toast toast-act', role: 'status' }, el('span', {}, msg), el('button', { type: 'button', onclick: () => { t.remove(); fn(); } }, label));
+  document.body.append(t); setTimeout(() => t.remove(), 6000);
 }
 function pickImage(setter) {
   const inp = el('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: () => {

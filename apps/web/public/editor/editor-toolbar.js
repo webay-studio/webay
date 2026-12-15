@@ -1,17 +1,7 @@
 // 편집 화면 윗줄 툴바 · 더보기(⋯) · 짧은 메뉴. 디자인 파일(webay 편집 툴바)대로: 한 줄, 선 아이콘만, 강조색은 '공개하기' 하나.
 // app.js 가 내용(쪽·저장 상태·기능)을 넘기고, 이 파일은 모양만 그린다.
 
-const ICONS = {
-  undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
-  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
-  desktop: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
-  phone: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>',
-  design: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
-  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
-  down: '<path d="M6 9l6 6 6-6"/>',
-  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
-  pointer: '<path d="m9 9 5 12 1.8-5.2L21 14Z"/><path d="M7.2 2.2 8 5.1M5.1 8l-2.9-.8M14 4.1 12 6M6 12l-1.9 2"/>',
-};
+import { iconSvg } from './editor-icons.js';
 
 export function make(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -29,7 +19,7 @@ export function make(tag, attrs = {}, ...kids) {
 // 선 아이콘 하나 (한 세트: 16px, 둥근 선, 현재 글자색)
 export function icon(name) {
   const box = make('span', { class: 'tb-ico', 'aria-hidden': 'true' });
-  box.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ''}</svg>`;
+  box.innerHTML = iconSvg(name, 16);
   return box;
 }
 
