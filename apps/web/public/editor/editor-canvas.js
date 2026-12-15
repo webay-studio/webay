@@ -227,7 +227,7 @@ export function createCanvasTools(doc, { avoid = () => null } = {}) {
       ov = make('div', { className: 'ec-drag', role: 'slider', 'aria-label': '사진 보이는 곳 끌기' });
       ov.style.cssText = 'position:absolute;z-index:2147483050;touch-action:none;cursor:move;background:transparent';
       let capId = null;
-      ov.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); capId = e.pointerId; ov.setPointerCapture?.(e.pointerId); drag = { sx: e.clientX, sy: e.clientY, x0: x, y0: y }; });
+      ov.addEventListener('pointerdown', (e) => { e.stopPropagation(); capId = e.pointerId; ov.setPointerCapture?.(e.pointerId); drag = { sx: e.clientX, sy: e.clientY, x0: x, y0: y }; });
       ov.addEventListener('pointermove', (e) => {
         if (!drag) return;
         const { fx, fy } = overflow();
