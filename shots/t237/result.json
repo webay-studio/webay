@@ -1,0 +1,90 @@
+{
+  "checks": [
+    {
+      "id": "charcoal",
+      "w": 1440,
+      "ok": true,
+      "previewHasName": true,
+      "appliedName": "셈결수학학원",
+      "pages": [
+        "홈",
+        "성과 기록",
+        "강사·커리큘럼",
+        "반 편성·수강료",
+        "설명회·상담",
+        "공지·자료"
+      ]
+    },
+    {
+      "id": "sky",
+      "w": 1440,
+      "ok": true,
+      "previewHasName": true,
+      "appliedName": "하늘말터 영어학원",
+      "pages": [
+        "홈",
+        "레벨 테스트·과정",
+        "원어민 수업",
+        "시간표·수강료",
+        "공지·상담"
+      ]
+    },
+    {
+      "id": "c36",
+      "w": 1440,
+      "ok": true,
+      "previewHasName": true,
+      "appliedName": "바람결 발레 스튜디오",
+      "pages": [
+        "홈",
+        "수업 안내",
+        "공연·발표",
+        "체험 수업",
+        "공지·자료"
+      ]
+    },
+    {
+      "id": "charcoal",
+      "w": 390,
+      "ok": true,
+      "previewHasName": true,
+      "appliedName": "셈결수학학원",
+      "pages": [
+        "홈",
+        "성과 기록",
+        "강사·커리큘럼",
+        "반 편성·수강료",
+        "설명회·상담",
+        "공지·자료"
+      ]
+    },
+    {
+      "id": "sky",
+      "w": 390,
+      "ok": true,
+      "previewHasName": true,
+      "appliedName": "하늘말터 영어학원",
+      "pages": [
+        "홈",
+        "레벨 테스트·과정",
+        "원어민 수업",
+        "시간표·수강료",
+        "공지·상담"
+      ]
+    },
+    {
+      "id": "c36",
+      "w": 390,
+      "ok": true,
+      "previewHasName": true,
+      "appliedName": "바람결 발레 스튜디오",
+      "pages": [
+        "홈",
+        "수업 안내",
+        "공연·발표",
+        "체험 수업",
+        "공지·자료"
+      ]
+    }
+  ]
+}
