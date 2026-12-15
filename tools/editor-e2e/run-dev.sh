@@ -9,17 +9,20 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 WEBAY="${2:-/Users/byoungyoonlee/Prism/myTeam/.prism/worktrees/webay-t218}"
 HOST="psedu@124.63.118.168"
 RUN="t228-before-$(date +%H%M%S)"
+BROWSER="${BROWSER:-debian}"   # debian(기본: apt chromium) | bundled(Playwright 번들 chromium)
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 git -C "$WEBAY" archive HEAD packages/site-builder | tar -x -C "$TMP"
 mkdir -p "$TMP/harness" && cp "$HERE/run.mjs" "$TMP/harness/"
 tar -C "$TMP" -cf - packages harness | ssh "$HOST" "rm -rf /home/psedu/$RUN && mkdir -p /home/psedu/$RUN && tar -C /home/psedu/$RUN -xf -"
-ssh "$HOST" "docker create --name $RUN --memory=2g --cpus=2 node:24-bookworm sh -c '
+ssh "$HOST" "docker create -e BROWSER=$BROWSER --name $RUN --memory=2g --cpus=2 node:24-bookworm sh -c '
   set -e
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends chromium fonts-noto-cjk ca-certificates >/dev/null
   mkdir -p /work/pw && cd /work/pw && npm i --silent playwright-core >/dev/null 2>&1
-  cd /work && PW_DIR=/work/pw CHROME=/usr/bin/chromium node harness/run.mjs --sb /work/packages/site-builder --out /work/out
+  CH=/usr/bin/chromium
+  if [ "$BROWSER" = bundled ]; then cd /work/pw && npx --yes playwright-core install --with-deps chromium >/tmp/install.log 2>&1; CH=\$(node -e \"console.log(require(\\\"playwright-core\\\").chromium.executablePath())\"); fi
+  cd /work && PW_DIR=/work/pw CHROME=\$CH node harness/run.mjs --sb /work/packages/site-builder --out /work/out
   echo HARNESS_EXIT=\$?' >/dev/null"
 ssh "$HOST" "docker cp /home/psedu/$RUN/. $RUN:/work/ && docker start $RUN >/dev/null"
 echo "컨테이너 $RUN 실행 중 (apt·브라우저 설치 때문에 몇 분 걸려요)"

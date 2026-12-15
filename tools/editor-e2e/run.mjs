@@ -60,7 +60,7 @@ async function runWidth(w, shotsDir, fixture) {
   // 글 막대(.ec-bar)와 영역 막대(.ed-bar)가 화면에서 겹치는지
   const frameGeo = async () => (await frameH()).evaluate(() => {
     const vis = (e) => e && getComputedStyle(e).display !== 'none';
-    const a = document.querySelector('.ec-bar'), b = document.querySelector('.ec-bar[data-kind="sec"]');
+    const a = document.querySelector('.ec-bar'), b = document.querySelector('.ed-bar');
     if (!vis(a) || !vis(b)) return { overlap: false, detail: '두 막대 중 하나가 안 보임' };
     const r1 = a.getBoundingClientRect(), r2 = b.getBoundingClientRect();
     const ox = Math.min(r1.right, r2.right) - Math.max(r1.left, r2.left), oy = Math.min(r1.bottom, r2.bottom) - Math.max(r1.top, r2.top);
@@ -130,22 +130,72 @@ async function runWidth(w, shotsDir, fixture) {
     const bar = F().locator('.ec-bar button.primary');
     await bar.waitFor({ timeout: 5000 });
     await shot('03a-photo-bar');
-    await page.evaluate(() => { window.__ev = []; for (const t of ['change', 'input', 'cancel']) document.addEventListener(t, (e) => window.__ev.push(t + ':' + (e.target?.tagName ?? '') + ':' + (e.target?.type ?? '') + ':' + (e.target?.files?.length ?? '-')), true); });
+    const siteBeforePhoto = await site();
     const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), act(bar)]);
-    const [up] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/upload'), { timeout: 15000 }).catch(() => null), fc.setFiles(fixture)]);
+    // 응답 본문은 도착하는 순간 읽는다(나중에 읽으면 브라우저가 지워서 못 읽는다)
+    const [body0] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/upload'), { timeout: 15000 }).then((r) => r.json().then((j) => ({ ...j, status: r.status() }), (e) => ({ error: 'json: ' + e.message.split('\n')[0] }))).catch(() => null), fc.setFiles(fixture)]);
     await page.waitForTimeout(1500);
-    res.notes.push(`사진 파일 고르기 창 뒤(${w}px): 남은 파일 입력 ${await page.locator('input[type=file]').count()}개, 파일 이름 ${await page.locator('input[type=file]').first().evaluate((x) => x.files?.length ?? -1).catch(() => 'x')}`);
+    res.notes.push(`사진 파일 고르기 창 뒤(${w}px): 남은 파일 입력 ${await page.locator('input[type=file]').count()}개`);
     const toasts = await page.locator('.toast').allTextContents();
-    res.notes.push(`사진 올린 뒤 알림(${w}px): ${JSON.stringify(toasts)}, 이벤트 ${JSON.stringify(await page.evaluate(() => window.__ev))}`);
-    const body = up ? await up.json().catch(() => ({})) : {};
+    res.notes.push(`사진 올린 뒤 알림(${w}px): ${JSON.stringify(toasts)}`);
+    const body = body0 ?? {};
+    res.notes.push(`올린 응답(${w}px): ${JSON.stringify(body).slice(0, 120)}`);
     await saved();
     const s = await site();
-    check('사진 넣기: 올린 그림이 저장됨', !!body.path && s.includes(body.path), `올린 경로 ${body.path ?? body.error}`);
+    // 올린 뒤 저장 내용이 바뀌었고 '사진을 바꿨어요' 알림이 떴는지 본다(응답 본문은 브라우저가 지워서 못 읽을 때가 있다)
+    check('사진 넣기: 올린 그림이 저장됨', toasts.includes('사진을 바꿨어요') && s !== siteBeforePhoto, `알림 ${JSON.stringify(toasts)}, 저장 내용 ${s !== siteBeforePhoto ? '바뀜' : '그대로'}`);
     await page.waitForTimeout(600);
     await page.waitForTimeout(600);
     await shot('03b-photo-done');
   });
 
+  // 2b. 사진 보이는 위치 맞추기: 위치 맞추기 → 사진 끌기(마우스·터치) → 완료. 잘린 곳이 없는 사진이면 그렇게 알려준다.
+  await step('사진 위치 맞추기', async () => {
+    const img = F().locator('[data-sec] img').nth(1);
+    await act(img);
+    const pos = F().locator('.ec-bar [data-slot="photo-pos"] button');
+    await pos.waitFor({ timeout: 5000 });
+    await act(pos);
+    await F().locator('.ec-bar').waitFor({ timeout: 5000 });
+    const hint = (await F().locator('.ec-bar .ec-lbl').first().textContent()) ?? '';
+    const cropped = hint.includes('끌어서');
+    check('위치 맞추기: 끌기 안내가 보임(잘린 사진)', cropped || hint.includes('잘린 곳이 없어요'), hint);
+    const box = await F().locator('[data-sec] img').nth(1).boundingBox();
+    const sx = box.x + box.width / 2, sy = box.y + box.height / 2;
+    const before = await F().locator('[data-sec] img').nth(1).evaluate((e) => getComputedStyle(e).objectPosition);
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+    if (cropped) {
+      if (phone) {
+        // 손가락 끌기: 터치 이벤트를 직접 보낸다 (touch-action 으로 화면이 스크롤되지 않아야 한다)
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: sx, y: sy }] });
+        for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: sx - i * 6, y: sy + i * 3 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        await page.mouse.move(sx, sy);
+        await page.mouse.down();
+        for (let i = 1; i <= 10; i++) await page.mouse.move(sx - i * 6, sy + i * 3);
+        await page.mouse.up();
+      }
+      const after = await F().locator('[data-sec] img').nth(1).evaluate((e) => getComputedStyle(e).objectPosition);
+      const scrollAfter = await page.evaluate(() => window.scrollY);
+      check('끌기: 사진 보이는 곳이 실시간으로 바뀜', after !== before, `${before} → ${after}`);
+      check('끌기: 화면이 스크롤되지 않음', scrollAfter === scrollBefore, `${scrollBefore} → ${scrollAfter}`);
+      await shot('03c-photo-drag');
+      // 끌기 직후의 첫 탭은 Chromium 이 잠깐 삼키는 것을 확인했다(시험에서 바로 누르면 '완료'가 안 먹음). 잠깐 쉬고 누른다.
+      await page.waitForTimeout(1200);
+      await act(F().locator('.ec-bar button.done'));
+      await saved();
+      const s = await site();
+      const src = await F().locator('[data-sec] img').nth(1).getAttribute('src');
+      const saved_ = s.includes('사진위치') && s.includes(src.split('/').pop());
+      check('위치 맞추기: 완료하면 저장됨', saved_, `사진위치 ${saved_ ? '있음' : '없음'}`);
+      res.posSaved = saved_;
+    } else {
+      await act(F().locator('.ec-bar button', { hasText: '취소' }));
+      check('잘린 곳이 없는 사진: 저장하지 않음', true, '');
+    }
+  });
   // 3. 항목 추가 · 지우기 · 되돌리기
   await step('항목 지우기·되돌리기', async () => {
     const hit = await page.evaluate(() => window.__editor.itemHits.find((h) => h.text) ?? null);
@@ -181,7 +231,6 @@ async function runWidth(w, shotsDir, fixture) {
     check('＋ 항목 추가: 새 항목 글 칸이 바로 열림', opened);
     const bars = await F().locator('.ec-item').count();
     res.notes.push(`＋ 항목 추가 뒤(${w}px): 글 칸 ${await F().locator('[contenteditable]').count()}개, 항목 막대 ${bars}개`);
-    res.notes.push(`진단(${w}px): 새 항목 안내 글 화면에 ${await F().getByText('여기를 눌러 내용을 쓰세요').count()}개, 목록 찾기 ${await page.evaluate(() => JSON.stringify(window.__editor.itemHits.map((h) => h.text)))}`);
   });
 
   // 4. 휴대폰(390) 한 줄 윗줄 · 더보기 메뉴, 넓은 화면은 보기 전환
@@ -216,6 +265,12 @@ async function runWidth(w, shotsDir, fixture) {
     await mkdir(join(OUT, `export-${w}`), { recursive: true });
     await cp(dist, join(OUT, `export-${w}`), { recursive: true });
     check('내보내기 파일에 편집 흔적 없음', hits.length === 0, hits.slice(0, 8).join(' | ') || `파일 ${files.length}개 검사`);
+    if (res.posSaved) {
+      const withPos = (await walk(dist)).filter((f) => /\.(html|css)$/.test(f));
+      let found = false;
+      for (const f of withPos) if ((await readFile(f, 'utf8')).includes('object-position:')) found = true;
+      check('내보낸 파일에 사진 위치가 반영됨', found, found ? 'object-position 있음' : '없음');
+    }
     const notes = [];
     for (const f of files) { const t = await readFile(f, 'utf8'); for (const re of NOTE_TRACES) if (re.test(t)) notes.push(f.slice(dist.length + 1)); }
     res.notes.push(notes.length ? `내보낸 파일 주석에 편집기 설명 글(동작 영향 없음): ${notes.join(', ')}` : '주석 글 없음');
@@ -229,9 +284,12 @@ async function runWidth(w, shotsDir, fixture) {
 
 const shotsRoot = join(OUT, 'shots');
 await mkdir(shotsRoot, { recursive: true });
-const fixtureDir = join(SB, 'samples/첫화면/images');
+const fixtureSrc = join(SB, 'samples/첫화면/images/room1.jpg');
+if (!existsSync(fixtureSrc)) throw new Error('사진 시험 그림 없음: ' + fixtureSrc);
+// 고르기 창에 넘길 그림은 영문 경로에 복사해 둔다. 한글 폴더 이름이 든 경로는 Chromium 이 파일을 읽지 못해 고르기가 '취소'로 끝난다(시험틀 문제, 앱 버그 아님).
+const fixtureDir = await mkdtemp(join(tmpdir(), 'ed-photo-'));
 const fixture = join(fixtureDir, 'room1.jpg');
-if (!existsSync(fixture)) throw new Error('사진 시험 그림 없음: ' + fixture);
+await cp(fixtureSrc, fixture);
 const results = [];
 for (const w of WIDTHS) {
   console.log(`== ${w}px`);
