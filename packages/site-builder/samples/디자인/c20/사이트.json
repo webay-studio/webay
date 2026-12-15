@@ -1,0 +1,59 @@
+{
+  "페이지": [
+    { "id": "home", "제목": "홈", "섹션": [
+      { "type": "상단메뉴", "variant": 204, "props": { "버튼글자": "상담 신청", "버튼링크": "consult.html" } },
+      { "type": "메인배너", "variant": 14, "props": {
+        "제목": "흙이 손끝에서\n그릇이 되는 날",
+        "본문": "물레 위의 흙이 모양을 얻는 순간, 작품은 시작됩니다. 기초 성형부터 유약까지 차근차근.",
+        "버튼글자": "작품 보기", "버튼링크": "gallery.html",
+        "사진": "images/wheel-hands.webp" } },
+      { "type": "학원소개", "variant": 3, "props": { "제목": "흙을 만지는 시간이\n곧 쉼이 됩니다." } },
+      { "type": "푸터", "variant": 4 }
+    ] },
+    { "id": "gallery", "제목": "작품 갤러리", "섹션": [
+      { "type": "상단메뉴", "variant": 204, "props": { "버튼글자": "상담 신청", "버튼링크": "consult.html" } },
+      { "type": "갤러리", "variant": 1, "props": {
+        "제목": "작품 한가득,\n한 점씩 보기",
+        "소개": "도자와 조형, 드로잉 작업을 학기별로 모았어요.",
+        "항목": [
+          { "그림": "images/pottery-jar.webp", "설명": "물레에서 올라온 항아리" },
+          { "그림": "images/sculpt-carve.webp", "설명": "형태를 다듬는 손" },
+          { "그림": "images/wheel-cup.webp", "설명": "중심을 잡는 물레 위의 컵" },
+          { "그림": "images/warm-wheel.webp", "설명": "따뜻한 조명 아래 물레 작업" },
+          { "그림": "images/vase-hands.webp", "설명": "푸른 유약을 입힌 병" },
+          { "그림": "images/flower-vases.webp", "설명": "꽃무늬 도자 꽃병" },
+          { "그림": "images/ornate-vase.webp", "설명": "장식 무늬를 입힌 항아리" },
+          { "그림": "images/flower-bowl.webp", "설명": "꽃 장식 그릇 작업" },
+          { "그림": "images/collection-shelf.webp", "설명": "작업장 선반의 도자 모음" },
+          { "그림": "images/plates-shelf.webp", "설명": "건조 중인 접시 선반" },
+          { "그림": "images/workshop-cups.webp", "설명": "줄지어 놓인 머그잔" },
+          { "그림": "images/jars-row.webp", "설명": "건조 중인 그릇 행렬" },
+          { "그림": "images/traditional-jars.webp", "설명": "전통 방식의 항아리 모음" }
+        ] } },
+      { "type": "푸터", "variant": 4 }
+    ] },
+    { "id": "course", "제목": "과정 안내", "섹션": [
+      { "type": "상단메뉴", "variant": 204, "props": { "버튼글자": "상담 신청", "버튼링크": "consult.html" } },
+      { "type": "커리큘럼", "variant": 106, "props": { "제목": "어떻게 배우나요?" } },
+      { "type": "시간표", "variant": 1, "props": { "제목": "주간 수업 시간", "소개": "물레반과 조형반은 요일을 나눠 운영합니다." } },
+      { "type": "푸터", "variant": 4 }
+    ] },
+    { "id": "results", "제목": "수상·전시", "섹션": [
+      { "type": "상단메뉴", "variant": 204, "props": { "버튼글자": "상담 신청", "버튼링크": "consult.html" } },
+      { "type": "합격실적", "variant": 13, "props": { "제목": "수상과 전시 기록", "소개": "2025년 한 해 공모전과 학기말 전시에서 만난 작품들입니다." } },
+      { "type": "후기", "variant": 2, "props": { "제목": "수강생 이야기", "소개": "동의를 받은 후기만 싣습니다." } },
+      { "type": "푸터", "variant": 4 }
+    ] },
+    { "id": "fees", "제목": "수강료", "섹션": [
+      { "type": "상단메뉴", "variant": 204, "props": { "버튼글자": "상담 신청", "버튼링크": "consult.html" } },
+      { "type": "수강료", "variant": 2, "props": { "제목": "수강료", "소개": "재료비와 소성 비용의 포함 여부를 표에 적었어요." } },
+      { "type": "푸터", "variant": 4 }
+    ] },
+    { "id": "consult", "제목": "상담 신청", "섹션": [
+      { "type": "상단메뉴", "variant": 204, "props": { "버튼글자": "상담 신청", "버튼링크": "consult.html" } },
+      { "type": "상담신청", "variant": 5, "props": { "제목": "상담 예약", "글": "처음이라면 물레 체험부터 추천드려요. 상담 때 원하는 과정을 함께 정합니다." } },
+      { "type": "지도", "variant": 4, "props": { "라벨": "VISIT", "제목": "오시는 길" } },
+      { "type": "푸터", "variant": 4 }
+    ] }
+  ]
+}
