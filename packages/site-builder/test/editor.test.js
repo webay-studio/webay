@@ -10,6 +10,7 @@ import { leavesOf, findLeaf, norm } from '../editor/public/data.js';
 import { validateAcademy, validateSite } from '../src/validate.js';
 import { checkStyle } from '../src/style.js';
 import { DESIGNS, DESIGN_FILES, applyDesign } from '../editor/designs.js';
+import { exampleOf } from '../editor/examples.js';
 
 const post = (base, p, body) => fetch(base + p, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json());
 const FIRST_SITE = JSON.parse(await readFile('samples/첫화면/사이트.json', 'utf8'));
@@ -206,8 +207,10 @@ test('디자인 API: 목록, 홈 미리보기, 입히기', async () => {
       assert.ok(h.length > 2000, `${DESIGNS[k].id} 미리보기가 비었어요`);
       assert.ok(h.toLowerCase().includes(DESIGNS[k].스타일.대표색.toLowerCase()), DESIGNS[k].id);
     });
-    const ap = await post(base, '/api/design-apply', { id: 'navy', site: st.site });
-    assert.equal(ap.site.스타일.대표색, DESIGNS.find((d) => d.id === 'navy').스타일.대표색); // 새 navy 를 등록해도 맞게
+    // 예시가 없는 디자인으로 검사한다 (예시가 있는 디자인은 바꿀 때 확인을 받는다: 사이트 예시 테스트에서 따로 본다)
+    const plain = DESIGNS.find((d) => !exampleOf(d.id)).id;
+    const ap = await post(base, '/api/design-apply', { id: plain, site: st.site });
+    assert.equal(ap.site.스타일.대표색, DESIGNS.find((d) => d.id === plain).스타일.대표색);
     assert.equal(ap.site.페이지[0].섹션.length, st.site.페이지[0].섹션.length);
     assert.deepEqual(ap.site.페이지[0].섹션[1].props, st.site.페이지[0].섹션[1].props); // 내용 유지
     assert.ok((await post(base, '/api/design-apply', { id: 'nope', site: st.site })).error);
