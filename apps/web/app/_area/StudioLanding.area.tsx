@@ -93,7 +93,7 @@ export function StudioLanding() {
             <SectionHeading eyebrow="WHAT YOU GET" title="색과 글꼴, 그리고 영역별 모양." description="고르고 바꾸기만 하면 우리 학원다운 홈페이지가 됩니다." />
             <div className="studio-service-grid"><div className="studio-design-art" aria-label="학원 홈페이지 편집 화면 캡처"><span className="design-art-label">CLICK, EDIT,<br />DONE.</span><div className="design-orbit" /><div className="design-window"><div className="window-bar"><i /><i /><i /><span>학원 홈페이지 빌더</span></div><div className="window-body"><Image src="/builder/editor-zoom.png" alt="편집 화면에서 제목을 눌러 고치는 모습" width={1200} height={750} className="builder-shot" /></div></div><div className="design-tag"><Code2 size={19} /> 설치할 것 없음</div><span className="design-art-footer">webay · ACADEMY HOMEPAGE BUILDER</span></div><div className="studio-service-copy"><p className="studio-eyebrow">FLEXIBLE. SIMPLE. YOURS.</p><h2>우리 학원에 맞는 모습을,<br />골라 조립하세요.</h2><p>색과 글꼴을 고르면 사이트 전체가 한 번에 바뀝니다.<br />필요한 영역만 골라 넣는 조립식 홈페이지입니다.</p>{[['01', '영역마다 모양 골라 끼우기', '메인 배너, 메뉴, 학원 소개, 상담 신청 등 영역마다 그림으로 골라 바꿔 끼웁니다.'], ['02', '색·글꼴 한 번에 바꾸기', '브랜드 색과 글꼴을 고르면 사이트 전체가 한 번에 바뀝니다.'], ['03', '무료로 바로 공개', '우리학원.webay.art 주소로 무료로 올려 두고, 원하면 파일로 내보낼 수도 있습니다.']].map(([num, title, desc]) => <div className="service-line" key={num}><span>{num}</span><div><h3>{title}</h3><p>{desc}</p></div><ArrowUpRight size={18} /></div>)}</div></div>
           </section>
-          <section id="designs" className="studio-work studio-section"><div className="studio-container"><SectionHeading eyebrow="DESIGNS · ALL FREE" title="수많은 디자인, 모두 무료입니다." /><DesignShowcase /></div></section>
+          <section id="designs" className="studio-work studio-section"><div className="studio-container"><SectionHeading eyebrow="DESIGNS · ALL FREE" title="수많은 디자인, 모두 무료입니다." description="내용은 그대로 두고 디자인만 통째로 바꿔 비교하세요." /><DesignShowcase /></div></section>
           <section id="faq" className="studio-faq studio-container studio-section"><div><p className="studio-eyebrow">A LITTLE MORE ABOUT IT</p><h2>궁금한 점부터<br />편하게 풀어볼게요.</h2><p>처음부터 모든 것을 알 필요는 없어요.</p><span className="studio-promise"><Check size={16} /> 눌러서 고치기 · 학원 정보 한 번 · 무료로 공개</span></div><div className="faq-list">{questions.map(([q, a], i) => <div className="faq-item" key={q}><button onClick={() => setOpenQuestion(openQuestion === i ? null : i)} aria-expanded={openQuestion === i} aria-controls={'faq-answer-' + i}>{q}{openQuestion === i ? <Minus size={18} /> : <Plus size={18} />}</button><p id={'faq-answer-' + i} hidden={openQuestion !== i}>{a}</p></div>)}</div></section>
           <section className="studio-closing studio-container"><h2>좋은 학원 홈페이지, 오늘 시작하세요.</h2><p>디자인도, 호스팅도 무료. 따로 설치할 것은 없습니다.</p><a className="studio-button" href="#designs">디자인 살펴보기 <ArrowUpRight size={16} /></a></section>
         </main>
@@ -103,21 +103,28 @@ export function StudioLanding() {
   );
 }
 
-// 디자인 목록: 썸네일 격자. 필터 없이 전부 보여 준다. 개수 숫자는 보여 주지 않는다(T-164).
+// 디자인 목록: 썸네일 격자. 필터 없이 ordered 순서 그대로. 처음엔 12개만 보이고 '디자인 더 보기'로 펼친다. 개수 숫자는 보여 주지 않는다(T-164).
 // 처음 12개는 색·첫 화면이 고루 섞이게 고른 대표 디자인. 나머지는 조립기 순서대로 뒤에 붙는다.
 const FEATURED = ['charcoal', 'black', 'yellow', 'c25', 'mint', 'c13', 'olive', 'c33', 'c37', 'c46', 'c10', 'c21'];
 const ordered = [...FEATURED.map(id => designs.find(d => d.id === id)!).filter(Boolean), ...designs.filter(d => !FEATURED.includes(d.id))];
+const FIRST = 12;
 function DesignShowcase() {
+  const [open, setOpen] = useState(false);
+  const shown = open ? ordered : ordered.slice(0, FIRST);
   return (
     <div className="design-showcase">
       <ul className="design-grid">
-        {ordered.map(d => (
+        {shown.map(d => (
           <li key={d.id} className="design-card">
             <img src={`/builder/designs/${d.id}.webp`} alt="학원 홈페이지 디자인 예시 첫 화면" width={960} height={600} loading="lazy" decoding="async" />
-            <div><p>{d.desc}</p></div>
           </li>
         ))}
       </ul>
+      {ordered.length > FIRST && (
+        <button type="button" className="design-more" aria-expanded={open} onClick={() => { if (open) document.getElementById('designs')?.scrollIntoView(); setOpen(!open); }}>
+          {open ? '접기' : '디자인 더 보기'} {open ? <Minus size={15} /> : <Plus size={15} />}
+        </button>
+      )}
       <p className="design-caption">고른 디자인은 편집 화면에서 바로 적용 · 마음에 안 들면 언제든 다른 디자인으로 바꿀 수 있습니다</p>
     </div>
   );
