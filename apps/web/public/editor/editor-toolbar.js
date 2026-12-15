@@ -70,7 +70,7 @@ export function buildToolbar(c) {
   const seg = make('div', { class: 'tb-seg', role: 'group', 'aria-label': '미리보기 크기' },
     make('button', { class: c.device === 'pc' ? 'on' : '', 'aria-pressed': c.device === 'pc' ? 'true' : 'false', onclick: () => c.onDevice('pc') }, icon('desktop'), make('span', {}, '컴퓨터')),
     make('button', { class: c.device === 'phone' ? 'on' : '', 'aria-pressed': c.device === 'phone' ? 'true' : 'false', onclick: () => c.onDevice('phone') }, icon('phone'), make('span', {}, '휴대폰')));
-  const undoBtn = make('button', { id: 'undo', class: 'tb-icon-btn', title: '방금 한 일을 취소해요 (Ctrl+Z)', 'aria-label': '되돌리기', onclick: c.onUndo }, icon('undo'));
+  const undoBtn = make('button', { id: 'undo', class: 'tb-icon-btn', title: '되돌리기: 방금 한 일 (Ctrl+Z)', 'aria-label': '되돌리기', onclick: c.onUndo }, icon('undo'));
   const redoBtn = make('button', { id: 'redo', class: 'tb-icon-btn', title: '다시 하기', 'aria-label': '다시', onclick: c.onRedo }, icon('redo'));
   const publish = c.canPublish ? make('button', { class: 'tb-publish', onclick: c.onPublish }, '공개하기') : null;
   const publishState = make('span', { class: 'tb-state' }, c.publishText);

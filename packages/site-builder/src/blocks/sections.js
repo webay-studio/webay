@@ -283,7 +283,7 @@ export const 메인배너 = {
 .sec-hero .hero-tile strong { display: block; }
 .sec-hero .hero-tile span { color: var(--muted); font-size: .92rem; }
 .sec-hero .hero-bgph { position: absolute; inset: 0; opacity: .3; pointer-events: none; }
-/* 글·버튼 묶음과 바로가기 칸은 배경 장식 위에 올려, 편집 화면에서 글을 눌러도 장식이 아니라 글이 잡히게 한다 */
+/* 글·버튼 묶음과 바로가기 칸은 배경 장식 위에 올린다 */
 .sec-hero .hero-copy, .sec-hero .hero-tiles { position: relative; z-index: 1; }
 .sec-hero.v4 .hero-pic-top { margin-bottom: 28px; }
 .sec-hero.v4 .hero-pic-top .ph { height: 260px; border-radius: var(--radius); }

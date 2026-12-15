@@ -92,14 +92,15 @@ export function itemKeyField(it) {
   return Object.keys(it).find((k) => typeof it[k] === 'string' && it[k].trim() && !IMG_PATH.test(it[k]) && !/\{학원\./.test(it[k]));
 }
 export const itemKeyText = (it) => (typeof it === 'string' ? (IMG_PATH.test(it) ? '' : it) : isObj(it) ? (it[itemKeyField(it)] ?? '') : '');
-/** 새 항목: 지난 항목과 같은 칸 모양, 글은 비우고 대표 칸에만 '새 항목'을 넣는다(화면에서 바로 찾아 고칠 수 있게) */
+/** 새 항목: 지난 항목과 같은 칸 모양, 글은 비우고 대표 칸에만 안내 글을 넣는다(안내 글이 있어야 화면에서 바로 찾아 고칠 수 있다) */
+export const NEW_ITEM_TEXT = '여기를 눌러 내용을 쓰세요';
 export function blankItem(sample) {
-  if (typeof sample === 'string') return '새 항목';
+  if (typeof sample === 'string') return NEW_ITEM_TEXT;
   const o = {}; const key = itemKeyField(sample);
   for (const [k, v] of Object.entries(sample)) {
     if (Array.isArray(v)) o[k] = [];
     else if (typeof v === 'boolean') o[k] = false;
-    else if (typeof v === 'string') o[k] = k === key ? '새 항목' : '';
+    else if (typeof v === 'string') o[k] = k === key ? NEW_ITEM_TEXT : '';
   }
   return o;
 }

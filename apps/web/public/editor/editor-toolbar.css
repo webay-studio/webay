@@ -77,6 +77,11 @@
 .first-hint{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;height:48px;padding:0 6px 0 18px;border-radius:24px;background:#1d1d1b;color:#fff;font:600 14px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;box-shadow:0 12px 28px -10px rgba(0,0,0,.5);white-space:nowrap;z-index:6;animation:fhIn .26s ease-out both}
 .first-hint button{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:18px;color:#fff}
 .first-hint button:hover{background:rgba(255,255,255,.16)}
+/* 처음 안내 세 줄: 줄 번호 없이 한 줄씩, 좁은 화면에서는 위에 둔다(아래는 하단 도구줄) */
+.first-hint{height:auto;padding:12px 6px 12px 18px;gap:12px;border-radius:16px;align-items:center}
+.first-hint .fh-list{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.first-hint .fh-list b{font-weight:800;color:#fff}
+@media (max-width:640px){.first-hint{top:12px;bottom:auto;max-width:calc(100% - 24px);white-space:normal}}
 @keyframes fhIn{from{opacity:0;transform:translate(-50%,6px)}to{opacity:1;transform:translate(-50%,0)}}
 .toast.busy,.toast.toast-act{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 10px 0 18px;border-radius:24px;background:#1d1d1b;color:#fff;font:600 14px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;animation:fhIn .22s ease-out both}
 .toast.toast-act button{all:unset;cursor:pointer;height:36px;padding:0 14px;border-radius:18px;background:#fff;color:#1d1d1b;font-weight:700;display:inline-flex;align-items:center}

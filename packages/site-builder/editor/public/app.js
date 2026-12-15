@@ -79,7 +79,11 @@ function dismissHint() {
 }
 function showFirstHint() {
   if (hintSeen()) return;
-  hintEl = el('div', { class: 'first-hint', role: 'note' }, el('span', {}, '글이나 사진을 눌러 바로 고쳐 보세요'),
+  hintEl = el('div', { class: 'first-hint', role: 'note' },
+    el('ol', { class: 'fh-list' },
+      el('li', {}, el('b', {}, '글'), '을 누르면 바로 고칠 수 있어요'),
+      el('li', {}, el('b', {}, '사진'), '을 누르면 바꾸거나 뺄 수 있어요'),
+      el('li', {}, el('b', {}, '영역'), '을 누르면 설정하고, ‹ › 로 모양을 바꿔요')),
     el('button', { type: 'button', title: '안내 닫기', 'aria-label': '안내 닫기', onclick: dismissHint }, icon('close')));
   canvas.append(hintEl);
 }
@@ -355,22 +359,22 @@ async function refreshPreview() {
 
 // 화면 위에 올리는 도구(영역 버튼, ＋ 바)
 const FRAME_CSS = `
-.ed-box{position:absolute;pointer-events:none;border:2px solid #1d1d1b;border-radius:2px;z-index:2147483000;display:none}
-.ed-bar{position:absolute;z-index:2147483100;display:none;gap:2px;background:#1c2330;border-radius:10px;padding:4px;box-shadow:0 4px 14px rgba(0,0,0,.35);font:13px/1 sans-serif}
-.ed-bar button{all:unset;cursor:pointer;color:#fff;padding:7px 9px;border-radius:7px;white-space:nowrap;font:13px/1 -apple-system,'Apple SD Gothic Neo',sans-serif}
-.ed-bar button:hover{background:rgba(255,255,255,.14)}.ed-bar button[disabled]{opacity:.35;cursor:default}
+.ed-box{position:absolute;pointer-events:none;border:1px solid rgba(29,29,27,.28);border-radius:2px;z-index:2147483000;display:none}
 .ed-add{position:absolute;left:0;right:0;height:30px;z-index:2147483050;display:flex;align-items:center;justify-content:center}
 .ed-add:before{content:'';position:absolute;left:0;right:0;top:14px;border-top:2px dashed #1d1d1b;opacity:0}
 .ed-add button{all:unset;cursor:pointer;position:relative;background:#1d1d1b;color:#fff;border-radius:999px;padding:3px 8px;font:700 13px/1.3 -apple-system,'Apple SD Gothic Neo',sans-serif;opacity:.55;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .ed-add button span{display:none}
 .ed-add:hover:before{opacity:.9}.ed-add:hover button{opacity:1;padding:4px 14px}.ed-add:hover button span{display:inline}
-.ed-hit{outline:2px dashed #1d1d1b88!important;outline-offset:2px;cursor:text!important}
-.ed-img{outline:3px solid #1d1d1baa!important;outline-offset:-3px;cursor:pointer!important}
-.ed-live{outline:2px solid #1d1d1b!important;outline-offset:3px;background:#fff!important;color:#1c2330!important;cursor:text!important;min-width:20px}
+.ed-live{background:#fff!important;color:#1c2330!important;cursor:text!important;min-width:20px}
 .ed-drop{outline:3px dashed #1d1d1b!important;outline-offset:-3px!important}
 `;
-let fdoc, box, bar, adds = [], hoverSec = null, canvasTools = null;
+let fdoc, box, adds = [], hoverSec = null, canvasTools = null;
 function secWrap(i) { return fdoc?.querySelector(`[data-sec="${i}"]`); }
+// 막대가 가리면 안 되는 자리: 맨 위 상단 메뉴(로고·메뉴 글자)
+function headerRect() {
+  if (!fdoc || site?.페이지?.[S.page]?.섹션?.[0]?.type !== '상단메뉴') return null;
+  const w = secWrap(0); return w ? rectOf(w) : null;
+}
 function rectOf(w) {
   const sx = fdoc.defaultView.scrollX, sy = fdoc.defaultView.scrollY;
   if (w.style.display !== 'contents') { const r = w.getBoundingClientRect(); return { top: r.top + sy, bottom: r.bottom + sy, left: r.left + sx, right: r.right + sx }; }
@@ -384,10 +388,9 @@ function onFrameLoad() {
   fdoc = doc; if (!doc.location.pathname.includes('/preview/')) return;
   doc.head.append(el('style', {}, FRAME_CSS));
   doc.head.append(el('link', { rel: 'stylesheet', href: new URL('editor-canvas.css', import.meta.url).href }));
-  canvasTools = createCanvasTools(doc);
+  canvasTools = createCanvasTools(doc, { avoid: headerRect });
   box = el('div', { class: 'ed-box' });
-  bar = el('div', { class: 'ed-bar' });
-  doc.body.append(box, bar);
+  doc.body.append(box);
   doc.defaultView.scrollTo(0, savedScroll);
   doc.addEventListener('click', onFrameClick, true);
   doc.addEventListener('mouseover', onFrameOver);
@@ -401,11 +404,7 @@ function onFrameLoad() {
   layoutOverlays();
   locateItems();
   layoutItemAdds();
-  if (itemPending) {
-    const p = itemPending; itemPending = null;
-    const h = itemHits.find((x) => x.si === p.si && x.list.key === p.key && x.i === p.i);
-    if (h && h.keyField !== undefined) startTextEdit(h.text, itemLeaf(h));
-  }
+  if (itemPending) { const p = itemPending; itemPending = null; openNewItem(p); }
   if (S.focusSec != null) { const w = secWrap(S.focusSec); const r = w && rectOf(w); if (r) doc.defaultView.scrollTo({ top: Math.max(0, r.top - 90), behavior: 'smooth' }); showSecBox(S.focusSec); S.focusSec = null; }
 }
 function layoutOverlays() {
@@ -414,36 +413,23 @@ function layoutOverlays() {
   adds.forEach((a) => a.remove()); adds = [];
   site.페이지[S.page].섹션.forEach((_, i) => {
     const w = secWrap(i); const r = w && rectOf(w); if (!r) return;
-    const a = el('div', { class: 'ed-add', style: `top:${r.bottom - 15}px` }, el('button', { title: '여기에 새 영역 넣기', onclick: (e) => { e.stopPropagation(); openAddPicker(i + 1); } }, '＋', el('span', {}, ' 영역 추가')));
+    // 맨 위 상단 메뉴 아래의 '＋ 영역 추가'는 메뉴 글자 밖(아래)에 둔다
+    const a = el('div', { class: 'ed-add', style: `top:${r.bottom - (i === 0 ? 2 : 15)}px` }, el('button',{ title: '여기에 새 영역 넣기', onclick: (e) => { e.stopPropagation(); openAddPicker(i + 1); } }, '＋', el('span', {}, ' 영역 추가')));
     fdoc.body.append(a); adds.push(a);
   });
 }
 function showSecBox(i) {
   const w = secWrap(i), r = w && rectOf(w); if (!r || !box) return;
   hoverSec = i;
-  const secs = site.페이지[S.page].섹션;
+  const secs = site.페이지[S.page].섹션, sec = secs[i], b = blockOf(sec?.type), v = sec?.variant ?? 1;
   Object.assign(box.style, { display: 'block', top: r.top + 'px', left: r.left + 'px', width: r.right - r.left + 'px', height: r.bottom - r.top + 'px' });
-  const hole = !!w.querySelector('[data-hole]') || w.hasAttribute('data-hole');
-  const btn = (t, title, fn, cls = '', dis = false) => el('button', { class: cls, title, disabled: dis, onclick: (e) => { e.stopPropagation(); e.preventDefault(); fn(); } }, t);
-  bar.replaceChildren(btn('위로', '이 영역을 위로 옮겨요', () => moveSec(i, -1), '', i === 0), btn('아래로', '이 영역을 아래로 옮겨요', () => moveSec(i, 1), '', i === secs.length - 1),
-    btn('자세히 고치기', '화면에 안 보이는 칸까지 이 창에서 고쳐요 (글·사진·목록은 화면에서 바로 고칠 수 있어요)', () => openDrawer('sec', i)), btn('삭제', '이 영역을 지워요', () => delSec(i), 'del'));
-  void hole;
-  const sy = fdoc.defaultView.scrollY, vw = fdoc.documentElement.clientWidth;
-  bar.style.display = 'flex';
-  const bw = bar.offsetWidth;
-  // 영역 도구줄은 왼쪽 위, '다른 모양' 알약은 오른쪽 위(디자인 자리)에 둔다
-  // 휴대폰 화면은 좁아서 도구줄을 알약 아래 줄에 둔다
-  const dy = S.device === 'phone' ? 52 : 8;
-  Object.assign(bar.style, { top: Math.max(r.top, sy) + dy + 'px', left: Math.max(4, Math.min(r.left + 8, vw - bw - 4)) + 'px' });
-  showSecPill(i, r);
-}
-// 영역 위 '‹ 다른 모양 ›' 알약 (컴퓨터: 마우스를 올리면, 휴대폰: 누르면 뜬다)
-function showSecPill(i, r) {
-  const sec = cur().섹션[i], b = blockOf(sec?.type); if (!b || !canvasTools) return;
-  const v = sec.variant ?? 1;
-  canvasTools.showPill(r, {
-    canPrev: neighborShape(b.variants, v, -1) != null, canNext: neighborShape(b.variants, v, 1) != null,
+  // 영역 막대 하나: 이름 · 다른 모양 ‹ › · 위로 · 아래로 · 설정 · 삭제 (알약을 따로 띄우지 않는다)
+  canvasTools?.showSection(r, {
+    name: nameOf(sec?.type),
+    canPrev: !!b && neighborShape(b.variants, v, -1) != null, canNext: !!b && neighborShape(b.variants, v, 1) != null,
     prev: () => flipShape(i, -1), next: () => flipShape(i, 1), all: () => openShapePicker(i),
+    canUp: i > 0, canDown: i < secs.length - 1, up: () => moveSec(i, -1), down: () => moveSec(i, 1),
+    settings: () => openDrawer('sec', i), remove: () => delSec(i),
   });
 }
 function flipShape(i, dir) {
@@ -457,14 +443,18 @@ function flipShape(i, dir) {
   toast(`“${v.name}” 모양으로 바꿨어요`);
 }
 function onFrameOver(e) {
-  const t = e.target; if (bar?.contains(t) || t === box || canvasTools?.owns(t)) return;
+  const t = e.target; if (canvasTools?.owns(t) || t === box) return;
+  const kind = canvasTools?.kind();
   fdoc.querySelectorAll('.ed-hit,.ed-img').forEach((x) => x.classList.remove('ed-hit', 'ed-img'));
   const w = t.closest?.('[data-sec]');
-  if (!w) { if (!t.closest?.('.ed-add')) { box.style.display = 'none'; bar.style.display = 'none'; hoverSec = null; canvasTools?.hidePill(); } return; }
+  if (!w) { if (!t.closest?.('.ed-add')) { box.style.display = 'none'; canvasTools?.hideSection(); hoverSec = null; } return; }
   const i = Number(w.dataset.sec);
-  if (i !== hoverSec || bar.style.display === 'none') showSecBox(i);
   const hit = hitAt(t, i);
   if (hit) hit.el.classList.add(hit.kind === 'image' ? 'ed-img' : 'ed-hit');
+  // 한 번에 막대 하나: 글·사진·항목 막대가 떠 있거나 항목 위에 있으면 영역 막대는 띄우지 않는다
+  if (kind && kind !== 'sec') return;
+  if (itemHitAt(t)) return;
+  if (i !== hoverSec || kind !== 'sec') showSecBox(i);
 }
 
 // 화면의 글자·사진이 어느 칸에 저장돼 있는지 찾기
@@ -551,10 +541,10 @@ function imageSlot(i) {
 }
 function onFrameClick(e) {
   const t = e.target;
-  if (bar?.contains(t) || t.closest?.('.ed-add,.ed-add-item') || canvasTools?.owns(t)) return;
+  if (t.closest?.('.ed-add,.ed-add-item') || canvasTools?.owns(t)) return;
   if (t.classList?.contains('ed-live')) return;
   e.preventDefault();
-  canvasTools?.hideBar();
+  canvasTools?.hideBar(); clearSel();
   dismissHint();
   const a = t.closest?.('a[href]');
   const w = t.closest?.('[data-sec]'); if (!w) return;
@@ -574,9 +564,12 @@ function onFrameClick(e) {
   else if (hit.leaf) showMediaBar(hit);
   else { openDrawer('sec', i); toast('이 영역의 “사진 바꾸기” 버튼으로 바꿀 수 있어요'); }
 }
+// 고른 칸 표시 한 번에 하나 (2px 실선)
+function clearSel() { fdoc?.querySelectorAll('.ed-sel').forEach((x) => x.classList.remove('ed-sel')); }
 // 사진·로고 막대: 내 파일로 바꾸거나 뺀다 (기존 업로드 흐름 그대로)
 function showMediaBar(hit) {
   const logo = !!academy.로고 && norm(hit.leaf.value) === norm(academy.로고);
+  clearSel(); hit.el.classList.add('ed-sel');
   canvasTools.showMedia(hit.el, {
     logo, hasImage: !!hit.src,
     onReplace: () => { canvasTools.hideBar(); pickImage(hit.leaf.set); },
@@ -620,7 +613,11 @@ function startTextEdit(node, leaf) {
     refreshPreview();
   };
   // 주소 칸으로 포커스가 옮겨 갈 때는 글 고치기를 끝내지 않는다
-  const onBlur = (ev) => { if (ev?.relatedTarget && canvasTools?.owns(ev.relatedTarget)) return; finish(true); };
+  const onBlur = (ev) => {
+    if (ev?.relatedTarget && canvasTools?.owns(ev.relatedTarget)) return;
+    if (canvasTools?.pressing()) { node.focus(); return; }   // 막대 단추를 누르는 중에는 글 고치기를 끝내지 않는다 (390 탭이 가끔 안 먹던 문제)
+    finish(true);
+  };
   const onKey = (ev) => {
     if (ev.isComposing || composing || ev.keyCode === 229) return;
     if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
@@ -642,10 +639,19 @@ function startTextEdit(node, leaf) {
   node.addEventListener('paste', onPaste, opt);
   node.addEventListener('compositionstart', () => { composing = true; }, opt);
   node.addEventListener('compositionend', () => { composing = false; }, opt);
-  // 도구 막대의 굵게·기울임·링크
+  // 도구 막대의 굵게·기울임·링크. 켜짐 상태는 버튼에 그대로 보여 준다.
+  let tb = null;
+  const fmtState = () => ({ bold: fdoc.queryCommandState('bold'), italic: fdoc.queryCommandState('italic') });
+  const inTag = (sel2) => { const n = sel.anchorNode; const e = n?.nodeType === 1 ? n : n?.parentElement; return !!e?.closest?.(sel2) && node.contains(e); };
   const fmt = {
-    bold: () => { if (!composing) fdoc.execCommand('bold'); },
-    italic: () => { if (!composing) fdoc.execCommand('italic'); },
+    state: fmtState,
+    // 제목처럼 글자 모양 자체가 굵은 글은 '굵게'를 눌러도 굵기를 풀지 않는다 (저장 값이 깨지지 않게). 직접 입힌 굵기는 그대로 끈다.
+    bold: () => {
+      if (composing) return;
+      if (fdoc.queryCommandState('bold') && !inTag('b,strong')) return toast('이미 굵은 글이에요');
+      fdoc.execCommand('bold'); tb?.sync(fmtState());
+    },
+    italic: () => { if (composing) return; fdoc.execCommand('italic'); tb?.sync(fmtState()); },
     remember: () => {
       const r = sel.rangeCount ? sel.getRangeAt(0) : null;
       if (r && !r.collapsed && node.contains(r.commonAncestorContainer)) { saved = r.cloneRange(); return; }
@@ -662,7 +668,9 @@ function startTextEdit(node, leaf) {
       return true;
     },
   };
-  canvasTools?.showText(node, (href) => finish(true, href), link ? { value: link.value } : null, fmt);
+  tb = canvasTools?.showText(node, (href) => finish(true, href), link ? { value: link.value } : null, fmt) ?? null;
+  tb?.sync(fmtState());
+  fdoc.addEventListener('selectionchange', () => tb?.sync(fmtState()), opt);
 }
 // 링크 주소를 고칠 칸 (화면 글자가 아니라 주소 자체와 같은 값을 가진 저장 위치)
 function linkLeafOf(a) {
@@ -749,10 +757,24 @@ function addItemAfter(h) {
   // 새 항목은 바로 글 칸을 열어 준다 (화면이 새로 그려진 뒤)
   itemPending = { si: h.si, key: h.list.key, i: h.i + 1 };
 }
+function openNewItem(p, tries = 0) {
+  locateItems();
+  const h = itemHits.find((x) => x.si === p.si && x.list.key === p.key && x.i === p.i);
+  if (h && h.keyField !== undefined) { startTextEdit(h.text, itemLeaf(h)); return; }
+  if (tries < 15) setTimeout(() => openNewItem(p, tries + 1), 120);
+}
 function onItemOver(e) {
   const t = e.target; if (canvasTools?.owns(t) || S.editing) return;
+  const k = canvasTools?.kind();
+  if (k === 'text' || k === 'link' || k === 'media') return;   // 고른 글·사진 막대를 가리지 않는다
   const h = itemHitAt(t);
-  if (!h) { if (curItem) { curItem = null; canvasTools?.hideItem(); fdoc?.querySelectorAll('.ed-item-hit').forEach((x) => x.classList.remove('ed-item-hit')); } return; }
+  if (!h) {
+    if (curItem) {
+      curItem = null; canvasTools?.hideItem(); fdoc?.querySelectorAll('.ed-item-hit').forEach((x) => x.classList.remove('ed-item-hit'));
+      const w = t.closest?.('[data-sec]'); if (w) showSecBox(Number(w.dataset.sec));
+    }
+    return;
+  }
   if (curItem && curItem.box === h.box) return;
   curItem = h;
   fdoc.querySelectorAll('.ed-item-hit').forEach((x) => x.classList.remove('ed-item-hit'));
@@ -882,7 +904,7 @@ function drawPanel() {
   drawerEl?.remove(); drawerEl = null;
   if (!S.drawer || !canvas) return;
   const { kind, idx } = S.drawer;
-  const title = kind === 'style' ? '꾸미기' : kind === 'academy' ? '학원 정보' : `${nameOf(cur().섹션[idx]?.type)} 고치기`;
+  const title = kind === 'style' ? '꾸미기' : kind === 'academy' ? '학원 정보' : `${nameOf(cur().섹션[idx]?.type)} 설정`;
   const body = el('div', { class: 'body' });
   drawerEl = el('div', { class: 'drawer' }, el('h3', {}, el('span', {}, title), el('button', { onclick: closeDrawer }, '닫기')), body);
   canvas.append(drawerEl);
@@ -920,11 +942,15 @@ function toastAction(msg, label, fn) {
   const t = el('div', { class: 'toast toast-act', role: 'status' }, el('span', {}, msg), el('button', { type: 'button', onclick: () => { t.remove(); fn(); } }, label));
   document.body.append(t); setTimeout(() => t.remove(), 6000);
 }
+let photoPicker = null;
 function pickImage(setter) {
-  const inp = el('input', { type: 'file', accept: 'image/*', style: 'display:none', onchange: () => {
-    const f = inp.files[0]; inp.remove(); uploadImage(f, setter);
-  } });
-  document.body.append(inp); inp.click();
+  if (!photoPicker) { photoPicker = el('input', { type: 'file', accept: 'image/*', style: 'display:none' }); document.body.append(photoPicker); }
+  const inp = photoPicker;
+  inp.onchange = () => {
+    const f = inp.files?.[0]; inp.onchange = null; inp.value = '';
+    if (f) uploadImage(f, setter); else toast('파일을 고르지 않았어요');
+  };
+  inp.click();
 }
 // 미리보기 위의 사진에 파일을 끌어다 놓으면 그 자리에서 바뀐다
 function photoAt(t) {
