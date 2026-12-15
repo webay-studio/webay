@@ -132,7 +132,6 @@ async function runWidth(w, shotsDir, fixture) {
     await shot('03a-photo-bar');
     await page.evaluate(() => { window.__ev = []; for (const t of ['change', 'input', 'cancel']) document.addEventListener(t, (e) => window.__ev.push(t + ':' + (e.target?.tagName ?? '') + ':' + (e.target?.type ?? '') + ':' + (e.target?.files?.length ?? '-')), true); });
     const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 8000 }), act(bar)]);
-    res.notes.push(`파일 고르기 창이 연 입력: ${await fc.element().evaluate((x) => x.outerHTML.slice(0, 160)).catch((e) => 'x ' + e.message)}`);
     const [up] = await Promise.all([page.waitForResponse((r) => r.url().includes('/api/upload'), { timeout: 15000 }).catch(() => null), fc.setFiles(fixture)]);
     await page.waitForTimeout(1500);
     res.notes.push(`사진 파일 고르기 창 뒤(${w}px): 남은 파일 입력 ${await page.locator('input[type=file]').count()}개, 파일 이름 ${await page.locator('input[type=file]').first().evaluate((x) => x.files?.length ?? -1).catch(() => 'x')}`);
