@@ -16,6 +16,9 @@ export function resolveProps(def, rawProps, academy) {
   return def.prepare ? def.prepare(props, academy) : props;
 }
 
+// 상단메뉴의 같은 쪽 링크(#map·#about·#curriculum)가 가리킬 수 있게, 이 종류 섹션은 기본으로 이 id 를 단다.
+const SECTION_ANCHOR = { 지도: 'map', 학원소개: 'about', 커리큘럼: 'curriculum' };
+
 /** 블록 하나를 그린다: 기본값 + 직접 쓴 props → {학원.xxx} 치환 → 변형 HTML */
 export function renderBlock(type, variantId, rawProps, env) {
   const def = REGISTRY.get(type);
@@ -24,7 +27,7 @@ export function renderBlock(type, variantId, rawProps, env) {
   const ctx = {
     props, academy: env.academy, pages: env.pages, page: env.page,
     atom: (t, v, p) => renderBlock(t, v, p, { ...env, inner: true }),
-    wrap: (inner, extra = '', attr = '', id = '') =>
+    wrap: (inner, extra = '', attr = '', id = (def.kind === 'section' ? SECTION_ANCHOR[def.type] ?? '' : '')) =>
       `<section${id ? ` id="${id}"` : ''} class="sec sec-${def.slug} v${variant.id}${env.alt ? ' alt' : ''}${env.secClass ? ' ' + env.secClass : ''}${extra ? ' ' + extra : ''}"${mergeStyle(attr, env.secStyle)}><div class="sec-inner">${inner}${def.kind === 'section' ? moreLink(props.더보기) : ''}</div></section>`,
   };
   const wrapped = def.kind === 'atom' && !env.inner;
