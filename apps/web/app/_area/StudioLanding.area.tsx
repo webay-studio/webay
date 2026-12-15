@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
-import { ArrowUpRight, ArrowRight, Check, ClipboardList, Code2, Layers3, MessageSquare, Menu, MousePointerClick, Smartphone, X, Plus, Minus, type LucideIcon } from 'lucide-react';
+import { ArrowUpRight, ArrowRight, Check, ClipboardList, Code2, Globe, LayoutTemplate, MessageSquare, Menu, MousePointerClick, Paintbrush, Smartphone, X, Plus, Minus, type LucideIcon } from 'lucide-react';
 
 import { designs, type Design } from './designs.data';
 
@@ -81,11 +81,11 @@ export function StudioLanding() {
             ))}
           </div>
           <section id="process" className="studio-process studio-container studio-section">
-            <SectionHeading eyebrow="HOW IT WORKS" title="복잡한 준비 없이, 세 단계로." description="학원 정보는 한 번만 넣으면 모든 페이지에 자동으로 채워집니다." />
+            <SectionHeading eyebrow="HOW IT WORKS" title="복잡한 준비 없이, 세 단계로." description="디자인을 고르고, 그 자리에서 마음껏 꾸민 다음 무료로 공개합니다." />
             <div className="studio-steps">{[
-              { icon: MessageSquare, title: '학원 정보를 넣습니다', description: '학원 이름, 전화, 주소를 한 번만 적으면 모든 페이지에 자동으로 들어갑니다.', color: 'green' },
-              { icon: Layers3, title: '디자인을 고릅니다', description: '무료 디자인 중 하나를 고르면 내용은 그대로 두고 색·글꼴·모양만 바뀝니다.', color: 'blue' },
-              { icon: Code2, title: '눌러서 고치고 공개합니다', description: '글은 눌러서 바로 고치고, 완성한 홈페이지는 무료 주소로 바로 공개합니다.', color: 'pink' },
+              { icon: LayoutTemplate, title: '디자인을 고릅니다', description: '많은 무료 디자인 중 마음에 드는 하나를 고르세요.', color: 'blue' },
+              { icon: Paintbrush, title: '마음껏 꾸밉니다', description: '글·사진·색·글꼴, 영역 모양까지 눌러서 바로 바꿉니다. 학원 정보는 한 번만 넣으면 돼요.', color: 'green' },
+              { icon: Globe, title: '무료로 공개합니다', description: '호스팅도 무료. 우리학원.webay.art 주소로 바로 공개됩니다.', color: 'pink' },
             ].map((step, i) => <article key={step.title}><span className={'step-icon ' + step.color}><step.icon size={24} /></span><span className="step-number">0{i + 1}</span><h3>{step.title}</h3><p>{step.description}</p></article>)}</div>
           </section>
           <figure className="studio-result studio-container"><Image src="/builder/result-home.png" alt="새봄학원 예시 홈페이지 첫 화면" width={1440} height={900} className="result-shot" priority /><figcaption>이것이 실제 결과물입니다. 예시 학원(새봄학원) 홈페이지의 첫 화면.</figcaption></figure>
