@@ -91,7 +91,7 @@ if (MODE === 'debug') {
 }
 // 장면 설정(디자인별, 카드 한 장에서 학원이 알아보이게). w: 찍는 폭(기본 1100). y·hh: 머리글(0~hh)을 위에 붙이고 y 아래 본문을 이어 붙인다
 // (큰 사진·제목이 첫 화면 아래에 있을 때). 근거: 전체 길이 그림에서 확인 (T-256)
-const SCENES = { c28: { w: 1400 }, c40: { y: 700, hh: 81 } };
+const SCENES = { c28: { y: 520, hh: 126 }, c40: { y: 700, hh: 81 } };
 const thumbShot = async (page, id, W, H) => {
   const sc = SCENES[id] ?? {};
   const png = join(tmpShots, `${id}.png`);

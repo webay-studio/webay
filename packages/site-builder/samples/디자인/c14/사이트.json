@@ -19,14 +19,7 @@
             "제목": "무대 위 첫 소절,\n여기서 준비합니다",
             "본문": "노래와 연주를 맞춰 보고, 학기 끝에는 실제 무대에 섭니다.",
             "버튼글자": "상담 신청",
-            "버튼링크": "consult.html",
-            "사진": [
-              "images/studio-room.webp",
-              "images/drum-kit.webp",
-              "images/stage-piano.webp",
-              "images/dj-mixer.webp",
-              "images/synth-yellow.webp"
-            ]
+            "버튼링크": "consult.html"
           }
         },
         {

@@ -185,7 +185,7 @@ test('첫 번째 디자인은 첫화면 예시와 같은 스타일·홈 모양',
 
 test('디자인 입히기: 내용(props)은 그대로, 블록에 그 모양이 있을 때만 모양을 바꾼다', () => {
   const site = { 스타일: { 대표색: '#2f6fed' }, 페이지: [{ id: 'home', 제목: '홈', 섹션: [{ type: '메인배너', variant: 2, props: { 제목: '안녕' } }, { type: '제목', variant: 1, props: { 글: '가' } }] }] };
-  const d = DESIGNS[1];
+  const d = DESIGNS.find((x) => x.모양.메인배너 !== undefined); // 메인배너 모양이 있는 디자인 (순서가 바뀌어도 같은 검사)
   const out = applyDesign(site, d);
   assert.equal(out.페이지[0].섹션[0].variant, d.모양.메인배너);
   assert.deepEqual(out.페이지[0].섹션[0].props, { 제목: '안녕' });

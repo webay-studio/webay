@@ -74,12 +74,15 @@ import c48 from './designs/c48.js';
 /**
  * 디자인 순서 (설계표 4-2의 11종). 디자인 하나 = editor/designs/<id>.js 파일 하나.
  *  - 첫 칸은 첫화면 예시(samples/첫화면)와 맞춰야 해서 charcoal 이다(test/editor.test.js 검사).
- *  - 앞 7칸은 옛 목록 순서(차콜·남색·딥그린·브라운→버건디·하늘·블랙·민트)를 이어받고, 새로 생긴 4종을 뒤에 붙였다.
+ *  - T-256: 밝은 그림과 어두운 그림, 종류, 색 계열이 번갈아 나오게 다시 짰다. 규칙은 test/design-order.test.js 가 검사한다.
  */
 export const DESIGN_FILES = [
-  charcoal, navy, deepgreen, burgundy, sky, black, mint, olive, yellow, mono, orange,
-  // T-104: 조사에서 함께 나온 조합 48개 (근거표 순서)
-  c01, c02, c03, c04, c05, c06, c07, c08, c09, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32, c33, c34, c35, c36, c37, c38, c39, c40, c41, c42, c43, c44, c45, c46, c47, c48,
+  charcoal, burgundy, c05, c16, black, c33, c29, c31, c28, c32, c14,
+  c22, c24, sky, c47, c23, c40, yellow, c30, c20, c07, c17,
+  mono, mint, c09, c18, c13, orange, c41, c38, c11, c15, olive,
+  c43, c25, c36, c46, c48, c39, c34, c37, c01, c45, deepgreen,
+  c08, c02, c35, c10, c21, c27, c42, navy, c04, c19, c44,
+  c06, c26, c12, c03
 ];
 
 /** 화면·API 에 나가는 디자인 값만 남긴다 (파일 관리용 조합·등록·대체·근거는 뺀다) */

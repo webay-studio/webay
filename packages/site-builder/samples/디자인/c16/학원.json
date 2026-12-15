@@ -68,6 +68,26 @@
     {
       "그림": "images/hero-room.webp",
       "설명": "창가 상담 공간"
+    },
+    {
+      "그림": "images/window-view.webp",
+      "설명": "창 너머로 보이는 수업 공간"
+    },
+    {
+      "그림": "images/lobby.webp",
+      "설명": "수업 전후 기다리는 로비"
+    },
+    {
+      "그림": "images/video-chair.webp",
+      "설명": "영상 수업 자리"
+    },
+    {
+      "그림": "images/video-view.webp",
+      "설명": "영상 수업 화면 자리"
+    },
+    {
+      "그림": "images/window-table.webp",
+      "설명": "긴 테이블이 있는 교실"
     }
   ],
   "실적": [

@@ -103,10 +103,8 @@ export function StudioLanding() {
   );
 }
 
-// 디자인 목록: 썸네일 격자. 필터 없이 ordered 순서 그대로. 처음엔 12개만 보이고 '디자인 더 보기'로 펼친다. 개수 숫자는 보여 주지 않는다(T-164).
-// 처음 12개는 색·첫 화면이 고루 섞이게 고른 대표 디자인. 나머지는 조립기 순서대로 뒤에 붙는다.
-const FEATURED = ['charcoal', 'black', 'yellow', 'c25', 'mint', 'c13', 'olive', 'c33', 'c37', 'c46', 'c10', 'c21'];
-const ordered = [...FEATURED.map(id => designs.find(d => d.id === id)!).filter(Boolean), ...designs.filter(d => !FEATURED.includes(d.id))];
+// 디자인 목록: 썸네일 격자. designs.data.ts 순서 그대로(밝음·어두움·종류가 번갈아 나오게 짠 순서, T-256). 처음엔 12개만 보이고 '디자인 더 보기'로 펼친다. 개수 숫자는 보여 주지 않는다(T-164).
+const ordered = designs;
 const FIRST = 12;
 function DesignShowcase() {
   const [open, setOpen] = useState(false);
