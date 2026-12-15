@@ -572,7 +572,8 @@ function showMediaBar(hit) {
   clearSel(); hit.el.classList.add('ed-sel');
   canvasTools.showMedia(hit.el, {
     logo, hasImage: !!hit.src,
-    onReplace: () => { canvasTools.hideBar(); pickImage(hit.leaf.set); },
+    // 고르기 창을 먼저 연다(누른 단추를 떼어 내면서 창을 열면 골라도 취소로 처리되는 문제). 파일을 고른 뒤 막대를 치운다.
+    onReplace: () => pickImage(hit.leaf.set),
     onRemove: () => { canvasTools.hideBar(); act(() => hit.leaf.set('')); },
   });
 }
@@ -948,6 +949,7 @@ function pickImage(setter) {
   const inp = photoPicker;
   inp.onchange = () => {
     const f = inp.files?.[0]; inp.onchange = null; inp.value = '';
+    canvasTools?.hideBar();
     if (f) uploadImage(f, setter); else toast('파일을 고르지 않았어요');
   };
   inp.click();
