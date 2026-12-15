@@ -207,12 +207,14 @@ test('디자인 API: 목록, 홈 미리보기, 입히기', async () => {
       assert.ok(h.length > 2000, `${DESIGNS[k].id} 미리보기가 비었어요`);
       assert.ok(h.toLowerCase().includes(DESIGNS[k].스타일.대표색.toLowerCase()), DESIGNS[k].id);
     });
-    // 예시가 없는 디자인으로 검사한다 (예시가 있는 디자인은 바꿀 때 확인을 받는다: 사이트 예시 테스트에서 따로 본다)
-    const plain = DESIGNS.find((d) => !exampleOf(d.id)).id;
-    const ap = await post(base, '/api/design-apply', { id: plain, site: st.site });
-    assert.equal(ap.site.스타일.대표색, DESIGNS.find((d) => d.id === plain).스타일.대표색);
-    assert.equal(ap.site.페이지[0].섹션.length, st.site.페이지[0].섹션.length);
-    assert.deepEqual(ap.site.페이지[0].섹션[1].props, st.site.페이지[0].섹션[1].props); // 내용 유지
+    // 모든 디자인에 예시가 있다. 직접 고친 내용이 있으면 확인(warning)을 받고, 확인하면 예시가 들어온다.
+    const pick = DESIGNS.find((d) => d.id === 'navy');
+    const warn = await post(base, '/api/design-apply', { id: pick.id, site: st.site, academy: st.academy });
+    assert.ok(warn.warning && !warn.site, '고친 내용이 있으면 확인부터');
+    const ap = await post(base, '/api/design-apply', { id: pick.id, site: st.site, academy: st.academy, 지워도됨: true });
+    assert.ok(ap.site, JSON.stringify(ap).slice(0, 300));
+    assert.equal(ap.site.스타일.대표색, pick.스타일.대표색);
+    assert.ok(ap.site.페이지[0].섹션.length > 0 && ap.academy?.이름);
     assert.ok((await post(base, '/api/design-apply', { id: 'nope', site: st.site })).error);
   });
 });
