@@ -944,8 +944,10 @@ function toastAction(msg, label, fn) {
   document.body.append(t); setTimeout(() => t.remove(), 6000);
 }
 let photoPicker = null;
+// 고르기 창은 누른 자리와 같은 문서(미리보기 화면)에 둔다. 다른 문서에서 열면 창이 취소되는 일이 있었다.
 function pickImage(setter) {
-  if (!photoPicker) { photoPicker = el('input', { type: 'file', accept: 'image/*', style: 'display:none' }); document.body.append(photoPicker); }
+  const doc = (canvasTools && fdoc) ? fdoc : document;
+  if (!photoPicker || photoPicker.ownerDocument !== doc) { photoPicker?.remove(); photoPicker = doc.createElement('input'); photoPicker.type = 'file'; photoPicker.accept = 'image/*'; photoPicker.style.display = 'none'; doc.body.append(photoPicker); }
   const inp = photoPicker;
   inp.onchange = () => {
     const f = inp.files?.[0]; inp.onchange = null; inp.value = '';
