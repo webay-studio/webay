@@ -43,6 +43,11 @@ const measure = (page) => page.evaluate(() => {
     svgs: [...document.querySelectorAll('svg')].filter(seen).length,
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
+    // 머리글 로고 글('새봄학원')의 가로 자리 (문서 순서로 처음 나오는 잎 글 = 머리글)
+    logoX: (() => {
+      const el = [...document.querySelectorAll('body *')].find((e) => e.children.length === 0 && e.textContent.trim() === '새봄학원' && e.getBoundingClientRect().width > 0);
+      return el ? Math.round(el.getBoundingClientRect().left * 10) / 10 : null;
+    })(),
   };
 });
 

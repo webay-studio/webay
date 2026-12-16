@@ -74,13 +74,16 @@ function cellWidths(children) {
 /**
  * 세로 칸 안의 한 글이 칸 왼쪽에서 떨어져 있으면(들여쓰기, 예: 옆 칸 옆에 놓인 제목) 가로 줄로 한 번 감싸
  * 그 떨어진 만큼을 왼쪽 여백으로 준다. 오른쪽 끝에 붙은 가운데·오른쪽 맞춤 글은 감싼 줄 안에서 남은 폭을 채운다.
+ * 머리글(opts.header)의 로고 묶음(a-logo, mint 처럼 세로 머리글 가운데에 놓인 것)도 같은 방식으로 감싼다:
+ * 가운데 맞춤에 맡기면 올릴 때 원본보다 48px 밀렸다 (T-282). 다른 묶음 칸은 그대로 둔다.
  */
-function indentWrap(c, e) {
-  if (c.k !== 'text' || c.synthetic) return c;
+function indentWrap(c, e, opts = {}) {
+  if (c.synthetic) return c;
+  if (c.k !== 'text' && !(opts.header && c.k === 'frame' && c.name === 'a-logo')) return c;
   const offset = c.rect.x - e.x;
   const rightGap = e.x + e.w - (c.rect.x + c.rect.w);
   if (offset <= 4) return c;
-  const fillRight = c.font?.align === 'right' && rightGap <= 4;
+  const fillRight = c.k === 'text' && c.font?.align === 'right' && rightGap <= 4;
   return { synthetic: true, k: 'frame', name: '줄', rect: { x: e.x, y: c.rect.y, w: e.w, h: c.rect.h }, kids: [{ ...c, fillRight }] };
 }
 
@@ -129,7 +132,7 @@ function frameNode(raw, opts) {
     cells = cellWidths(children);
   } else {
     mode = 'vertical';
-    children = rows.map((items) => (items.length === 1 ? indentWrap(items[0], ext(kids)) : { synthetic: true, rect: ext(items), kids: items, k: 'frame', name: '줄' }));
+    children = rows.map((items) => (items.length === 1 ? indentWrap(items[0], ext(kids), opts) : { synthetic: true, rect: ext(items), kids: items, k: 'frame', name: '줄' }));
   }
   const e = ext(kids);
   const pad = [

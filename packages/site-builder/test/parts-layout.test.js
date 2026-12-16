@@ -47,6 +47,24 @@ test('줄이 여럿이고 칸도 여럿이면 세로 안에 가로 줄', () => {
   assert.equal(part.kids[1].k, 'rect');
 });
 
+test('세로 칸 안에서 떨어진 묶음 칸(머리글 로고)은 여백 줄로 감싸 원본 x 에 고정한다', () => {
+  // mint 머리글: 세로 칸 가운데에 놓인 로고 묶음 (원본 x 662). 가운데 맞춤에 맡기면 올릴 때 48px 밀렸다.
+  const logo = { k: 'frame', name: 'a-logo', rect: box(662, 12, 115, 36), kids: [
+    { k: 'image', name: 'logo', rect: box(662, 12, 36, 36), src: 'images/logo.png' },
+    text(708, 12, 70, 33, '새봄학원'),
+  ] };
+  const row = { k: 'frame', name: 'row', rect: box(450, 60, 541, 27), kids: [text(450, 60, 40, 27, '홈'), text(500, 60, 80, 27, '학원')] };
+  const root = { k: 'frame', name: 'nav', rect: box(450, 12, 540, 75), kids: [logo, row] };
+  const part = sectionPart(root, '머리글', { width: 540, header: true });
+  assert.equal(part.layout.mode, 'vertical');
+  const wrap = part.kids[0];
+  assert.equal(wrap.name, '줄');
+  assert.equal(wrap.layout.mode, 'horizontal');
+  assert.equal(wrap.layout.pad[3], 212);
+  assert.equal(wrap.kids[0].name, 'a-logo');
+  assert.equal(wrap.kids[0].sizingH, 'hug');
+});
+
 test('서로 겹치는 칸은 절대 배치(layout 없음, x·y 유지)', () => {
   const root = { k: 'frame', name: 'over', rect: box(0, 0, 400, 400), kids: [
     { k: 'image', name: 'bg', rect: box(0, 0, 400, 400), src: 'images/a.jpg' },

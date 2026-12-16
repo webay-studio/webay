@@ -67,7 +67,7 @@ export async function buildDesign(browser, design, scratch, iconDir = join(scrat
         for (const n of res.icons) {
           await page.locator(`[data-icon="${n}"]`).first().screenshot({ path: join(iconDir, `icon-${n}.png`), omitBackground: true });
         }
-        const part = sectionPart(res.tree, KIND_LABEL(type), { width: WIDTH });
+        const part = sectionPart(res.tree, KIND_LABEL(type), { width: WIDTH, header: type === '상단메뉴' });
         sections.push({ si, type, label: KIND_LABEL(type), counts: res.counts, domCount: res.domCount, root: part });
       } catch (e) {
         failures.push({ si, type, reason: e.message });
