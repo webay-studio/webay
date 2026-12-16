@@ -74,6 +74,8 @@ export default function Editor3Page() {
       setUrl(r.url);
       setNote('올렸어요. 아래 주소에서 볼 수 있어요.');
     } catch (e) {
+      // 원인을 콘솔에 남긴다 (화면 문장은 일반 문장일 수 있다)
+      console.error('[editor3] 올리기 실패', e);
       setNote(e instanceof Error ? e.message : '올리지 못했어요. 잠시 뒤 다시 해 주세요.');
     } finally {
       setBusy(false);

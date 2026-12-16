@@ -1,0 +1,42 @@
+{
+ "orig1440": {
+  "chars": 1103,
+  "images": 1,
+  "broken": 0,
+  "links": 16,
+  "svgs": 8,
+  "scrollWidth": 1440,
+  "clientWidth": 1440,
+  "logoX": 205.6
+ },
+ "orig390": {
+  "chars": 1071,
+  "images": 1,
+  "broken": 0,
+  "links": 16,
+  "svgs": 9,
+  "scrollWidth": 390,
+  "clientWidth": 390,
+  "logoX": 65.6
+ },
+ "pub1440": {
+  "chars": 1103,
+  "images": 10,
+  "broken": 0,
+  "links": 24,
+  "svgs": 0,
+  "scrollWidth": 1440,
+  "clientWidth": 1440,
+  "logoX": 204
+ },
+ "pub390": {
+  "chars": 1072,
+  "images": 10,
+  "broken": 0,
+  "links": 24,
+  "svgs": 0,
+  "scrollWidth": 390,
+  "clientWidth": 390,
+  "logoX": 66
+ }
+}

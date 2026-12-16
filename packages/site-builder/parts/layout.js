@@ -215,10 +215,28 @@ export function alignOf(children, mode, inner, pad) {
   return out;
 }
 
+/** 머리글 안의 로고 줄(줄 > a-logo 하나)의 좌우 여백을 0 으로 (가운데 맞춤이 같은 자리를 준다). */
+function zeroLogoRowPad(node) {
+  for (const k of node.kids ?? []) {
+    if (k.name === '줄' && k.layout && k.kids?.length === 1 && k.kids[0].name === 'a-logo') {
+      k.layout.pad = [k.layout.pad[0], 0, k.layout.pad[2], 0];
+    }
+    zeroLogoRowPad(k);
+  }
+}
+
 /** 섹션 하나를 부품 트리로. 가로 1440 고정, 높이는 내용만큼(hug). */
 export function sectionPart(raw, name, opts = {}) {
   const root = toPart({ ...raw, k: 'frame', name, rect: { ...raw.rect, w: opts.width ?? raw.rect.w } }, opts);
   // 섹션은 페이지 틀 폭을 따른다 (틀을 390 으로 줄이면 섹션도 줄어든다)
   delete root.canHug;
+  // 머리글 가로 한 줄(가운데 맞춤, 안쪽 줄 하나)은 좌우 여백을 두지 않는다: 안쪽 줄(nav-in)이 여백을 가진다.
+  // 바깥 여백을 두면 올린 페이지의 휴대폰 보기에서 여백이 한 번 더 붙어 로고가 원본보다 20px 들어갔다 (T-283).
+  if (opts.header && root.layout?.mode === 'horizontal' && root.kids?.length === 1 && root.layout.align?.main === 'center') {
+    root.layout.pad = [root.layout.pad[0], 0, root.layout.pad[2], 0];
+  }
+  // 세로 머리글의 로고 줄(a-logo 하나를 감싼 줄)도 여백 없이 가운데 맞춤으로 둔다: 같은 자리(줄 폭의 가운데)에 놓이고,
+  // 휴대폰에서는 줄이 세로로 바뀌어 로고가 왼쪽 가장자리(원본 x)에 붙는다. 여백을 두면 휴대폰에서 20px 더 들어갔다 (T-283).
+  if (opts.header) zeroLogoRowPad(root);
   return { ...root, sizingH: 'fill', sizingV: 'hug', name };
 }
