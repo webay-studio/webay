@@ -92,11 +92,14 @@ export async function uploadAssets(store: Store, u: string, uploadId: unknown, l
   return { ok: true, count: assets.length };
 }
 
+const FONT_CSS = 'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css';
+
 /** HTML 에서 스크립트를 빼고, 이 페이지가 스크립트를 못 돌리게 CSP 를 넣는다. */
 export function prepareHtml(html: string): string {
   const noScript = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '').replace(/<script\b[^>]*\/?>/gi, '');
-  const csp = "default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}">`;
+  const csp = "default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+  // 편집기와 같은 글꼴(Pretendard)이 없는 방문자에게도 줄바꿈이 같게 보이도록 웹폰트를 건다.
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}"><link rel="stylesheet" href="${FONT_CSS}">`;
   if (/<head\b[^>]*>/i.test(noScript)) return noScript.replace(/<head\b[^>]*>/i, (m) => `${m}${meta}`);
   return `<!doctype html><html><head><meta charset="utf-8">${meta}</head><body>${noScript}</body></html>`;
 }
