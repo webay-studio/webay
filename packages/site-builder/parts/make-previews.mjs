@@ -62,7 +62,19 @@ export async function shootDesign(browser, design, scratch) {
     for (const { si, hole } of marks) {
       if (hole) { failures.push({ si, reason: '빈 섹션(내용 없음)' }); continue; }
       try {
-        const png = await page.locator(`div[data-sec="${si}"]`).screenshot({ type: 'png' });
+        // 섹션 div 자체는 자리를 안 차지할 수 있어(display: contents) 안의 칸들을 감싸는 자리로 찍는다
+        const clip = await page.evaluate((sec) => {
+          const el = document.querySelector(`div[data-sec="${sec}"]`);
+          const parts = [...el.children].map((k) => k.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+          if (!parts.length) return null;
+          const x0 = Math.min(...parts.map((r) => r.left));
+          const y0 = Math.min(...parts.map((r) => r.top));
+          const x1 = Math.max(...parts.map((r) => r.right));
+          const y1 = Math.max(...parts.map((r) => r.bottom));
+          return { x: x0 + window.scrollX, y: y0 + window.scrollY, width: x1 - x0, height: y1 - y0 };
+        }, si);
+        if (!clip) { failures.push({ si, reason: '보이는 칸이 없음' }); continue; }
+        const png = await page.screenshot({ type: 'png', fullPage: true, clip });
         shots.push({ si, png });
       } catch (e) {
         failures.push({ si, reason: String(e?.message ?? e).slice(0, 200) });
