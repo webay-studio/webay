@@ -255,7 +255,14 @@ function drawDesignFoot() {
       el('button', { type: 'button', class: 'primary', onclick: applyPickedDesign }, '이 디자인 쓰기')));
 }
 function setDevice(d) { S.device = d; buildTop(); applyDevice(); }
-function applyDevice() { canvas.classList.toggle('phone', S.device === 'phone'); iframe.style.width = S.device === 'phone' ? '410px' : '100%'; if (S.device === 'pc') iframe.style.maxWidth = '1400px'; setTimeout(layoutOverlays, 300); }
+function applyDevice() { canvas.classList.toggle('phone', S.device === 'phone'); iframe.style.width = S.device === 'phone' ? '410px' : '100%'; if (S.device === 'pc') iframe.style.maxWidth = '1400px'; setTimeout(relayoutFrame, 300); }
+// 틀 폭이 바뀌면 칸 위치·막대 자리를 새 폭에 맞춘다. 영역을 고른 상태였다면 그 영역 막대를 다시 띄운다.
+function relayoutFrame() {
+  if (!fdoc?.body) return;
+  layoutOverlays();
+  if (canvasTools?.kind() === 'sec' && hoverSec != null) showSecBox(hoverSec);
+  else if (canvasTools?.kind()) canvasTools.clear();
+}
 
 // ───────── 윗줄 툴바 (모양은 editor-toolbar.js, 내용·동작은 여기) ─────────
 // 내 학원 관리·공개·로그아웃은 바깥 화면(부모 창)이 맡는다. 같은 주소 안에서 window.parent.__webayHost 로 부른다.
@@ -297,7 +304,7 @@ function buildTop() {
   const pub = H?.url?.() ?? '';
   const more = moreItems(H);
   const next = buildToolbar({
-    api: WEB, mobile: S.device === 'phone' || narrow.matches, device: S.device,
+    api: WEB, mobile: narrow.matches, device: S.device,   // 윗줄은 창이 좁을 때만 접는다. 휴대폰 틀 보기는 컴퓨터와 같은 윗줄을 쓴다
     pageTitle: P[i]?.제목 ?? '', designOpen: S.designsOpen, saved: S.saving,
     publishText: H ? (pub ? `내 주소 ${pub}` : '아직 공개 전이에요') : '',
     canPublish: !!H?.publish,

@@ -92,6 +92,8 @@
 .tb-hint{position:absolute;left:14px;right:14px;bottom:18px;margin:0 auto;width:max-content;max-width:calc(100% - 28px);display:flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:17px;background:#fff;border:1px solid #e3e2dc;box-shadow:0 6px 18px -8px rgba(0,0,0,.2);font:500 12.5px/1 Pretendard,-apple-system,'Apple SD Gothic Neo',sans-serif;color:#55544f;white-space:nowrap;pointer-events:none;z-index:4}
 .canvas.with-panel .tb-hint{right:394px}
 .canvas.phone .tb-hint{display:none}
+/* 휴대폰 틀 보기: 처음 안내를 틀 위에 겹치지 않게 왼쪽 위로 옮긴다 (틀 아래 영역 도구줄을 가리지 않게) */
+.canvas.phone .first-hint{left:14px;top:14px;bottom:auto;transform:none;animation:none;max-width:320px;white-space:normal}
 @media (max-width:640px){
   .tb-hint{display:none}
   .dpanel{left:8px;right:8px;width:auto;max-width:none}
