@@ -18,7 +18,7 @@ ssh "$HOST" "docker create --name $RUN --memory=3g --cpus=2 node:24-bookworm sh 
   set -e
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends chromium webp fonts-noto-cjk ca-certificates >/dev/null
   mkdir -p /work/pw && cd /work/pw && npm i --silent playwright-core >/dev/null 2>&1
-  cd /work && PLAYWRIGHT_CORE=/work/pw/node_modules/playwright-core/index.js CWEBP=cwebp WEBP_Q=\${WEBP_Q:-60} node packages/site-builder/parts/make-previews.mjs --out /work/out
+  cd /work && PLAYWRIGHT_CORE=/work/pw/node_modules/playwright-core/index.js CHROME=/usr/bin/chromium CWEBP=cwebp WEBP_Q=\${WEBP_Q:-60} node packages/site-builder/parts/make-previews.mjs --out /work/out
   echo PREVIEW_EXIT=\$?' >/dev/null"
 ssh "$HOST" "docker cp /home/psedu/$RUN/work $RUN:/ && docker start -a $RUN" || true
 mkdir -p "$DEST"

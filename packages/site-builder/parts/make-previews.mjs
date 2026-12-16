@@ -84,7 +84,8 @@ async function toWebp(png, outFile, scratch) {
 
 async function main() {
   const chromium = await loadChromium();
-  const browser = await chromium.launch({ headless: true });
+  // CHROME 을 주면 그 브라우저를 쓴다 (개발 서버 docker 는 /usr/bin/chromium). root 로 돌 때는 --no-sandbox.
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME || undefined, args: ['--no-sandbox'] });
   const scratch = join(tmpdir(), 'prism-t274-previews');
   await rm(scratch, { recursive: true, force: true });
   await mkdir(scratch, { recursive: true });
