@@ -34,7 +34,7 @@ export async function loadChromium() {
 }
 
 /** 디자인 하나를 그려 섹션마다 부품을 만든다. 실패하면 던진다(호출하는 쪽이 목록에 적는다). */
-export async function buildDesign(browser, design, scratch) {
+export async function buildDesign(browser, design, scratch, iconDir = join(scratch, 'icons')) {
   const site = JSON.parse(await readFile(join(SAMPLE, '사이트.json'), 'utf8'));
   const academy = JSON.parse(await readFile(join(SAMPLE, '학원.json'), 'utf8'));
   const next = applyDesign(site, design, { 영역순서: true, 지워도됨: true });
@@ -60,8 +60,13 @@ export async function buildDesign(browser, design, scratch) {
       const type = home[si]?.type ?? '?';
       if (hole) { failures.push({ si, type, reason: '빈 섹션(내용 없음)' }); continue; }
       try {
-        const res = await page.evaluate(extractSection, `div[data-sec="${si}"] > :first-child`);
+        const res = await page.evaluate(extractSection, { root: `div[data-sec="${si}"] > :first-child`, prefix: `${design.id}-${si}` });
         if (res.error) throw new Error(res.error);
+        // SVG 아이콘은 요소 그림으로 찍어 png 로 둔다 (투명 바탕). 실패한 아이콘은 섹션 실패로 적는다.
+        await mkdir(iconDir, { recursive: true });
+        for (const n of res.icons) {
+          await page.locator(`[data-icon="${n}"]`).first().screenshot({ path: join(iconDir, `icon-${n}.png`), omitBackground: true });
+        }
         const part = sectionPart(res.tree, KIND_LABEL(type), { width: WIDTH });
         sections.push({ si, type, label: KIND_LABEL(type), counts: res.counts, domCount: res.domCount, root: part });
       } catch (e) {
@@ -80,12 +85,13 @@ async function main() {
   const scratch = join(tmpdir(), 'prism-t270-parts');
   await rm(scratch, { recursive: true, force: true });
   await mkdir(OUT, { recursive: true });
+  const iconDir = join(OUT, 'images');
   const index = [];
   const allFailures = [];
   try {
     for (const design of DESIGN_FILES.filter((d) => d.등록 && (!only || only.includes(d.id)))) {
       try {
-        const out = await buildDesign(browser, design, scratch);
+        const out = await buildDesign(browser, design, scratch, iconDir);
         await writeFile(join(OUT, `${design.id}.json`), JSON.stringify({ id: out.id, sections: out.sections }));
         index.push({
           id: design.id,
