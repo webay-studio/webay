@@ -129,3 +129,45 @@ describe('공개와 다시 공개', () => {
     expect(publicUrl('soo', '3000', { VERCEL: '1', ROOT_DOMAIN: 'webay.art' })).toBe('https://soo.webay.art');
   });
 });
+
+describe('저장된 홈페이지의 사진 고치기 (깨진 그림 방지)', () => {
+  const photoKeys = (store: Awaited<ReturnType<typeof tempEnv>>['store'], u: string) => store.list(keys.imagesPrefix(u));
+
+  it('옛 새봄 초안인데 사진 파일이 없으면 새 예시로 바꾸고 사진을 채운다', async () => {
+    const { store, records } = await tempEnv();
+    const first = await loadState(store, records, 'alice01');
+    await records.putDocs('alice01', { site: first.site, academy: first.academy });
+    for (const k of await photoKeys(store, 'alice01')) await store.del(k);
+    expect(await photoKeys(store, 'alice01')).toEqual([]);
+
+    const again = await loadState(store, records, 'alice01');
+    expect(JSON.stringify(again.academy)).toContain('새봄');
+    expect(await readPreview(store, 'alice01', 'images/logo.svg')).not.toBeNull();
+    expect(await readPreview(store, 'alice01', 'images/main.jpg')).not.toBeNull();
+  });
+
+  it('직접 고친 초안은 글을 그대로 두고, 예시에 있는 사진 이름만 되돌린다', async () => {
+    const { store, records } = await tempEnv();
+    const first = await loadState(store, records, 'alice01');
+    const edited = { ...first.site, 페이지: [{ id: 'home', 제목: '내가 고친 홈', 섹션: [{ type: '상단메뉴', variant: 1 }, { type: '푸터', variant: 1 }] }] };
+    await records.putDocs('alice01', { site: edited, academy: { ...first.academy, 이름: '내 학원', 로고: 'images/my-logo-own.png' } });
+    for (const k of await photoKeys(store, 'alice01')) await store.del(k);
+
+    const again = await loadState(store, records, 'alice01');
+    expect(JSON.stringify(again.site)).toContain('내가 고친 홈');
+    expect(again.academy.이름).toBe('내 학원');
+    expect(await readPreview(store, 'alice01', 'images/my-logo-own.png')).toBeNull(); // 올린 사진은 되돌릴 원본이 없다
+  });
+
+  it('직접 올린 사진은 옛 초안을 고칠 때도 지우지 않는다', async () => {
+    const { store, records } = await tempEnv();
+    const first = await loadState(store, records, 'alice01');
+    const up = await uploadImage(store, 'alice01', 'mine.png', new Uint8Array([137, 80, 78, 71]));
+    await records.putDocs('alice01', { site: first.site, academy: { ...first.academy, 사진: [{ 그림: up.path, 설명: '내 사진' }] } });
+    await store.del(keys.image('alice01', 'logo.svg'));
+
+    await loadState(store, records, 'alice01');
+    expect(await readPreview(store, 'alice01', up.path)).not.toBeNull();
+    expect(await readPreview(store, 'alice01', 'images/logo.svg')).not.toBeNull();
+  });
+});

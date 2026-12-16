@@ -5,11 +5,11 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   buildSchema, checkProject, designApply as designApplyOf, designPreviews as designPreviewsOf, designsPayload, pageList, thumbDocs, tryRender,
-  exampleOf, exampleFilePath,
+  exampleOf, exampleFilePath, exampleIds, imageRefs, isPristine, planHeal,
 } from '@webay/site-builder';
 import { ApiError } from './errors';
 import { IMAGE_EXT, MAX_UPLOAD_BYTES, isSafeFileName, mimeOf } from './files';
-import type { Records, SiteMeta } from './db/types';
+import type { Records, SiteDocs, SiteMeta } from './db/types';
 import type { Store } from './store/types';
 
 type Doc = Record<string, unknown>;
@@ -79,20 +79,62 @@ export async function resetSite(store: Store, records: Records, u: string): Prom
   await removeUnder(store, keys.imagesPrefix(u), new Set());
   await removeUnder(store, keys.previewPrefix(u), new Set());
   await records.putDocs(u, { site, academy });
-  const imgDir = path.join(dir, 'images');
-  const names = existsSync(imgDir) ? await readdir(imgDir) : [];
-  for (const name of names) {
-    if (!isSafeFileName(name)) continue;
-    const bytes = new Uint8Array(await readFile(path.join(imgDir, name)));
-    await store.put(keys.image(u, name), bytes, mimeOf(name));
-  }
+  await copySampleImages(store, u, dir, new Set());
   return { has: true, site, academy };
 }
 
-/** 편집 화면이 처음 여는 내용: 저장본이 있으면 그것, 없으면 예시 */
+/** 예시 사진 한 장의 원본 파일 (첫 화면 예시 → 디자인 예시 순). 없으면 null. */
+function sampleImageFile(name: string): string | null {
+  if (!isSafeFileName(name)) return null;
+  const first = path.join(sampleDir(), 'images', name);
+  if (existsSync(first)) return first;
+  for (const id of exampleIds()) {
+    const file = exampleFilePath(id, `images/${name}`);
+    if (file) return file;
+  }
+  return null;
+}
+
+/**
+ * 저장된 내용의 사진이 이 사용자 자리에 없으면 고친다 (깨진 그림 방지). 판단은 site-builder 의 planHeal.
+ * - 손대지 않은 옛 예시 → 새 예시로 교체 (사용자가 올린 사진은 그대로 둔다)
+ * - 직접 고친 내용 → 예시에 같은 이름이 있는 사진만 되돌린다. 내용·학원 정보는 건드리지 않는다.
+ */
+async function healSaved(store: Store, records: Records, u: string, saved: SiteDocs): Promise<{ has: true; site: Doc; academy: Doc }> {
+  const prefix = keys.imagesPrefix(u);
+  const have = new Set((await store.list(prefix)).map((k) => k.slice(prefix.length)));
+  const refs: string[] = imageRefs(saved.site, saved.academy);
+  const missing = refs.map((r) => r.slice('images/'.length)).filter((n) => !have.has(n));
+  const sampleHave = new Set(missing.filter((n: string) => sampleImageFile(n) !== null));
+  const plan = planHeal({ pristine: isPristine(saved.site as Doc, saved.academy as Doc), refs, have, sampleHave });
+  if (plan.action === 'example') {
+    const { site, academy, dir } = await readSampleDocs();
+    await records.putDocs(u, { site, academy });
+    await copySampleImages(store, u, dir, have);
+    return { has: true, site, academy };
+  }
+  for (const name of plan.names as string[]) {
+    const file = sampleImageFile(name);
+    if (file) await store.put(keys.image(u, name), new Uint8Array(await readFile(file)), mimeOf(name));
+  }
+  return { has: true, ...saved };
+}
+
+/** 예시 폴더의 사진을 이 사용자 자리에 옮긴다. skip 에 있는 이름(이미 있는 사진)은 덮어쓰지 않는다. */
+async function copySampleImages(store: Store, u: string, dir: string, skip: ReadonlySet<string>): Promise<void> {
+  const imgDir = path.join(dir, 'images');
+  const names = existsSync(imgDir) ? await readdir(imgDir) : [];
+  for (const name of names) {
+    if (!isSafeFileName(name) || skip.has(name)) continue;
+    const bytes = new Uint8Array(await readFile(path.join(imgDir, name)));
+    await store.put(keys.image(u, name), bytes, mimeOf(name));
+  }
+}
+
+/** 편집 화면이 처음 여는 내용: 저장본이 있으면 사진을 확인해서 그것, 없으면 예시 */
 export async function loadState(store: Store, records: Records, u: string): Promise<{ has: true; site: Doc; academy: Doc }> {
   const saved = await records.getDocs(u);
-  if (saved) return { has: true, ...saved };
+  if (saved) return healSaved(store, records, u, saved);
   return resetSite(store, records, u);
 }
 

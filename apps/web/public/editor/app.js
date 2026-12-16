@@ -388,10 +388,23 @@ function rectOf(w) {
   for (const c of w.children) { const r = c.getBoundingClientRect(); if (!r.height && !r.width) continue; top = Math.min(top, r.top + sy); bottom = Math.max(bottom, r.bottom + sy); left = Math.min(left, r.left + sx); right = Math.max(right, r.right + sx); }
   return top === Infinity ? null : { top, bottom, left, right };
 }
+// 사진 파일이 없거나 못 열면 깨진 그림 대신 이름 글자(alt, 로고는 '로고' 뺌) 또는 '사진 넣기' 자리로 바꾼다. 눌러서 사진 고르기는 그대로 된다.
+function brokenPhotoSpot(img) {
+  const spot = img.ownerDocument.createElement('div');
+  spot.className = (img.className ? img.className + ' ' : '') + 'ph';
+  spot.setAttribute('aria-hidden', 'true');
+  spot.textContent = (img.getAttribute('alt') || '').replace(/\s*로고$/, '').trim() || '사진 넣기';
+  img.replaceWith(spot);
+}
+function fixBrokenPhotos(doc) {
+  doc.addEventListener('error', (e) => { if (e.target?.tagName === 'IMG') brokenPhotoSpot(e.target); }, true);
+  doc.querySelectorAll('img').forEach((img) => { if (img.complete && img.naturalWidth === 0) brokenPhotoSpot(img); });
+}
 function onFrameLoad() {
   let doc; try { doc = iframe.contentDocument; } catch { return; }
   if (!doc?.body || !doc.querySelector('[data-sec], body')) return;
   fdoc = doc; if (!doc.location.pathname.includes('/preview/')) return;
+  fixBrokenPhotos(doc);
   doc.head.append(el('style', {}, FRAME_CSS));
   doc.head.append(el('link', { rel: 'stylesheet', href: new URL('editor-canvas.css', import.meta.url).href }));
   canvasTools = createCanvasTools(doc, { avoid: headerRect });
