@@ -107,7 +107,7 @@ export default function PartsPanel({ getFigcraft }: { getFigcraft: () => Figcraf
   }
 
   return (
-    <aside aria-label="부품 넣기" style={{ display: 'grid', gap: 12, padding: 12, fontSize: 13 }}>
+    <aside aria-label="부품 넣기" className="h-full min-h-0 overflow-y-auto" style={{ display: 'grid', alignContent: 'start', gap: 12, padding: 12, fontSize: 13 }}>
       <div style={{ fontWeight: 700 }}>부품</div>
       <div role="group" aria-label="디자인 고르기" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
         {(index ?? []).map((d) => (
