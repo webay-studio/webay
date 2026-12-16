@@ -388,12 +388,24 @@ function rectOf(w) {
   for (const c of w.children) { const r = c.getBoundingClientRect(); if (!r.height && !r.width) continue; top = Math.min(top, r.top + sy); bottom = Math.max(bottom, r.bottom + sy); left = Math.min(left, r.left + sx); right = Math.max(right, r.right + sx); }
   return top === Infinity ? null : { top, bottom, left, right };
 }
-// 사진 파일이 없거나 못 열면 깨진 그림 대신 이름 글자(alt, 로고는 '로고' 뺌) 또는 '사진 넣기' 자리로 바꾼다. 눌러서 사진 고르기는 그대로 된다.
+// 사진 파일이 없거나 못 열면 깨진 그림 대신 자리로 바꾼다: 로고는 학원 이름 첫 글자(칸 크기 그대로), 사진은 '사진 넣기'.
+// 원래 주소는 data-src 에 남겨, 눌렀을 때 그 사진 칸을 바꾼다 (첫 사진 칸이 아니어도 된다).
 function brokenPhotoSpot(img) {
-  const spot = img.ownerDocument.createElement('div');
+  const doc = img.ownerDocument;
+  const alt = (img.getAttribute('alt') || '').trim();
+  const logo = / 로고$/.test(alt);
+  const r = img.getBoundingClientRect();
+  const spot = doc.createElement('div');
   spot.className = (img.className ? img.className + ' ' : '') + 'ph';
   spot.setAttribute('aria-hidden', 'true');
-  spot.textContent = (img.getAttribute('alt') || '').replace(/\s*로고$/, '').trim() || '사진 넣기';
+  const src = img.getAttribute('src'); if (src) spot.dataset.src = src;
+  if (r.width) spot.style.width = r.width + 'px';
+  if (r.height) spot.style.height = r.height + 'px';
+  if (logo) {
+    const name = [...(academy?.이름 || alt.replace(/\s*로고$/, ''))][0] ?? '';
+    spot.textContent = name;
+    spot.style.cssText += `;display:flex;align-items:center;justify-content:center;border-radius:12px;background:#1d1d1b;color:#fff;font-weight:800;font-size:${Math.max(12, Math.round((r.height || 56) * 0.42))}px;line-height:1`;
+  } else spot.textContent = '사진 넣기';
   img.replaceWith(spot);
 }
 function fixBrokenPhotos(doc) {
@@ -536,6 +548,8 @@ function hitAt(target, i) {
   if (wrap?.hasAttribute('data-hole')) return null;
   const leaves = leavesOf(sec, def, academy);
   if (target.tagName === 'IMG' && target.getAttribute('src')) { const src = target.getAttribute('src'); return { kind: 'image', el: target, src, leaf: acadLeaf(src) ?? leaves.find((l) => l.value === src) }; }
+  // 깨진 사진 자리(.ph + data-src)는 원래 사진 칸으로 본다 (글자로 읽지 않는다)
+  if (target.classList?.contains('ph') && target.dataset?.src) { const src = target.dataset.src; return { kind: 'image', el: target, src, leaf: acadLeaf(src) ?? leaves.find((l) => l.value === src) }; }
   // 글자
   for (let n = target, d = 0; n && n !== wrap && n.nodeType === 1 && d < 5; n = n.parentElement, d++) {
     const t = domText(n); if (!norm(t)) continue;

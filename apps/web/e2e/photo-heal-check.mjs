@@ -34,8 +34,18 @@ async function inspect(page, fails) {
   await page.waitForTimeout(1500);
   const broken = await frame.evaluate(() => [...document.images].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.getAttribute('src')));
   const spots = await frame.evaluate(() => [...document.querySelectorAll('.ph')].map((n) => n.textContent.trim()));
+  // 깨진 사진 자리를 눌렀을 때 editor 가 같은 사진 칸으로 읽는지 (hitAt 결과의 칸 값 = 원래 주소)
+  const spotHits = await page.evaluate(() => {
+    const f = document.querySelector('iframe[title="내 홈페이지 화면"]');
+    const doc = f?.contentDocument;
+    return [...(doc?.querySelectorAll('.ph[data-src]') ?? [])].map((spot) => {
+      const i = Number(spot.closest('[data-sec]')?.getAttribute('data-sec'));
+      const h = window.__editor?.hitAt(spot, i);
+      return { src: spot.dataset.src, kind: h?.kind ?? null, leaf: h?.leaf?.value ?? null, ok: h?.kind === 'image' && h.leaf?.value === spot.dataset.src };
+    });
+  });
   const serverErrors = [...fails];
-  return { broken, spots, serverErrors, images: await frame.evaluate(() => document.images.length) };
+  return { broken, spots, spotHits, serverErrors, images: await frame.evaluate(() => document.images.length) };
 }
 
 async function shoot(browser, cookieCtx, user, label, width, fails) {
@@ -59,7 +69,7 @@ try {
     if (!login.ok()) throw new Error(`로그인 실패 ${user} ${login.status()}`);
     const fails = [];
     // 1) 저장된 내용을 처음 열 때 (옛 초안이면 여기서 고쳐진다)
-    report.push(await shoot(browser, ctx, user, 'open', 1440, fails));
+    for (const width of WIDTHS) report.push(await shoot(browser, ctx, user, 'open', width, fails));
     // 2) 디자인을 골라 저장하고 다시 연다 (예시 사진이 이 사용자 자리로 옮겨진다)
     for (const id of DESIGNS) {
       const st = await (await ctx.request.get(`${BASE}/api/editor/state`)).json();
@@ -75,8 +85,8 @@ try {
   await browser.close();
 }
 
-const summary = report.map((r) => (r.error ? { user: r.user, design: r.design, error: r.error } : { user: r.user, label: r.label ?? r.design, width: r.width, broken: r.broken.length, brokenSrc: r.broken, placeholders: r.spots, serverErrors: r.serverErrors, images: r.images, shot: r.shot }));
+const summary = report.map((r) => (r.error ? { user: r.user, design: r.design, error: r.error } : { user: r.user, label: r.label ?? r.design, width: r.width, broken: r.broken.length, brokenSrc: r.broken, placeholders: r.spots, serverErrors: r.serverErrors, spotHits: r.spotHits, images: r.images, shot: r.shot }));
 console.log(JSON.stringify(summary, null, 2));
-const bad = report.filter((r) => r.error || r.broken?.length || r.serverErrors?.length);
+const bad = report.filter((r) => r.error || r.broken?.length || r.serverErrors?.length || r.spotHits?.some((h) => !h.ok));
 console.log(bad.length ? `NG ${bad.length}` : 'OK: 깨진 그림 0, 서버 오류 0');
 process.exitCode = bad.length ? 1 : 0;

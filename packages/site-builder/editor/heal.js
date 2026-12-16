@@ -1,8 +1,11 @@
-// 저장된 홈페이지의 사진 고치기 판단 (그림 파일을 읽거나 쓰지 않는다. 순수 계산만 한다).
-// 배경: 내용(사이트·학원 정보)은 DB에 있는데 사진 파일은 서버 폴더(사용자별 images/)에만 있다.
-//   그 폴더가 비어 있으면 미리보기의 images/… 주소가 전부 404가 되어 깨진 그림이 된다.
-// 규칙: 사진 파일이 없을 때 ① 손대지 않은 예시 그대로면 새 예시로 바꾸고, ② 아니면 예시에 같은 이름의 사진이 있을 때만 그 파일을 되돌린다.
-//   사용자가 올린 사진 이름은 예시에 없으니 건드리지 않는다. 내용(글·순서·학원 정보)은 어떤 경우에도 지우지 않는다.
+// 저장된 홈페이지의 사진·디자인 고치기 판단 (파일을 읽거나 쓰지 않는다. 순수 계산만 한다).
+// 배경: 내용(사이트·학원 정보)은 DB에 있고 사진 파일은 서버 폴더(사용자별 images/)에만 있다.
+//   그 폴더가 비어 있으면 images/… 주소가 전부 404가 되어 깨진 그림이 된다.
+// 규칙:
+//   ① 저장본이 손대지 않은 '첫 화면(새봄) 예시'이고, 스타일이 기본 스타일이 아닌 어떤 디자인과 같으며 그 디자인에 예시가 있으면
+//      (사진이 있든 없든) 그 디자인의 예시로 바꾼다 (디자인 유지, 예시 사진을 사용자 자리에 복사).
+//   ② 그 밖에는 내용을 그대로 두고, 사진 파일이 없을 때만 같은 이름의 원본(예시 사진)을 되돌린다.
+//   직접 고친 내용은 어떤 경우에도 바꾸지 않는다. 사용자가 올린 사진 이름은 원본이 없으니 건드리지 않는다.
 
 const PREFIX = 'images/';
 
@@ -18,22 +21,35 @@ export function imageRefs(...docs) {
   return [...out];
 }
 
+const sameStyle = (a, b) => Object.keys(b).every((k) => a?.[k] === b[k]);
+
 /**
- * 사진 고치기 계획.
- * - pristine: 페이지·학원 정보가 예시(또는 첫 화면)의 기본값 그대로인가
- * - refs: 내용이 쓰는 images/… 경로 목록 (imageRefs 결과)
- * - have: 이 사용자 자리에 실제로 있는 사진 이름 (images/ 를 뗀 이름) 모음
- * - sampleHave: 예시 폴더에 있는 사진 이름 모음 (되돌릴 수 있는 원본)
- * 반환: { action: 'keep' | 'example' | 'restore', missing, names }
- *   keep    : 고칠 것 없음, 또는 되돌릴 원본이 없어 그대로 둔다 (화면에서 '사진 넣기' 자리로 보인다)
- *   example : 손대지 않은 옛 예시 → 새 예시로 교체 (사용자 사진은 그대로 둔다)
- *   restore : names 의 사진을 예시에서 되돌려 쓴다 (내용은 그대로)
+ * 저장된 스타일이 어떤 디자인과 같은지 (디자인 스타일의 모든 값이 같아야 한다).
+ * 첫 화면 기본 스타일 자체는 디자인으로 보지 않는다. 같은 것이 없으면 null.
  */
-export function planHeal({ pristine = false, refs = [], have = new Set(), sampleHave = new Set() } = {}) {
+export function matchDesign(style, designs, firstStyle) {
+  if (!style || typeof style !== 'object') return null;
+  if (firstStyle && sameStyle(firstStyle, style) && sameStyle(style, firstStyle)) return null;
+  return designs.find((d) => d.스타일 && Object.keys(d.스타일).length && sameStyle(style, d.스타일)) ?? null;
+}
+
+/**
+ * 사진·디자인 고치기 계획.
+ * - firstScreen: 저장본이 손대지 않은 첫 화면(새봄) 예시인가 (examples.pristineSource 가 'first-screen')
+ * - design: { id, hasExample } — 저장된 스타일과 같은 디자인 (없으면 null)
+ * - refs: 내용이 쓰는 images/… 경로 목록 (imageRefs 결과)
+ * - have: 이 사용자 자리에 실제로 있는 사진 이름 모음 (images/ 를 뗀 이름)
+ * - sampleHave: 되돌릴 원본(예시 사진)이 있는 사진 이름 모음
+ * 반환: { action, designId, missing, names }
+ *   design-example : 첫 화면 → 그 디자인의 예시로 바꾼다 (designId)
+ *   restore        : names 의 사진을 원본에서 되돌린다 (내용은 그대로)
+ *   keep           : 바꾸지 않는다 (고칠 사진이 없거나 원본이 없다 → 화면에서 '사진 넣기' 자리로 보인다)
+ */
+export function planHeal({ firstScreen = false, design = null, refs = [], have = new Set(), sampleHave = new Set() } = {}) {
   const missing = refs.filter((r) => !have.has(r.slice(PREFIX.length)));
+  if (firstScreen && design?.hasExample) return { action: 'design-example', designId: design.id, missing, names: [] };
   if (!missing.length) return { action: 'keep', missing, names: [] };
-  if (pristine) return { action: 'example', missing, names: [] };
-  const names = missing.map((r) => r.slice(PREFIX.length)).filter((n) => sampleHave.has(n));
-  if (names.length) return { action: 'restore', missing, names: [...new Set(names)] };
+  const names = [...new Set(missing.map((r) => r.slice(PREFIX.length)).filter((n) => sampleHave.has(n)))];
+  if (names.length) return { action: 'restore', missing, names };
   return { action: 'keep', missing, names: [] };
 }

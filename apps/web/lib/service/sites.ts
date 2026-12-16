@@ -5,7 +5,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   buildSchema, checkProject, designApply as designApplyOf, designPreviews as designPreviewsOf, designsPayload, pageList, thumbDocs, tryRender,
-  exampleOf, exampleFilePath, exampleIds, imageRefs, isPristine, planHeal,
+  exampleOf, exampleFilePath, exampleIds, imageRefs, planHeal, matchDesign, pristineSource, FIRST_SCREEN, DESIGNS,
 } from '@webay/site-builder';
 import { ApiError } from './errors';
 import { IMAGE_EXT, MAX_UPLOAD_BYTES, isSafeFileName, mimeOf } from './files';
@@ -83,9 +83,13 @@ export async function resetSite(store: Store, records: Records, u: string): Prom
   return { has: true, site, academy };
 }
 
-/** 예시 사진 한 장의 원본 파일 (첫 화면 예시 → 디자인 예시 순). 없으면 null. */
-function sampleImageFile(name: string): string | null {
+/** 예시 사진 한 장의 원본 파일: 먼저 preferId 예시 폴더, 그다음 첫 화면, 그다음 나머지 예시. 없으면 null. */
+function sampleImageFile(name: string, preferId: string | null): string | null {
   if (!isSafeFileName(name)) return null;
+  if (preferId) {
+    const own = exampleFilePath(preferId, `images/${name}`);
+    if (own) return own;
+  }
   const first = path.join(sampleDir(), 'images', name);
   if (existsSync(first)) return first;
   for (const id of exampleIds()) {
@@ -96,28 +100,40 @@ function sampleImageFile(name: string): string | null {
 }
 
 /**
- * 저장된 내용의 사진이 이 사용자 자리에 없으면 고친다 (깨진 그림 방지). 판단은 site-builder 의 planHeal.
- * - 손대지 않은 옛 예시 → 새 예시로 교체 (사용자가 올린 사진은 그대로 둔다)
- * - 직접 고친 내용 → 예시에 같은 이름이 있는 사진만 되돌린다. 내용·학원 정보는 건드리지 않는다.
+ * 저장된 내용의 사진·디자인을 고친다 (깨진 그림·첫 화면 초기화 방지). 판단은 site-builder 의 planHeal.
+ * - 손대지 않은 첫 화면(새봄) + 저장된 스타일이 예시가 있는 디자인과 같음 → 그 디자인의 예시로 바꾼다 (사진 유무와 상관없이, 디자인 유지)
+ * - 그 밖 → 내용은 그대로 두고, 사진 파일이 없으면 같은 이름의 원본(같은 예시 폴더 우선)을 되돌린다
+ * 직접 고친 내용은 바꾸지 않는다.
  */
 async function healSaved(store: Store, records: Records, u: string, saved: SiteDocs): Promise<{ has: true; site: Doc; academy: Doc }> {
+  const site = saved.site as Doc;
+  const academy = saved.academy as Doc;
+  const src = pristineSource(site, academy);
+  const firstScreen = src === FIRST_SCREEN;
+  const prefer = src && !firstScreen ? src : null;
+  const design = firstScreen ? matchDesign(site.스타일, DESIGNS, (await readSampleDocs()).site.스타일 as Doc) : null;
   const prefix = keys.imagesPrefix(u);
   const have = new Set((await store.list(prefix)).map((k) => k.slice(prefix.length)));
-  const refs: string[] = imageRefs(saved.site, saved.academy);
-  const missing = refs.map((r) => r.slice('images/'.length)).filter((n) => !have.has(n));
-  const sampleHave = new Set(missing.filter((n: string) => sampleImageFile(n) !== null));
-  const plan = planHeal({ pristine: isPristine(saved.site as Doc, saved.academy as Doc), refs, have, sampleHave });
-  if (plan.action === 'example') {
-    const { site, academy, dir } = await readSampleDocs();
-    await records.putDocs(u, { site, academy });
-    await copySampleImages(store, u, dir, have);
-    return { has: true, site, academy };
+  const refs: string[] = imageRefs(site, academy);
+  const missingNames = refs.map((r) => r.slice('images/'.length)).filter((n) => !have.has(n));
+  const sampleHave = new Set(missingNames.filter((n) => sampleImageFile(n, prefer) !== null));
+  const plan = planHeal({
+    firstScreen,
+    design: design ? { id: design.id as string, hasExample: exampleOf(design.id as string) !== null } : null,
+    refs, have, sampleHave,
+  });
+  if (plan.action === 'design-example') {
+    const r = await designApply(store, u, site, academy, (design as Doc).id, { 지워도됨: true });
+    if (r && isObj(r.site) && isObj(r.academy)) {
+      await records.putDocs(u, { site: r.site as Doc, academy: r.academy as Doc });
+      return { has: true, site: r.site as Doc, academy: r.academy as Doc };
+    }
   }
   for (const name of plan.names as string[]) {
-    const file = sampleImageFile(name);
+    const file = sampleImageFile(name, prefer);
     if (file) await store.put(keys.image(u, name), new Uint8Array(await readFile(file)), mimeOf(name));
   }
-  return { has: true, ...saved };
+  return { has: true, site, academy };
 }
 
 /** 예시 폴더의 사진을 이 사용자 자리에 옮긴다. skip 에 있는 이름(이미 있는 사진)은 덮어쓰지 않는다. */

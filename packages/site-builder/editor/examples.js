@@ -85,6 +85,28 @@ function pristineKeys() {
   if (first) add(JSON.parse(readFileSync(join(first, '사이트.json'), 'utf8')), JSON.parse(readFileSync(join(first, '학원.json'), 'utf8')));
   return { pages, academies };
 }
+/** 첫 화면 예시 id (디자인 id 와 겹치지 않게 하이픈을 넣는다) */
+export const FIRST_SCREEN = 'first-screen';
+
+/** 예시마다 (id, 페이지 글, 학원 글) 한 줄씩. 첫 화면은 FIRST_SCREEN 이라는 id 로 넣는다. */
+function sourceKeys() {
+  const out = [];
+  const first = FIRST_SCREEN_CANDIDATES.find((d) => existsSync(join(d, '사이트.json')));
+  if (first) out.push({ id: FIRST_SCREEN, pages: pagesKey(JSON.parse(readFileSync(join(first, '사이트.json'), 'utf8'))), academy: academyKey(JSON.parse(readFileSync(join(first, '학원.json'), 'utf8'))) });
+  for (const id of exampleIds()) { const ex = exampleOf(id); if (ex) out.push({ id, pages: pagesKey(ex.site), academy: academyKey(ex.academy) }); }
+  return out;
+}
+let sourceCache;
+/**
+ * 저장본이 손대지 않은 한 벌(첫 화면 또는 디자인 예시)과 같으면 그 id, 아니면 null.
+ * 페이지 구성(순서 포함)과 학원 정보가 같은 예시의 것이어야 한다. 모양 번호·디자인값은 무시한다.
+ */
+export function pristineSource(site, academy) {
+  sourceCache ??= sourceKeys();
+  const pages = pagesKey(site), acad = academyKey(academy);
+  return sourceCache.find((s) => s.pages === pages && s.academy === acad)?.id ?? null;
+}
+
 let pristineCache;
 /** 페이지·섹션 구성이 어떤 예시(또는 첫 화면)의 기본값 그대로인가 */
 export function pagesPristine(site) {
