@@ -55,6 +55,35 @@ function gapOf(items, mode) {
   return Math.max(0, r1(median(gaps.filter((g) => g >= 0))));
 }
 
+/**
+ * 가로 줄이 글만 있으면 각 글의 칸 폭을 다음 글 자리까지로 잡는다 (글 폭이 조금 달라도 뒤 글이 밀리지 않게).
+ * 칸 폭을 준 글은 fixedCell 표시를 달고 줄 간격은 0 이 된다 → 글이 원본 x 에 그대로 놓인다. 적용했으면 true.
+ */
+function cellWidths(children) {
+  if (!children.every((c) => c.k === 'text' && !c.synthetic)) return false;
+  const sorted = [...children].sort((a, b) => a.rect.x - b.rect.x);
+  if (sorted.length < 2) return false;
+  sorted.forEach((c, i) => {
+    const next = sorted[i + 1];
+    if (next) c.rect = { ...c.rect, w: next.rect.x - c.rect.x };
+    c.fixedCell = true;
+  });
+  return true;
+}
+
+/**
+ * 세로 칸 안의 한 글이 칸 왼쪽에서 떨어져 있으면(들여쓰기, 예: 옆 칸 옆에 놓인 제목) 가로 줄로 한 번 감싸
+ * 그 떨어진 만큼을 왼쪽 여백으로 준다. 오른쪽 끝에 붙은 가운데·오른쪽 맞춤 글은 감싼 줄 안에서 남은 폭을 채운다.
+ */
+function indentWrap(c, e) {
+  if (c.k !== 'text' || c.synthetic) return c;
+  const offset = c.rect.x - e.x;
+  const rightGap = e.x + e.w - (c.rect.x + c.rect.w);
+  if (offset <= 4) return c;
+  const fillRight = c.font?.align === 'right' && rightGap <= 4;
+  return { synthetic: true, k: 'frame', name: '줄', rect: { x: e.x, y: c.rect.y, w: e.w, h: c.rect.h }, kids: [{ ...c, fillRight }] };
+}
+
 /** 한 노드(프레임·글·사진·사각형)를 부품 노드로 바꾼다. 자식도 재귀로. */
 export function toPart(raw, opts = {}) {
   const { rect } = raw;
@@ -92,20 +121,22 @@ function frameNode(raw, opts) {
   }
   const rows = clusterRows(kids);
   const inner = raw.rect;
-  let mode, children;
+  let mode, children, cells = false;
   if (rows.length === 1) {
     mode = 'horizontal';
     children = kids.slice().sort((a, b) => a.rect.x - b.rect.x);
+    // 글만 있는 가로 줄: 간격 대신 칸 폭을 준다 (각 글이 원본 x 에 놓이게)
+    cells = cellWidths(children);
   } else {
     mode = 'vertical';
-    children = rows.map((items) => (items.length === 1 ? items[0] : { synthetic: true, rect: ext(items), kids: items, k: 'frame', name: '줄' }));
+    children = rows.map((items) => (items.length === 1 ? indentWrap(items[0], ext(kids)) : { synthetic: true, rect: ext(items), kids: items, k: 'frame', name: '줄' }));
   }
   const e = ext(kids);
   const pad = [
     r1(e.y - inner.y), r1(inner.x + inner.w - (e.x + e.w)),
     r1(inner.y + inner.h - (e.y + e.h)), r1(e.x - inner.x),
   ].map((v) => Math.max(0, v));
-  const gap = gapOf(children, mode);
+  const gap = cells ? 0 : gapOf(children, mode);
   const innerW = inner.w - pad[1] - pad[3];
   const align = alignOf(children, mode, inner, pad);
   const kidsOut = children.map((c) => {
@@ -143,7 +174,14 @@ export function sizeH(c, part, mode, innerW) {
   // 글은 가로 줄 안에서도 칸 폭을 채울 수 있다: 원본 글 상자가 칸만큼 넓으면(가운데 맞춤 글) 칸을 채워 가운데에 둔다
   const full = (mode === 'vertical' || part.k === 'text') && c.rect.w >= innerW * 0.97;
   if (part.k === 'text') {
-    if (isSingleLine(c)) return full ? 'fill' : 'hug';
+    if (c.fixedCell) return 'fixed';
+    if (c.fillRight) return 'fill';
+    if (isSingleLine(c)) {
+      if (full) return 'fill';
+      // 가로 줄의 라벨 칸: 원본 칸이 글자보다 넓으면 칸 폭을 준다 (글 뒤 칸이 원본 자리에 놓이게)
+      if (mode === 'horizontal' && c.nat && c.rect.w - c.nat > 8) return 'fixed';
+      return 'hug';
+    }
     return full ? 'fill' : 'fixed';
   }
   if (part.k === 'frame') {

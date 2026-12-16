@@ -206,7 +206,7 @@ export function extractSection(arg) {
       if (text) {
         counts.texts += 1;
         const inner = { x: rect.x + pad[3], y: rect.y + pad[0], w: rect.w - pad[1] - pad[3], h: rect.h - pad[0] - pad[2] };
-        const tnode = { k: 'text', name: text.slice(0, 16), rect: vb.fill || vb.stroke ? inner : rect, text, font: fontOf(cs), links };
+        const tnode = { k: 'text', name: text.slice(0, 16), rect: vb.fill || vb.stroke ? inner : rect, text, font: fontOf(cs), links, nat: rectOfRange(el).w };
         if (!vb.fill && !vb.stroke) return { ...tnode, href: href && !links.length ? href : null };
         // 칸 색이 있는 글: 칸 + 글 한 개
         // 링크 칸이면 링크는 칸(OpenUrl)에만 둔다 (글 안 링크 중복 방지)
