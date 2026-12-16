@@ -13,9 +13,9 @@ const hasHref = (u) => typeof u === 'string' && u.trim() !== '';
 /**
  * part: layout.js 의 sectionPart 결과. parent: 넣을 프레임 id.
  * opts.loadImage(src) → base64 문자열 (없으면 사진은 넣지 않는다).
- * 돌려주는 값: { id, stats: {frames, rects, texts, images, links}, failures: [{ name, cmd, reason }] }
+ * opts.index: 넣을 자리(부모 안 순서). 돌려주는 값: { id, stats: {frames, rects, texts, images, links}, failures: [{ name, cmd, reason }] }
  */
-export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage } = {}) {
+export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, index } = {}) {
   const stats = { frames: 0, rects: 0, texts: 0, images: 0, links: 0 };
   const failures = [];
   const run = async (cmd, params, name) => {
@@ -52,7 +52,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage }
       stats.frames += 1;
       await linkCmd(made.id, node.href, node.name);
       for (const kid of node.kids ?? []) await place(kid, made.id, kid.x ?? 0, kid.y ?? 0);
-      return;
+      return made.id;
     }
     if (node.k === 'rect') {
       const props = { fills: node.fill ? [node.fill] : [] };
@@ -107,8 +107,10 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage }
     }
   };
 
-  await place({ ...part, k: 'frame' }, parent, x, y);
-  return { stats, failures };
+  const rootId = await place({ ...part, k: 'frame' }, parent, x, y);
+  // index 가 있으면 페이지 틀 안에서 그 자리로 옮긴다 (끌어 놓기: 놓은 높이에 맞는 섹션 사이). 없으면 맨 끝.
+  if (index != null && rootId) await run('node.reparent', { ids: [rootId], parent, index }, part.name);
+  return { stats, failures, id: rootId ?? null };
 }
 
 /** 부품 트리 안의 글·사진·링크 수 (원본 셈과 비교할 때 쓴다) */

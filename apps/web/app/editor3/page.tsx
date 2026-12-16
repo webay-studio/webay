@@ -7,7 +7,7 @@ import PartsPanel from './PartsPanel';
 import { batchAssets, type Asset } from './batch';
 import { useDraftSave, type DraftStatus } from './useDraftSave';
 
-type Figcraft = { execute(cmd: string, params?: unknown): Promise<any> };
+type Figcraft = { execute(cmd: string, params?: unknown): Promise<any>; request(method: string, params?: unknown): Promise<any> };
 type FrameWindow = Window & { figcraft?: Figcraft };
 
 async function post(body: Record<string, unknown>): Promise<any> {
@@ -113,7 +113,7 @@ export default function Editor3Page() {
       </header>
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <div className="h-40 shrink-0 overflow-hidden border-b border-neutral-300 bg-white md:h-auto md:min-h-0 md:w-60 md:border-b-0 md:border-r">
-          <PartsPanel getFigcraft={getFigcraft} />
+          <PartsPanel getFigcraft={getFigcraft} getFrame={() => frameRef.current} />
         </div>
         <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="min-h-0 w-full flex-1 border-0 bg-white" />
       </div>
