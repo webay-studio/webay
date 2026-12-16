@@ -1,0 +1,159 @@
+// 브라우저 안에서 도는 측정 함수. page.evaluate 로 보내므로 바깥 변수를 쓰지 않는다(자기완결).
+// 입력: 섹션 루트 선택자. 출력: 절대 좌표가 붙은 원본 트리 + 원본 셈(글·사진·링크) — layout.js 가 부품으로 바꾼다.
+export function extractSection(rootSelector) {
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'SVG', 'NOSCRIPT', 'LINK', 'META', 'INPUT', 'TEXTAREA', 'SELECT', 'IFRAME', 'PICTURE', 'SOURCE', 'VIDEO', 'CANVAS']);
+  const INLINE = new Set(['A', 'SPAN', 'STRONG', 'B', 'I', 'SMALL', 'BR', 'SUP', 'SUB', 'MARK', 'CODE', 'U', 'S', 'EM']);
+  const counts = { texts: 0, images: 0, links: 0, skipped: 0, gradients: 0 };
+  const hex = (c) => {
+    const m = c && c.match(/rgba?\(([^)]+)\)/);
+    if (!m) return null;
+    const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+    const a = p.length > 3 ? p[3] : 1;
+    if (a < 0.02) return null;
+    const hx = p.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase();
+    return a < 0.99 ? `#${hx}${Math.round(a * 255).toString(16).padStart(2, '0').toUpperCase()}` : `#${hx}`;
+  };
+  const rootEl = document.querySelector(rootSelector);
+  if (!rootEl) return { error: 'no root', counts };
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  const rectOfRange = (node) => {
+    const rg = document.createRange();
+    rg.selectNodeContents(node);
+    const r = rg.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  const linkOf = (el) => (el.closest && el.closest('a[href]') && el.closest('a[href]').getAttribute('href')) || null;
+
+  // 글 덩이 만들기: 글자와 링크 구간을 함께 모은다
+  const textOf = (el, cs) => {
+    let text = '';
+    const links = [];
+    const walk = (node) => {
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) {
+          const s = c.textContent.replace(/\s+/g, ' ');
+          if (!s) continue;
+          const href = linkOf(c.parentElement);
+          const start = text.length;
+          // 줄 앞 공백은 한 칸만, 앞 글이 공백이면 생략
+          const piece = text.endsWith(' ') || text === '' ? s.replace(/^ /, '') : s;
+          text += piece;
+          if (href && piece) {
+            const last = links[links.length - 1];
+            if (last && last.href === href && last.end === start) last.end = text.length;
+            else links.push({ start, end: text.length, href });
+          }
+        } else if (c.nodeType === 1) {
+          if (c.tagName === 'BR') { text = text.replace(/ $/, '') + '\n'; continue; }
+          walk(c);
+        }
+      }
+    };
+    walk(el);
+    text = text.replace(/ +\n/g, '\n').replace(/\n +/g, '\n').trim();
+    if (cs.textTransform === 'uppercase') text = text.toUpperCase();
+    if (cs.textTransform === 'lowercase') text = text.toLowerCase();
+    return { text, links };
+  };
+
+  const fontOf = (cs) => {
+    const size = parseFloat(cs.fontSize) || 16;
+    const lh = cs.lineHeight === 'normal' ? size * 1.4 : parseFloat(cs.lineHeight) || size * 1.4;
+    return {
+      size: Math.round(size * 100) / 100,
+      weight: parseInt(cs.fontWeight, 10) || 400,
+      color: hex(cs.color) || '#000000',
+      lh: Math.round(lh * 100) / 100,
+      ls: parseFloat(cs.letterSpacing) || 0,
+      align: cs.textAlign === 'center' ? 'center' : cs.textAlign === 'right' || cs.textAlign === 'end' ? 'right' : 'left',
+    };
+  };
+
+  const visualBox = (cs) => {
+    const fill = hex(cs.backgroundColor);
+    const bgImg = cs.backgroundImage && cs.backgroundImage !== 'none' ? cs.backgroundImage : null;
+    const bw = parseFloat(cs.borderTopWidth) || 0;
+    const stroke = bw > 0 && cs.borderTopStyle !== 'none' ? hex(cs.borderTopColor) : null;
+    return { fill, stroke, bw, bgImg };
+  };
+
+  const build = (el) => {
+    if (SKIP.has(el.tagName)) {
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') counts.skipped += 1;
+      return null;
+    }
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return null;
+    const rect = box(el);
+    if (rect.w < 1 || rect.h < 1) return null;
+    const href = el.tagName === 'A' ? el.getAttribute('href') : null;
+    if (href) counts.links += 1;
+    const name = el.getAttribute('aria-label') || el.id || el.className && String(el.className).split(' ')[0] || el.tagName.toLowerCase();
+    if (el.tagName === 'IMG') {
+      counts.images += 1;
+      return { k: 'image', name: el.getAttribute('alt') || 'photo', rect, src: el.getAttribute('src') || '', href };
+    }
+    const vb = visualBox(cs);
+    if (vb.bgImg && /url\(/.test(vb.bgImg)) {
+      counts.images += 1;
+      const src = (vb.bgImg.match(/url\(["']?([^"')]+)/) || [])[1] || '';
+      return { k: 'image', name: 'background photo', rect, src, href, radius: parseFloat(cs.borderTopLeftRadius) || 0 };
+    }
+    if (vb.bgImg && /gradient/.test(vb.bgImg)) counts.gradients += 1;
+    const radius = parseFloat(cs.borderTopLeftRadius) || 0;
+    const pad = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((v) => parseFloat(v) || 0);
+    const kids = [];
+    // 줄 안 글(인라인만 있는 덩이) → 글 노드
+    const flexy = /flex|grid/.test(cs.display);
+    const inlineOnly = !flexy && [...el.children].every((c) => INLINE.has(c.tagName) && !SKIP.has(c.tagName) && getComputedStyle(c).display.startsWith('inline'));
+    const hasText = el.textContent.trim().length > 0;
+    if (hasText && inlineOnly) {
+      const { text, links } = textOf(el, cs);
+      if (text) {
+        counts.texts += 1;
+        const inner = { x: rect.x + pad[3], y: rect.y + pad[0], w: rect.w - pad[1] - pad[3], h: rect.h - pad[0] - pad[2] };
+        const tnode = { k: 'text', name: text.slice(0, 16), rect: vb.fill || vb.stroke ? inner : rect, text, font: fontOf(cs), links };
+        if (!vb.fill && !vb.stroke) return { ...tnode, href: href && !links.length ? href : null };
+        // 칸 색이 있는 글: 칸 + 글 한 개
+        // 링크 칸이면 링크는 칸(OpenUrl)에만 둔다 (글 안 링크 중복 방지)
+        if (href) tnode.links = [];
+        kids.push(tnode);
+        return { k: 'frame', name, rect, fill: vb.fill, stroke: vb.stroke, radius, kids, href: href };
+      }
+    }
+    // 글이 섞인 덩이 (글 + 블록 자식)
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3) {
+        const s = n.textContent.replace(/\s+/g, ' ').trim();
+        if (!s) continue;
+        counts.texts += 1;
+        kids.push({ k: 'text', name: s.slice(0, 16), rect: rectOfRange(n), text: s, font: fontOf(cs), links: [] });
+      } else if (n.nodeType === 1) {
+        const child = build(n);
+        if (child) kids.push(child);
+      }
+    }
+    if (!kids.length && !vb.fill && !vb.stroke) return null;
+    if (!kids.length) return { k: 'rect', name, rect, fill: vb.fill, stroke: vb.stroke, radius, href: href || null };
+    return { k: 'frame', name, rect, fill: vb.fill, stroke: vb.stroke, radius, kids, href: href || null };
+  };
+
+  const rootRect = box(rootEl);
+  const cs = getComputedStyle(rootEl);
+  const bg = hex(cs.backgroundColor);
+  const tree = build(rootEl) || { k: 'frame', name: 'section', rect: rootRect, kids: [] };
+  // 루트는 항상 프레임 (섹션 바탕색은 여기 fill 로)
+  if (tree.k !== 'frame') tree.k = 'frame';
+  if (!tree.fill && bg) tree.fill = bg;
+  // 원본 셈은 따로 센다: 글 있는 요소·사진·링크를 DOM 에서 바로 센다 (변환 결과와 비교용)
+  const domCount = {
+    // 글 덩이 = 글이 있는 가장 안쪽 블록 (인라인 조각 B·SPAN 은 한 덩이로 센다)
+    texts: [...rootEl.querySelectorAll('*')].filter((el) => !SKIP.has(el.tagName) && el.textContent.trim() && getComputedStyle(el).display !== 'none' && getComputedStyle(el).display !== 'inline' && ![...el.querySelectorAll('*')].some((d) => getComputedStyle(d).display !== 'inline' && !SKIP.has(d.tagName) && d.textContent.trim())).length,
+    images: [...rootEl.querySelectorAll('img')].filter((el) => getComputedStyle(el).display !== 'none').length,
+    links: [...rootEl.querySelectorAll('a[href]')].filter((el) => getComputedStyle(el).display !== 'none').length,
+  };
+  return { tree, counts, domCount };
+}

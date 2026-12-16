@@ -1,0 +1,119 @@
+// 부품 트리를 figcraft 명령으로 조립한다 (SVG 가져오기 안 씀 → auto layout 이 살아 있다).
+// exec(cmd, params) 는 figcraft.execute 와 같은 모양이다. 패널과 시험 스크립트가 같은 함수를 쓴다.
+//   글 → text.create + node.set(고정 폭) + text.style(hyperlink)
+//   칸·프레임 → frame.create / shape.rectangle (+ 링크는 proto.interaction.add 의 openUrl)
+//   사진 → file.import(base64) + node.set(크기)
+// 명령 하나가 실패해도 나머지는 계속 넣고, 실패 목록을 돌려준다.
+
+const FONT = 'Pretendard';
+
+/** 가져온 사진 바이트를 base64 로 (loadImage 는 src → Uint8Array 또는 base64 문자열) */
+const hasHref = (u) => typeof u === 'string' && u.trim() !== '';
+
+/**
+ * part: layout.js 의 sectionPart 결과. parent: 넣을 프레임 id.
+ * opts.loadImage(src) → base64 문자열 (없으면 사진은 넣지 않는다).
+ * 돌려주는 값: { id, stats: {frames, rects, texts, images, links}, failures: [{ name, cmd, reason }] }
+ */
+export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage } = {}) {
+  const stats = { frames: 0, rects: 0, texts: 0, images: 0, links: 0 };
+  const failures = [];
+  const run = async (cmd, params, name) => {
+    try {
+      return await exec(cmd, params);
+    } catch (e) {
+      failures.push({ name, cmd, reason: String(e?.message ?? e).slice(0, 200) });
+      return null;
+    }
+  };
+
+  const linkCmd = async (id, href, name) => {
+    if (!hasHref(href)) return;
+    const r = await run('proto.interaction.add', { id, action: { type: 'openUrl', url: href, openInNewTab: true } }, name);
+    if (r) stats.links += 1;
+  };
+
+  const place = async (node, parentId, px, py) => {
+    if (node.k === 'frame') {
+      const props = { sizingH: node.sizingH ?? 'fixed', sizingV: node.sizingV ?? 'fixed' };
+      if (node.fill) props.fill = node.fill;
+      if (node.stroke) props.stroke = node.stroke;
+      if (node.radius) props.cornerRadius = node.radius;
+      if (node.layout) {
+        props.layout = node.layout.mode;
+        props.gap = node.layout.gap;
+        props.padding = node.layout.pad;
+      }
+      const made = await run('frame.create', { parent: parentId, x: px, y: py, width: node.w, height: node.h, name: node.name, props }, node.name);
+      if (!made?.id) return;
+      stats.frames += 1;
+      await linkCmd(made.id, node.href, node.name);
+      for (const kid of node.kids ?? []) await place(kid, made.id, kid.x ?? 0, kid.y ?? 0);
+      return;
+    }
+    if (node.k === 'rect') {
+      const props = {};
+      if (node.fill) props.fill = node.fill;
+      if (node.stroke) props.stroke = node.stroke;
+      if (node.radius) props.cornerRadius = node.radius;
+      const made = await run('shape.rectangle', { parent: parentId, x: px, y: py, width: node.w, height: node.h, props }, node.name);
+      if (!made?.id) return;
+      stats.rects += 1;
+      await linkCmd(made.id, node.href, node.name);
+      return;
+    }
+    if (node.k === 'text') {
+      const f = node.font ?? {};
+      const props = {
+        fontFamily: FONT,
+        fontSize: f.size,
+        fontWeight: f.weight,
+        fill: f.color,
+        lineHeight: f.lh,
+        letterSpacing: f.ls || 0,
+        textAlign: f.align ?? 'left',
+      };
+      const made = await run('text.create', { parent: parentId, text: node.text, x: px, y: py, props }, node.name);
+      if (!made?.id) return;
+      stats.texts += 1;
+      // 고정 폭: 줄이 바뀌는 높이는 글이 정한다 (390 으로 줄이면 자연스럽게 줄바꿈)
+      await run('node.set', { id: made.id, props: { sizingH: node.sizingH === 'fill' ? 'fill' : 'fixed', width: node.w, textAutoResize: 'height' } }, node.name);
+      for (const l of node.links ?? []) {
+        if (!hasHref(l.href)) continue;
+        const r = await run('text.style', { id: made.id, start: l.start, end: l.end, hyperlink: l.href }, node.name);
+        if (r) stats.links += 1;
+      }
+      return;
+    }
+    if (node.k === 'image') {
+      if (!loadImage) return;
+      let data;
+      try { data = await loadImage(node.src); } catch (e) { failures.push({ name: node.name, cmd: 'loadImage', reason: String(e?.message ?? e) }); return; }
+      if (!data) return;
+      const made = await run('file.import', { data, name: node.src.split('/').pop() || 'photo.jpg', x: px, y: py }, node.name);
+      if (!made?.id) return;
+      await run('node.reparent', { ids: [made.id], parent: parentId }, node.name);
+      stats.images += 1;
+      await run('node.set', { id: made.id, props: { sizingH: 'fixed', sizingV: 'fixed', width: node.w, height: node.h, ...(node.radius ? { cornerRadius: node.radius } : {}) } }, node.name);
+      await linkCmd(made.id, node.href, node.name);
+    }
+  };
+
+  await place({ ...part, k: 'frame' }, parent, x, y);
+  return { stats, failures };
+}
+
+/** 부품 트리 안의 글·사진·링크 수 (원본 셈과 비교할 때 쓴다) */
+export function countPart(node, acc = { texts: 0, images: 0, links: 0, frames: 0, rects: 0 }) {
+  if (!node) return acc;
+  if (node.k === 'text') {
+    acc.texts += 1;
+    acc.links += (node.links ?? []).filter((l) => hasHref(l.href)).length;
+  }
+  if (node.k === 'image') acc.images += 1;
+  if (node.k === 'frame') acc.frames += 1;
+  if (node.k === 'rect') acc.rects += 1;
+  if (hasHref(node.href) && (node.k === 'frame' || node.k === 'rect' || node.k === 'image')) acc.links += 1;
+  for (const k of node.kids ?? []) countPart(k, acc);
+  return acc;
+}
