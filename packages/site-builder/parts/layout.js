@@ -107,23 +107,73 @@ function frameNode(raw, opts) {
   ].map((v) => Math.max(0, v));
   const gap = gapOf(children, mode);
   const innerW = inner.w - pad[1] - pad[3];
+  const align = alignOf(children, mode, inner, pad);
   const kidsOut = children.map((c) => {
     if (c.synthetic) {
       const row = frameNode({ rect: c.rect, kids: c.kids }, opts);
       return { k: 'frame', name: '줄', w: r1(c.rect.w), h: r1(c.rect.h), sizingH: 'fill', sizingV: 'hug', layout: row.layout, kids: row.kids };
     }
     const part = toPart(c, opts);
-    if (mode === 'vertical' && c.rect.w >= innerW * 0.97) part.sizingH = 'fill';
+    part.sizingH = sizeH(c, part, mode, innerW);
+    delete part.canHug;
     if (part.k === 'frame' && part.layout) part.sizingV = 'hug';
     if (part.k === 'text') part.sizingV = 'hug';
     return part;
   });
-  return { layout: { mode, gap, pad }, kids: kidsOut };
+  // 자식 중 줄 폭을 채우는 칸이 있으면 이 칸은 자기 폭을 자식이 정하지 못한다 → 감싸기(hug) 금지
+  const canHug = kidsOut.every((k) => k.sizingH !== 'fill');
+  return { layout: { mode, gap, pad, align }, kids: kidsOut, canHug };
+}
+
+/** 글이 한 줄인가 (줄 바꿈 없이 한 줄 높이) */
+export function isSingleLine(node) {
+  if (node.k !== 'text' || (node.text ?? '').includes('\n')) return false;
+  const lh = node.font?.lh || (node.font?.size ?? 16) * 1.4;
+  return node.rect.h <= lh * 1.6;
+}
+
+/**
+ * 칸의 가로 크기 규칙 (390 에 유리하게: 고정 폭은 최소로)
+ *  - 세로 줄에서 줄 폭을 꽉 채우는 칸 → fill
+ *  - 한 줄 글 → hug (줄 바꿈 없이 글 폭만큼). 다만 꽉 찬 칸에 있는 글은 fill 로 두어 가운데 정렬이 살게 한다.
+ *  - 그 밖의 프레임(자식이 폭을 정하는 것) → hug, 절대 배치 프레임·사진·도형은 고정
+ *  - 여러 줄 글 → 줄 폭 고정 (글이 줄을 바꾸게)
+ */
+export function sizeH(c, part, mode, innerW) {
+  const full = mode === 'vertical' && c.rect.w >= innerW * 0.97;
+  if (part.k === 'text') {
+    if (isSingleLine(c)) return full ? 'fill' : 'hug';
+    return full ? 'fill' : 'fixed';
+  }
+  if (part.k === 'frame') {
+    if (full) return 'fill';
+    return part.layout && part.canHug ? 'hug' : 'fixed';
+  }
+  return full ? 'fill' : 'fixed';
+}
+
+/** 가운데 맞춤 추정: 자식들의 가운데가 칸의 가운데에 모이면 center (원본이 가운데 정렬) */
+export function alignOf(children, mode, inner, pad) {
+  const out = { main: 'min', cross: 'min' };
+  const TOL = 4;
+  const cx = inner.x + inner.w / 2, cy = inner.y + inner.h / 2;
+  const items = children.map((c) => c.rect);
+  const ex = ext(children);
+  if (mode === 'vertical') {
+    if (items.every((r) => Math.abs(r.x + r.w / 2 - cx) <= TOL) && items.some((r) => r.w < inner.w - pad[1] - pad[3] - 2 * TOL)) out.cross = 'center';
+    if (Math.abs(pad[0] - pad[2]) <= TOL && inner.h - ex.h > 2 * TOL) out.main = 'center';
+  } else {
+    const maxH = Math.max(...items.map((r) => r.h));
+    if (items.every((r) => Math.abs(r.y + r.h / 2 - cy) <= TOL) && inner.h > maxH + 2 * TOL) out.cross = 'center';
+    if (Math.abs(pad[3] - pad[1]) <= TOL && inner.w - ex.w > 2 * TOL) out.main = 'center';
+  }
+  return out;
 }
 
 /** 섹션 하나를 부품 트리로. 가로 1440 고정, 높이는 내용만큼(hug). */
 export function sectionPart(raw, name, opts = {}) {
   const root = toPart({ ...raw, k: 'frame', name, rect: { ...raw.rect, w: opts.width ?? raw.rect.w } }, opts);
   // 섹션은 페이지 틀 폭을 따른다 (틀을 390 으로 줄이면 섹션도 줄어든다)
+  delete root.canHug;
   return { ...root, sizingH: 'fill', sizingV: 'hug', name };
 }

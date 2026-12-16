@@ -36,13 +36,16 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage }
   const place = async (node, parentId, px, py) => {
     if (node.k === 'frame') {
       const props = { sizingH: node.sizingH ?? 'fixed', sizingV: node.sizingV ?? 'fixed' };
-      if (node.fill) props.fill = node.fill;
+      // 배경이 없으면 채우기를 비운다 (frame.create 는 기본 흰 채우기를 준다)
+      props.fills = node.fill ? [node.fill] : [];
       if (node.stroke) props.stroke = node.stroke;
       if (node.radius) props.cornerRadius = node.radius;
       if (node.layout) {
         props.layout = node.layout.mode;
         props.gap = node.layout.gap;
         props.padding = node.layout.pad;
+        if (node.layout.align?.main && node.layout.align.main !== 'min') props.mainAlign = node.layout.align.main;
+        if (node.layout.align?.cross && node.layout.align.cross !== 'min') props.crossAlign = node.layout.align.cross;
       }
       const made = await run('frame.create', { parent: parentId, x: px, y: py, width: node.w, height: node.h, name: node.name, props }, node.name);
       if (!made?.id) return;
@@ -52,8 +55,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage }
       return;
     }
     if (node.k === 'rect') {
-      const props = {};
-      if (node.fill) props.fill = node.fill;
+      const props = { fills: node.fill ? [node.fill] : [] };
       if (node.stroke) props.stroke = node.stroke;
       if (node.radius) props.cornerRadius = node.radius;
       const made = await run('shape.rectangle', { parent: parentId, x: px, y: py, width: node.w, height: node.h, props }, node.name);
@@ -77,7 +79,13 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage }
       if (!made?.id) return;
       stats.texts += 1;
       // 고정 폭: 줄이 바뀌는 높이는 글이 정한다 (390 으로 줄이면 자연스럽게 줄바꿈)
-      await run('node.set', { id: made.id, props: { sizingH: node.sizingH === 'fill' ? 'fill' : 'fixed', width: node.w, textAutoResize: 'height' } }, node.name);
+      // 한 줄 글은 글 폭만큼(줄 안 바뀜), 칸을 채우는 글은 칸 폭, 여러 줄 글은 줄 폭을 고정하고 높이는 글이 정한다
+      const sizing = node.sizingH === 'hug'
+        ? { sizingH: 'hug', textAutoResize: 'widthAndHeight' }
+        : node.sizingH === 'fill'
+          ? { sizingH: 'fill', textAutoResize: 'height' }
+          : { sizingH: 'fixed', width: node.w, textAutoResize: 'height' };
+      await run('node.set', { id: made.id, props: sizing }, node.name);
       for (const l of node.links ?? []) {
         if (!hasHref(l.href)) continue;
         const r = await run('text.style', { id: made.id, start: l.start, end: l.end, hyperlink: l.href }, node.name);
