@@ -1,0 +1,226 @@
+[full] == c18
+[full] 상단메뉴: 넣었어요
+[full] 메인배너: 넣었어요
+[full] 슬로건띠: 넣었어요
+[full] 특장점: 넣었어요
+[full] 푸터: 넣었어요
+[full] 주소: http://fakeacademyc18.localhost:54765
+[full] 넘치는 요소:
+DIV 1440 peiji  
+    
+        
+     
+DIV 1440 sangdanmenyu  
+        
+          
+DIV 1164 nav-in  
+            
+      
+DIV 828 fold-home-12  
+                홈
+ 
+P 45 hom  홈
+A 13 null  홈
+P 89 hagweon-sogae  학원 소개
+A 57 null  학원 소개
+P 117 gangsa-keorikyulreom  강사·커리큘럼
+A 85 null  강사·커리큘럼
+P 117 siganpyo-sugangryo  시간표·수강료
+A 85 null  시간표·수강료
+[full] orig1440 {"chars":365,"images":3,"broken":0,"links":11,"svgs":3,"scrollWidth":1440,"clientWidth":1440,"logoX":205.6}
+[full] orig390 {"chars":333,"images":3,"broken":0,"links":11,"svgs":4,"scrollWidth":390,"clientWidth":390,"logoX":65.6}
+[full] pub1440 {"chars":365,"images":6,"broken":0,"links":17,"svgs":0,"scrollWidth":1440,"clientWidth":1440,"logoX":204}
+[full] pub390 {"chars":334,"images":6,"broken":0,"links":17,"svgs":0,"scrollWidth":390,"clientWidth":390,"logoX":66}
+[full] 페이지 오류: console: Access to fetch at 'http://fakeacademyc18.localhost:54765/' from origin 'http://127.0.0.1:54765' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. | console: Failed to load resource: net::ERR_FAILED
+[full] == c01
+[full] 상단메뉴: 넣었어요
+[full] 메인배너: 넣었어요
+[full] 강사소개: 넣었어요
+[full] 공지소식: 넣었어요
+[full] 푸터: 넣었어요
+[full] 주소: http://fakeacademyc01.localhost:54765
+[full] 넘치는 요소:
+DIV 1440 peiji  
+    
+        
+     
+DIV 1440 sangdanmenyu  
+        
+          
+DIV 1160 n5-row  
+            
+      
+DIV 729 ju-menyu  
+                
+  
+A 58 a-2  
+                   
+P 58 hagweon-sogae  학원 소개
+A 84 a-3  
+                   
+P 84 gangsa-keorikyulreom  강사·커리큘럼
+A 84 a-4  
+                   
+P 84 siganpyo-sugangryo  시간표·수강료
+A 84 a-5  
+                   
+P 84 sangdam-osineungil  상담·오시는길
+[full] orig1440 {"chars":298,"images":2,"broken":0,"links":10,"svgs":0,"scrollWidth":1440,"clientWidth":1440,"logoX":205.6}
+[full] orig390 {"chars":243,"images":2,"broken":0,"links":10,"svgs":1,"scrollWidth":390,"clientWidth":390,"logoX":65}
+[full] pub1440 {"chars":298,"images":3,"broken":0,"links":18,"svgs":0,"scrollWidth":1440,"clientWidth":1440,"logoX":206}
+[full] pub390 {"chars":257,"images":3,"broken":0,"links":18,"svgs":0,"scrollWidth":390,"clientWidth":390,"logoX":66}
+[full] 페이지 오류: console: Access to fetch at 'http://fakeacademyc01.localhost:54765/' from origin 'http://127.0.0.1:54765' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. | console: Failed to load resource: net::ERR_FAILED
+[full] == c05
+[full] 상단메뉴: 넣었어요
+[full] 메인배너: 넣었어요
+[full] 특장점: 넣었어요
+[full] 합격실적: 넣었어요
+[full] 푸터: 넣었어요
+[full] 주소: http://fakeacademyc05.localhost:54765
+[full] 넘치는 요소:
+DIV 1440 peiji  
+    
+        
+     
+DIV 1440 sangdanmenyu  
+        
+          
+DIV 1160 nav-in  
+            
+      
+DIV 772 fold-home-1  
+                홈
+ 
+P 79 hagweon-sogae  학원 소개
+P 107 gangsa-keorikyulreom  강사·커리큘럼
+A 87 null  강사·커리큘럼
+P 107 siganpyo-sugangryo  시간표·수강료
+A 87 null  시간표·수강료
+P 107 sangdam-osineungil  상담·오시는길
+A 87 null  상담·오시는길
+P 74 gongji-jaryosil  공지·자료실
+[full] orig1440 {"chars":430,"images":5,"broken":0,"links":18,"svgs":3,"scrollWidth":1440,"clientWidth":1440,"logoX":205.6}
+[full] orig390 {"chars":398,"images":5,"broken":0,"links":18,"svgs":4,"scrollWidth":390,"clientWidth":390,"logoX":65.6}
+[full] pub1440 {"chars":430,"images":8,"broken":0,"links":24,"svgs":0,"scrollWidth":1440,"clientWidth":1440,"logoX":206}
+[full] pub390 {"chars":399,"images":8,"broken":0,"links":24,"svgs":0,"scrollWidth":390,"clientWidth":390,"logoX":66}
+[full] 페이지 오류: console: Access to fetch at 'http://fakeacademyc05.localhost:54765/' from origin 'http://127.0.0.1:54765' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. | console: Failed to load resource: net::ERR_FAILED
+[full] == c12
+[full] 상단메뉴: 넣었어요
+[full] 메인배너: 넣었어요
+[full] 상담신청: 넣었어요
+[full] 공지소식: 넣었어요
+[full] 푸터: 넣었어요
+[full] 주소: http://fakeacademyc12.localhost:54765
+[full] 넘치는 요소:
+DIV 1440 peiji  
+    
+        
+     
+DIV 1440 sangdanmenyu  
+        
+          
+DIV 1160 nav-in  
+            
+      
+DIV 772 fold-home-1  
+                홈
+ 
+P 79 hagweon-sogae  학원 소개
+P 107 gangsa-keorikyulreom  강사·커리큘럼
+A 87 null  강사·커리큘럼
+P 107 siganpyo-sugangryo  시간표·수강료
+A 87 null  시간표·수강료
+P 107 sangdam-osineungil  상담·오시는길
+A 87 null  상담·오시는길
+P 74 gongji-jaryosil  공지·자료실
+[full] orig1440 {"chars":546,"images":3,"broken":0,"links":26,"svgs":0,"scrollWidth":1440,"clientWidth":1440,"logoX":205.6}
+[full] orig390 {"chars":514,"images":3,"broken":0,"links":26,"svgs":1,"scrollWidth":390,"clientWidth":390,"logoX":65.6}
+[full] pub1440 {"chars":546,"images":3,"broken":0,"links":32,"svgs":0,"scrollWidth":1440,"clientWidth":1440,"logoX":206}
+[full] pub390 {"chars":515,"images":3,"broken":0,"links":32,"svgs":0,"scrollWidth":390,"clientWidth":390,"logoX":66}
+[full] 페이지 오류: console: Access to fetch at 'http://fakeacademyc12.localhost:54765/' from origin 'http://127.0.0.1:54765' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. | console: Failed to load resource: net::ERR_FAILED
+[full] == mint
+[full] 상단메뉴: 넣었어요
+[full] 메인배너: 넣었어요
+[full] 학원소개: 넣었어요
+[full] 커리큘럼: 넣었어요
+[full] 입학절차: 넣었어요
+[full] 강사소개: 넣었어요
+[full] 갤러리: 넣었어요
+[full] 후기: 넣었어요
+[full] 공지소식: 넣었어요
+[full] 상담신청: 넣었어요
+[full] 지도: 넣었어요
+[full] 푸터: 넣었어요
+[full] 주소: http://fakeacademymint.localhost:54765
+[full] 넘치는 요소:
+DIV 1440 peiji  
+    
+        
+     
+DIV 1440 sangdanmenyu  
+        
+          
+DIV 1160 nav-in  
+            
+      
+DIV 540 jul  
+                
+  
+DIV 113 a-logo  
+                   
+DIV 36 logo  
+                   
+DIV 36 rectangle  
+DIV 17 vector  
+                   
+IMG 17 vector-asset  
+DIV 10 vector-2  
+                   
+IMG 12 vector-2-asset  
+P 66 saebomhagweon  새봄학원
+[full] orig1440 {"chars":795,"images":8,"broken":0,"links":15,"svgs":4,"scrollWidth":1440,"clientWidth":1440,"logoX":707.8}
+[full] orig390 {"chars":763,"images":8,"broken":0,"links":15,"svgs":5,"scrollWidth":390,"clientWidth":390,"logoX":65.6}
+[full] pub1440 {"chars":795,"images":14,"broken":0,"links":21,"svgs":0,"scrollWidth":1440,"clientWidth":1440,"logoX":709.5}
+[full] pub390 {"chars":764,"images":14,"broken":0,"links":21,"svgs":0,"scrollWidth":390,"clientWidth":390,"logoX":66}
+[full] 페이지 오류: console: Access to fetch at 'http://fakeacademymint.localhost:54765/' from origin 'http://127.0.0.1:54765' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. | console: Failed to load resource: net::ERR_FAILED
+[full] == black
+[full] 상단메뉴: 넣었어요
+[full] 메인배너: 넣었어요
+[full] 방법공식: 넣었어요
+[full] 숫자띠: 넣었어요
+[full] 슬로건띠: 넣었어요
+[full] 커리큘럼: 넣었어요
+[full] 특장점: 넣었어요
+[full] 상담신청: 넣었어요
+[full] 지도: 넣었어요
+[full] 푸터: 넣었어요
+[full] 주소: http://fakeacademyblack.localhost:54765
+[full] 넘치는 요소:
+DIV 1440 peiji  
+    
+        
+     
+DIV 1440 sangdanmenyu  
+        
+          
+DIV 1164 nav-in  
+            
+      
+DIV 828 fold-home-13  
+                홈
+ 
+P 45 hom  홈
+A 13 null  홈
+P 89 hagweon-sogae  학원 소개
+A 57 null  학원 소개
+P 117 gangsa-keorikyulreom  강사·커리큘럼
+A 85 null  강사·커리큘럼
+P 117 siganpyo-sugangryo  시간표·수강료
+A 85 null  시간표·수강료
+[full] orig1440 {"chars":1103,"images":1,"broken":0,"links":16,"svgs":8,"scrollWidth":1440,"clientWidth":1440,"logoX":205.6}
+[full] orig390 {"chars":1071,"images":1,"broken":0,"links":16,"svgs":9,"scrollWidth":390,"clientWidth":390,"logoX":65.6}
+[full] pub1440 {"chars":1103,"images":10,"broken":0,"links":24,"svgs":0,"scrollWidth":1440,"clientWidth":1440,"logoX":204}
+[full] pub390 {"chars":1072,"images":10,"broken":0,"links":24,"svgs":0,"scrollWidth":390,"clientWidth":390,"logoX":66}
+[full] 페이지 오류: console: Access to fetch at 'http://fakeacademyblack.localhost:54765/' from origin 'http://127.0.0.1:54765' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource. | console: Failed to load resource: net::ERR_FAILED
+[full] 끝
+EXIT=0

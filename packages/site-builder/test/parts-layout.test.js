@@ -60,9 +60,26 @@ test('세로 칸 안에서 떨어진 묶음 칸(머리글 로고)은 여백 줄�
   const wrap = part.kids[0];
   assert.equal(wrap.name, '줄');
   assert.equal(wrap.layout.mode, 'horizontal');
-  assert.equal(wrap.layout.pad[3], 212);
+  // 여백 대신 줄 가운데 맞춤: 로고는 줄 폭 가운데(원본 x 662 근처)에 놓인다
+  assert.equal(wrap.layout.pad[1], 0);
+  assert.equal(wrap.layout.pad[3], 0);
+  assert.equal(wrap.layout.align.main, 'center');
   assert.equal(wrap.kids[0].name, 'a-logo');
   assert.equal(wrap.kids[0].sizingH, 'hug');
+});
+
+test('가로 한 줄 머리글은 좌우 여백을 두지 않고 안쪽 줄이 여백을 가진다 (휴대폰에서 로고 이중 여백 방지)', () => {
+  // 데스크톱 상단메뉴: 바깥 좌우 140 여백, 안쪽 줄(nav-in)은 가운데
+  const navIn = { k: 'frame', name: 'nav-in', rect: box(140, 16, 1160, 72), kids: [
+    text(160, 30, 100, 30, '새봄학원'),
+    text(1000, 30, 100, 30, '소개'),
+  ] };
+  const root = { k: 'frame', name: '상단메뉴', rect: box(0, 0, 1440, 104), kids: [navIn] };
+  const part = sectionPart(root, '상단메뉴', { width: 1440, header: true });
+  assert.equal(part.layout.mode, 'horizontal');
+  assert.equal(part.layout.pad[1], 0);
+  assert.equal(part.layout.pad[3], 0);
+  assert.equal(part.layout.align.main, 'center');
 });
 
 test('서로 겹치는 칸은 절대 배치(layout 없음, x·y 유지)', () => {

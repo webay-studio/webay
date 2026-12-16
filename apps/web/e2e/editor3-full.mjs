@@ -4,7 +4,7 @@
 // 디자인마다 /editor3 를 새로 열고, 부품 넣기 → 올리기 → 주소 열기 → 원본과 비교(390·1440)를 한다.
 // 결과: <SHOTS>/<디자인>-result.json (글·사진·링크 수, 넘침), 캡처는 <디자인>-… 이름으로 쌓인다.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync } from 'node:fs';
 import { mkdtemp, rm, readFile, writeFile, mkdir, readdir, copyFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -65,6 +65,12 @@ async function renderOriginal(dir, DESIGN) {
 }
 
 assert.ok(existsSync(path.join(WEB, 'public/figcraft/index.html')), 'figcraft 빌드가 없어요 (fetch-figcraft.sh)');
+// 빌드가 오래되어 file.exportSiteHtml 명령이 없으면 올리기가 항상 실패한다 → 미리 알린다
+{
+  const wasm = (await readdir(path.join(WEB, 'public/figcraft'))).find((f) => f.endsWith('.wasm'));
+  assert.ok(wasm && (await readFile(path.join(WEB, 'public/figcraft', wasm))).includes('exportSiteHtml'),
+    "figcraft 빌드에 file.exportSiteHtml 명령이 없어요. ./scripts/fetch-figcraft.sh '~/t266/export/dist/web' 로 다시 가져오세요.");
+}
 const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const dataDir = await mkdtemp(path.join(tmpdir(), 'webay-full-'));
@@ -72,7 +78,10 @@ const env = { ...process.env, STORE: 'file', WEBAY_DATA_DIR: dataDir, WEBAY_FAKE
 delete env.VERCEL;
 delete env.VERCEL_TOKEN;
 delete env.VERCEL_PROJECT_ID;
-const next = spawn(path.join(WEB, 'node_modules/.bin/next'), ['dev', '-p', String(PORT)], { cwd: WEB, env, stdio: 'ignore', detached: true });
+// 서버 출력(오류 기록 포함)은 <SHOTS>/next.log 에 남긴다
+mkdirSync(SHOTS, { recursive: true });
+const nextLog = openSync(path.join(SHOTS, 'next.log'), 'w');
+const next = spawn(path.join(WEB, 'node_modules/.bin/next'), ['dev', '-p', String(PORT)], { cwd: WEB, env, stdio: ['ignore', nextLog, nextLog], detached: true });
 let browser;
 
 try {
@@ -94,6 +103,7 @@ try {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
     await page.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('iframe')?.contentWindow?.figcraft, null, { timeout: 120000 });
     await sleep(3000);
@@ -115,10 +125,19 @@ try {
 
     await page.fill('input[aria-label="주소 이름"]', `${SLUG}${DESIGN}`);
     await page.getByRole('button', { name: '올리기' }).click();
-    await page.waitForSelector('header a[href^="http"]', { timeout: 120000 }).catch(async (e) => {
-      log(`올리기 상태: ${await page.locator('header [role="status"]').textContent()}`);
-      throw e;
-    });
+    // 상태 글은 두 개(저장 상태·올리기 상태)가 같은 자리에 있을 수 있어 마지막 것(올리기 상태)을 본다
+    const noteText = () => page.locator('header [role="status"]').last().textContent();
+    // 주소가 나오거나 실패 문장이 나올 때까지 기다린다 (실패하면 바로 멈춘다)
+    await page.waitForFunction(() => {
+      if (document.querySelector('header a[href^="http"]')) return true;
+      const last = [...document.querySelectorAll('header [role="status"]')].pop();
+      return /못했|문제/.test(last?.textContent ?? '');
+    }, null, { timeout: 120000 });
+    if (!(await page.locator('header a[href^="http"]').count())) {
+      log(`올리기 실패: ${await noteText()}`);
+      if (errors.length) log(`브라우저 오류: ${errors.join(' | ')}`);
+      throw new Error('올리기 실패');
+    }
     const link = await page.getAttribute('header a[href^="http"]', 'href');
     log(`주소: ${link}`);
     await page.screenshot({ path: path.join(SHOTS, `editor3-published-${DESIGN}-1440.png`) });
