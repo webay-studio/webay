@@ -140,7 +140,8 @@ export function isSingleLine(node) {
  *  - 여러 줄 글 → 줄 폭 고정 (글이 줄을 바꾸게)
  */
 export function sizeH(c, part, mode, innerW) {
-  const full = mode === 'vertical' && c.rect.w >= innerW * 0.97;
+  // 글은 가로 줄 안에서도 칸 폭을 채울 수 있다: 원본 글 상자가 칸만큼 넓으면(가운데 맞춤 글) 칸을 채워 가운데에 둔다
+  const full = (mode === 'vertical' || part.k === 'text') && c.rect.w >= innerW * 0.97;
   if (part.k === 'text') {
     if (isSingleLine(c)) return full ? 'fill' : 'hug';
     return full ? 'fill' : 'fixed';

@@ -8,14 +8,20 @@ export function extractSection(arg) {
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'LINK', 'META', 'INPUT', 'TEXTAREA', 'SELECT', 'IFRAME', 'PICTURE', 'SOURCE', 'VIDEO', 'CANVAS']);
   const INLINE = new Set(['A', 'SPAN', 'STRONG', 'B', 'I', 'SMALL', 'BR', 'SUP', 'SUB', 'MARK', 'CODE', 'U', 'S', 'EM']);
   const counts = { texts: 0, images: 0, links: 0, skipped: 0, gradients: 0, icons: 0 };
-  const hex = (c) => {
-    const m = c && c.match(/rgba?\(([^)]+)\)/);
+  // CSS 색 한 개 → [r,g,b,a] (rgb()/rgba() 와 Chrome 이 쓰는 color(srgb …) 둘 다)
+  const rgbaParts = (c) => {
+    const m = c && c.match(/^(rgba?|color)\(([^)]+)\)/);
     if (!m) return null;
-    const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
-    const a = p.length > 3 ? p[3] : 1;
-    if (a < 0.02) return null;
+    const t = m[2].replace(/^srgb\s+/, '').split(/[ ,/]+/).filter(Boolean).map(Number);
+    if (t.length < 3 || t.some((v) => Number.isNaN(v))) return null;
+    const k = m[1] === 'color' ? 255 : 1;
+    return [t[0] * k, t[1] * k, t[2] * k, t.length > 3 ? t[3] : 1];
+  };
+  const hex = (c) => {
+    const p = rgbaParts(c);
+    if (!p || p[3] < 0.02) return null;
     const hx = p.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase();
-    return a < 0.99 ? `#${hx}${Math.round(a * 255).toString(16).padStart(2, '0').toUpperCase()}` : `#${hx}`;
+    return p[3] < 0.99 ? `#${hx}${Math.round(p[3] * 255).toString(16).padStart(2, '0').toUpperCase()}` : `#${hx}`;
   };
   const rootEl = document.querySelector(rootSelector);
   if (!rootEl) return { error: 'no root', counts };
@@ -76,13 +82,77 @@ export function extractSection(arg) {
     };
   };
 
-  const visualBox = (cs) => {
+  // 그라데이션 색 칸: "#RRGGBBAA" (투명도 0 도 살린다)
+  const rgbaHex = (c) => {
+    const p = rgbaParts(c);
+    if (!p) return null;
+    return `#${p.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}${Math.round(p[3] * 255).toString(16).padStart(2, '0')}`.toUpperCase();
+  };
+  const r4 = (v) => Math.round(v * 10000) / 10000;
+  // 최상위 쉼표로만 나눈다 (rgb(…) 안 쉼표는 그대로)
+  const splitTop = (s) => {
+    const out = [];
+    let depth = 0, cur = '';
+    for (const ch of s) {
+      if (ch === '(') depth += 1;
+      if (ch === ')') depth -= 1;
+      if (ch === ',' && depth === 0) { out.push(cur.trim()); cur = ''; } else cur += ch;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  };
+  const DIRS = { 'to top': 0, 'to right': 90, 'to bottom': 180, 'to left': 270, 'to top right': 45, 'to right top': 45, 'to bottom right': 135, 'to right bottom': 135, 'to bottom left': 225, 'to left bottom': 225, 'to top left': 315, 'to left top': 315 };
+  // 첫 번째 선형 그라데이션을 figcraft 채우기 모양으로 (각도·색 칸·위치를 그대로 옮긴다)
+  const gradientOf = (bgImg, w, h) => {
+    const layer = splitTop(bgImg).find((l) => /^linear-gradient\(/.test(l));
+    if (!layer) return null;
+    const args = splitTop(layer.slice(layer.indexOf('(') + 1, -1));
+    let angle = 180;
+    if (/^-?[\d.]+deg$/.test(args[0] || '')) angle = parseFloat(args.shift());
+    else if (args[0] && DIRS[args[0]] !== undefined) angle = DIRS[args.shift()];
+    const stops = [];
+    for (const a of args) {
+      const c = a.match(/^(?:rgba?\([^)]*\)|color\([^)]*\))/);
+      if (!c) return null;
+      const pct = a.match(/(-?[\d.]+)%\s*$/);
+      stops.push({ color: rgbaHex(c[0]), pos: pct ? parseFloat(pct[1]) / 100 : null });
+    }
+    if (stops.length < 2 || stops.some((s) => !s.color)) return null;
+    // 위치가 없는 색 칸은 이웃 사이에 고르게 (CSS 규칙)
+    if (stops[0].pos == null) stops[0].pos = 0;
+    if (stops[stops.length - 1].pos == null) stops[stops.length - 1].pos = 1;
+    for (let i = 1; i < stops.length; i++) {
+      if (stops[i].pos != null) continue;
+      let j = i;
+      while (stops[j].pos == null) j += 1;
+      const from = stops[i - 1].pos, to = stops[j].pos;
+      for (let k = i; k < j; k++) stops[k].pos = from + ((to - from) * (k - i + 1)) / (j - i + 1);
+      i = j;
+    }
+    // 각도 → 상자 안의 시작·끝 점 (0~1 비율, CSS 선형 그라데이션 길이 규칙과 같다)
+    const rad = (angle * Math.PI) / 180;
+    const dx = Math.sin(rad), dy = -Math.cos(rad);
+    const length = Math.abs(dx) * w + Math.abs(dy) * h;
+    const ex = (dx * length) / (2 * Math.max(w, 0.001)), ey = (dy * length) / (2 * Math.max(h, 0.001));
+    return {
+      type: 'linearGradient',
+      stops: stops.map((s) => ({ position: Math.min(1, Math.max(0, s.pos)), color: s.color })),
+      from: [r4(0.5 - ex), r4(0.5 - ey)],
+      to: [r4(0.5 + ex), r4(0.5 + ey)],
+    };
+  };
+
+  const visualBox = (cs, rect) => {
     let fill = hex(cs.backgroundColor);
     const bgImg = cs.backgroundImage && cs.backgroundImage !== 'none' ? cs.backgroundImage : null;
-    // 그라데이션 배경은 부품이 아직 옮기지 못한다: 처음 색을 단색 배경으로 쓴다 (빈 칸으로 두지 않는다)
-    if (!fill && bgImg && /gradient\(/.test(bgImg)) {
-      const first = bgImg.match(/rgba?\([^)]*\)/);
-      if (first) fill = hex(first[0]);
+    // 그라데이션 배경은 figcraft 그라데이션 채우기로 옮긴다 (각도·색·위치 그대로). 해석이 안 되면 처음 색을 단색으로.
+    if (bgImg && /gradient\(/.test(bgImg)) {
+      const grad = gradientOf(bgImg, rect.w, rect.h);
+      if (grad) fill = grad;
+      else if (!fill) {
+        const first = bgImg.match(/(?:rgba?|color)\([^)]*\)/);
+        if (first) fill = hex(first[0]);
+      }
     }
     const bw = parseFloat(cs.borderTopWidth) || 0;
     const stroke = bw > 0 && cs.borderTopStyle !== 'none' ? hex(cs.borderTopColor) : null;
@@ -117,7 +187,7 @@ export function extractSection(arg) {
       counts.images += 1;
       return { k: 'image', name: el.getAttribute('alt') || 'photo', rect, src: el.getAttribute('src') || '', href };
     }
-    const vb = visualBox(cs);
+    const vb = visualBox(cs, rect);
     if (vb.bgImg && /url\(/.test(vb.bgImg)) {
       counts.images += 1;
       const src = (vb.bgImg.match(/url\(["']?([^"')]+)/) || [])[1] || '';
