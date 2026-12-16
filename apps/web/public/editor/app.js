@@ -59,11 +59,16 @@ function updateUndo() { const u = document.getElementById('undo'), r = document.
 function toast(msg) { const t = el('div', { class: 'toast' }, msg); document.body.append(t); setTimeout(() => t.remove(), 2600); }
 
 // 같은 모양의 작은 그림 칸: 블록 그림을 칸 너비에 맞춰 줄여 넣는다
-function fillThumb(th, doc, w = 1100) {
+// fill: true 면 그림 높이를 칸 높이에 맞춰 칸 전체를 채운다 (홈페이지 위쪽을 칸 높이만큼 길게 보여 준다)
+function fillThumb(th, doc, w = 1100, fill = false) {
   const f = el('iframe', { tabindex: '-1' });
   f.srcdoc = doc || '<p style="font:14px sans-serif;color:#999;padding:30px">미리보기 없음</p>';
   th.replaceChildren(f);
-  const fit = () => { f.style.transform = `scale(${th.clientWidth / w})`; };
+  const fit = () => {
+    const s = th.clientWidth / w;
+    f.style.transform = `scale(${s})`;
+    if (fill && s > 0) f.style.height = `${th.clientHeight / s}px`;
+  };
   fit(); new ResizeObserver(fit).observe(th);
 }
 
@@ -128,7 +133,9 @@ async function openDesigns() {
   if (!S.designsOpen) return;
   designHolders = designList.map(() => el('div', { class: 'thumb' }, el('div', { class: 'loading' }, '미리보기 준비 중…')));
   designDrawn = designList.map(() => -1);
-  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: '눌러서 미리 보기 (내용은 그대로예요)', 'aria-label': `디자인 ${k + 1}`, onclick: () => pickDesign(d) }, designHolders[k]));
+  // 이름 아래에 첫 화면·색 계열을 짧게 붙인다 (카드만 봐도 학원 종류·분위기가 구분되게)
+  designBtns = designList.map((d, k) => el('button', { class: 'design', 'data-id': d.id, title: '눌러서 미리 보기 (내용은 그대로예요)', 'aria-label': `디자인 ${k + 1}`, onclick: () => pickDesign(d) },
+    designHolders[k], el('div', { class: 'nm' }, d.이름, el('small', { class: 'kind' }, [d.묶음?.첫화면, d.묶음?.색].filter(Boolean).join(' · ')))));
   designGrid = el('div', { class: 'dgrid' }, ...designBtns);
   designBody = el('div', { class: 'dbody' });
   designFilterBar = el('div', { class: 'dfilter' });
@@ -179,7 +186,7 @@ async function drawVisibleDesigns() {
   designBusy = true; const ver = designVer, holders = designHolders;
   try {
     const r = await api('/api/design-previews', { site, academy, ids: todo.map((k) => designList[k].id) });
-    if (holders === designHolders) todo.forEach((k, i) => { fillThumb(designHolders[k], r.docs?.[i]); designDrawn[k] = ver; });
+    if (holders === designHolders) todo.forEach((k, i) => { fillThumb(designHolders[k], r.docs?.[i], 1100, true); designDrawn[k] = ver; });
   } finally { designBusy = false; }
   // 남은 것·그사이 바뀐 것을 이어서 그린다 (화면이 멈추지 않게 한 숨 쉬고)
   if (designAgain || todo.length === 4 || ver !== designVer) { designAgain = false; setTimeout(drawVisibleDesigns, 30); }

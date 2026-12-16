@@ -50,8 +50,10 @@
 .dgrid .design{display:block;width:100%;padding:0;border:2px solid var(--line);border-radius:10px;background:#fff;overflow:hidden;text-align:left}
 .dgrid .design:hover{border-color:#9aa3b2;background:#fff;box-shadow:0 4px 12px rgba(20,26,40,.12)}
 .dgrid .design.on{border-color:var(--ink)}
-.dgrid .design .thumb{height:150px;border-bottom:0}
-.dgrid .design .nm{display:none}
+/* 카드 전체가 그림으로 찬다: 칸 비율(3:4)을 고정하고, 그 안에 홈페이지 위쪽을 채워 넣는다 (fillThumb fill) */
+.dgrid .design .thumb{height:auto;aspect-ratio:3/4;border-bottom:0}
+.dgrid .design .nm{display:block;padding:7px 9px 9px;font-weight:700;font-size:14px;line-height:1.3}
+.dgrid .design .nm .kind{display:block;margin-top:2px;font-weight:500;font-size:12px;color:#8a8983;overflow-wrap:anywhere}
 .dpanel .sw{grid-template-columns:repeat(2,1fr)}
 .dpanel .fonts button{font-size:16px}
 
