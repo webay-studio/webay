@@ -395,10 +395,37 @@ function rectOf(w) {
   for (const c of w.children) { const r = c.getBoundingClientRect(); if (!r.height && !r.width) continue; top = Math.min(top, r.top + sy); bottom = Math.max(bottom, r.bottom + sy); left = Math.min(left, r.left + sx); right = Math.max(right, r.right + sx); }
   return top === Infinity ? null : { top, bottom, left, right };
 }
+// 사진 파일이 없거나 못 열면 깨진 그림 대신 자리로 바꾼다: 로고는 학원 이름 첫 글자(칸 크기 그대로), 사진은 '사진 넣기'.
+// 원래 주소는 data-src 에 남겨, 눌렀을 때 그 사진 칸을 바꾼다 (첫 사진 칸이 아니어도 된다).
+function brokenPhotoSpot(img) {
+  const doc = img.ownerDocument;
+  const alt = (img.getAttribute('alt') || '').trim();
+  const logo = / 로고$/.test(alt);
+  const r = img.getBoundingClientRect();
+  const spot = doc.createElement('div');
+  spot.className = (img.className ? img.className + ' ' : '') + 'ph';
+  spot.setAttribute('aria-hidden', 'true');
+  const src = img.getAttribute('src'); if (src) spot.dataset.src = src;
+  if (logo) {
+    // 깨진 그림의 가로는 alt 글자 길이만큼 늘어나 있어, 로고 자리는 정사각형으로 고정한다
+    spot.dataset.logo = '';
+    spot.textContent = [...(academy?.이름 || alt.replace(/\s*로고$/, ''))][0] ?? '';
+  } else {
+    if (r.width) spot.style.width = r.width + 'px';
+    if (r.height) spot.style.height = r.height + 'px';
+    spot.textContent = '사진 넣기';
+  }
+  img.replaceWith(spot);
+}
+function fixBrokenPhotos(doc) {
+  doc.addEventListener('error', (e) => { if (e.target?.tagName === 'IMG') brokenPhotoSpot(e.target); }, true);
+  doc.querySelectorAll('img').forEach((img) => { if (img.complete && img.naturalWidth === 0) brokenPhotoSpot(img); });
+}
 function onFrameLoad() {
   let doc; try { doc = iframe.contentDocument; } catch { return; }
   if (!doc?.body || !doc.querySelector('[data-sec], body')) return;
   fdoc = doc; if (!doc.location.pathname.includes('/preview/')) return;
+  fixBrokenPhotos(doc);
   doc.head.append(el('style', {}, FRAME_CSS));
   doc.head.append(el('link', { rel: 'stylesheet', href: new URL('editor-canvas.css', import.meta.url).href }));
   canvasTools = createCanvasTools(doc, { avoid: headerRect });
@@ -530,6 +557,8 @@ function hitAt(target, i) {
   if (wrap?.hasAttribute('data-hole')) return null;
   const leaves = leavesOf(sec, def, academy);
   if (target.tagName === 'IMG' && target.getAttribute('src')) { const src = target.getAttribute('src'); return { kind: 'image', el: target, src, leaf: acadLeaf(src) ?? leaves.find((l) => l.value === src) }; }
+  // 깨진 사진 자리(.ph + data-src)는 원래 사진 칸으로 본다 (글자로 읽지 않는다)
+  if (target.classList?.contains('ph') && target.dataset?.src) { const src = target.dataset.src; return { kind: 'image', el: target, src, leaf: acadLeaf(src) ?? leaves.find((l) => l.value === src) }; }
   // 글자
   for (let n = target, d = 0; n && n !== wrap && n.nodeType === 1 && d < 5; n = n.parentElement, d++) {
     const t = domText(n); if (!norm(t)) continue;

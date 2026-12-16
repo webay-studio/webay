@@ -11,9 +11,10 @@ import { cleanUsage } from './public/data.js';
 import { DESIGNS, applyDesign, designList, LayoutWarning, isEdited } from './designs.js';
 import { shapeGroup } from './shape-groups.js';
 import { designGroups, groupChips } from './design-groups.js';
-import { exampleOf, exampleIds, pagesPristine, academyPristine, exampleFilePath } from './examples.js';
+import { exampleOf, exampleIds, pagesPristine, academyPristine, exampleFilePath, pristineSource, FIRST_SCREEN } from './examples.js';
+import { imageRefs, planHeal, matchDesign } from './heal.js';
 
-export { DESIGNS, applyDesign, designList, LayoutWarning, exampleOf, exampleIds, exampleFilePath };
+export { DESIGNS, applyDesign, designList, LayoutWarning, exampleOf, exampleIds, exampleFilePath, imageRefs, planHeal, matchDesign, pristineSource, FIRST_SCREEN };
 /** 미리보기에서 예시 사진을 부르는 주소 기본값 (서버가 ?id=&name= 으로 예시 폴더의 파일을 준다) */
 export const SAMPLE_BASE = '/design-sample';
 

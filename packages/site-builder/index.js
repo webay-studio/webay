@@ -4,7 +4,7 @@ export {
   designsPayload, designPreviews, designApply, RESEARCH_SITES,
   ACADEMY_LISTS, SITE_FILE, ACADEMY_FILE, DEFAULT_PREVIEW_BASE,
   DESIGNS, applyDesign, designList, LayoutWarning,
-  SAMPLE_BASE, exampleOf, exampleIds, exampleFilePath,
+  SAMPLE_BASE, exampleOf, exampleIds, exampleFilePath, imageRefs, planHeal, matchDesign, pristineSource, FIRST_SCREEN,
 } from './editor/core.js';
 export { renderSite } from './src/render.js';
 export { validateAcademy, validateSite, ACADEMY_KEYS } from './src/validate.js';

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkSlug, publishSite, publicUrl } from '../publish';
 import { readPreview, loadState, renderPreview, saveSite, uploadImage, keys, readMeta } from '../sites';
 import { serveSite } from '../serve';
+import { applyDesign, DESIGNS, exampleOf } from '@webay/site-builder';
 import { tempEnv } from './helpers';
 
 const ENV = {};
@@ -127,5 +128,104 @@ describe('공개와 다시 공개', () => {
   it('운영이면 주소는 https, 로컬이면 http://<slug>.localhost:<포트>', () => {
     expect(publicUrl('soo', '3000', {})).toBe('http://soo.localhost:3000');
     expect(publicUrl('soo', '3000', { VERCEL: '1', ROOT_DOMAIN: 'webay.art' })).toBe('https://soo.webay.art');
+  });
+});
+
+describe('저장된 홈페이지의 사진 고치기 (깨진 그림 방지)', () => {
+  const photoKeys = (store: Awaited<ReturnType<typeof tempEnv>>['store'], u: string) => store.list(keys.imagesPrefix(u));
+
+  it('옛 새봄 초안인데 사진 파일이 없으면 새 예시로 바꾸고 사진을 채운다', async () => {
+    const { store, records } = await tempEnv();
+    const first = await loadState(store, records, 'alice01');
+    await records.putDocs('alice01', { site: first.site, academy: first.academy });
+    for (const k of await photoKeys(store, 'alice01')) await store.del(k);
+    expect(await photoKeys(store, 'alice01')).toEqual([]);
+
+    const again = await loadState(store, records, 'alice01');
+    expect(JSON.stringify(again.academy)).toContain('새봄');
+    expect(await readPreview(store, 'alice01', 'images/logo.svg')).not.toBeNull();
+    expect(await readPreview(store, 'alice01', 'images/main.jpg')).not.toBeNull();
+  });
+
+  it('직접 고친 초안은 글을 그대로 두고, 예시에 있는 사진 이름만 되돌린다', async () => {
+    const { store, records } = await tempEnv();
+    const first = await loadState(store, records, 'alice01');
+    const edited = { ...first.site, 페이지: [{ id: 'home', 제목: '내가 고친 홈', 섹션: [{ type: '상단메뉴', variant: 1 }, { type: '푸터', variant: 1 }] }] };
+    await records.putDocs('alice01', { site: edited, academy: { ...first.academy, 이름: '내 학원', 로고: 'images/my-logo-own.png' } });
+    for (const k of await photoKeys(store, 'alice01')) await store.del(k);
+
+    const again = await loadState(store, records, 'alice01');
+    expect(JSON.stringify(again.site)).toContain('내가 고친 홈');
+    expect(again.academy.이름).toBe('내 학원');
+    expect(await readPreview(store, 'alice01', 'images/my-logo-own.png')).toBeNull(); // 올린 사진은 되돌릴 원본이 없다
+  });
+
+  it('직접 올린 사진은 옛 초안을 고칠 때도 지우지 않는다', async () => {
+    const { store, records } = await tempEnv();
+    const first = await loadState(store, records, 'alice01');
+    const up = await uploadImage(store, 'alice01', 'mine.png', new Uint8Array([137, 80, 78, 71]));
+    await records.putDocs('alice01', { site: first.site, academy: { ...first.academy, 사진: [{ 그림: up.path, 설명: '내 사진' }] } });
+    await store.del(keys.image('alice01', 'logo.svg'));
+
+    await loadState(store, records, 'alice01');
+    expect(await readPreview(store, 'alice01', up.path)).not.toBeNull();
+    expect(await readPreview(store, 'alice01', 'images/logo.svg')).not.toBeNull();
+  });
+});
+
+describe('옛 저장본의 디자인 유지 (T-260)', () => {
+  const c01 = DESIGNS.find((d: { id: string }) => d.id === 'c01')!;
+  // 사용자 실제 상태 재현: 첫 화면(새봄) 내용 + c01 디자인 모양·스타일 (사진 폴더는 비어 있을 수 있다)
+  async function c01Draft(store: Awaited<ReturnType<typeof tempEnv>>['store'], records: Awaited<ReturnType<typeof tempEnv>>['records'], u: string) {
+    const first = await loadState(store, records, u);
+    const draft = applyDesign(first.site, c01) as Record<string, unknown>;
+    await records.putDocs(u, { site: draft as never, academy: first.academy as never });
+    return { draft, academy: first.academy };
+  }
+  const c01Photo = Object.values(exampleOf('c01')!.images)[0] as string;
+
+  it('첫 화면 + 예시 있는 디자인(c01) → 사진이 없어도 있어도 c01 예시로 바뀌고 디자인이 유지된다', async () => {
+    const { store, records } = await tempEnv();
+    await c01Draft(store, records, 'alice01');
+    for (const k of await store.list(keys.imagesPrefix('alice01'))) await store.del(k);
+    const s = await loadState(store, records, 'alice01');
+    expect((s.academy as { 이름: string }).이름).toBe('온새김 영어·수학학원');
+    expect((s.site as { 스타일: { 대표색: string } }).스타일.대표색).toBe('#3557c9');
+    expect(await readPreview(store, 'alice01', `images/${c01Photo}`)).not.toBeNull();
+    // 사진이 있는 경우도 같은 결과
+    const { store: s2, records: r2 } = await tempEnv();
+    await c01Draft(s2, r2, 'bobby01');
+    const s3 = await loadState(s2, r2, 'bobby01');
+    expect((s3.academy as { 이름: string }).이름).toBe('온새김 영어·수학학원');
+    // 저장도 바뀌었다 (다음에 열어도 같은 예시)
+    expect(((await records.getDocs('alice01'))!.academy as { 이름: string }).이름).toBe('온새김 영어·수학학원');
+  });
+
+  it('직접 고친 내용이 있으면 디자인 예시로 바꾸지 않고 내용·디자인 모두 그대로 둔다', async () => {
+    const { store, records } = await tempEnv();
+    const { draft, academy } = await c01Draft(store, records, 'alice01');
+    await records.putDocs('alice01', { site: { ...draft, 페이지: [{ id: 'home', 제목: '내 홈', 섹션: [{ type: '푸터', variant: 1, props: { 저작권: '내가 쓴 문구' } }] }] } as never, academy: academy as never });
+    const s = await loadState(store, records, 'alice01');
+    expect((s.academy as { 이름: string }).이름).toBe('새봄학원');
+    expect((s.site as { 스타일: { 대표색: string } }).스타일.대표색).toBe('#3557c9');
+    expect(JSON.stringify(s.site)).toContain('내가 쓴 문구');
+  });
+
+  it('다른 디자인 예시(c01 내용) 그대로인 저장본은 그 예시를 유지하고 빠진 사진만 되돌린다', async () => {
+    const { store, records } = await tempEnv();
+    const ex = exampleOf('c01')!;
+    await records.putDocs('alice01', { site: ex.site as never, academy: ex.academy as never });
+    const s = await loadState(store, records, 'alice01');
+    expect((s.academy as { 이름: string }).이름).toBe('온새김 영어·수학학원');
+    expect(await readPreview(store, 'alice01', `images/${c01Photo}`)).not.toBeNull();
+  });
+
+  it('기본 스타일의 첫 화면(디자인 없음)은 내용을 그대로 두고 사진만 되돌린다', async () => {
+    const { store, records } = await tempEnv();
+    const first = await loadState(store, records, 'alice01');
+    for (const k of await store.list(keys.imagesPrefix('alice01'))) await store.del(k);
+    const s = await loadState(store, records, 'alice01');
+    expect((s.academy as { 이름: string }).이름).toBe((first.academy as { 이름: string }).이름);
+    expect(await readPreview(store, 'alice01', 'images/logo.svg')).not.toBeNull();
   });
 });
