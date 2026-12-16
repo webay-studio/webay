@@ -5,7 +5,7 @@ export const LOGIN_PATH = '/login';
 
 /** 로그인 필요한 화면 (미들웨어가 막는다). API 는 각자 401 을 낸다. */
 export function isProtectedPath(pathname: string): boolean {
-  return pathname === '/my' || pathname.startsWith('/my/');
+  return pathname === '/my' || pathname.startsWith('/my/') || pathname === '/editor3' || pathname.startsWith('/editor3/');
 }
 
 /**

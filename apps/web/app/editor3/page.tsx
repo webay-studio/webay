@@ -1,0 +1,107 @@
+'use client';
+
+// figcraft 편집 화면 (로그인 사용자용). 편집기는 같은 출처의 /figcraft/index.html 을 iframe 으로 띄워 조작한다.
+// '올리기': 편집기가 내보낸 HTML·사진을 이 사용자의 사이트 주소에 공개한다 (/api/figcraft/upload).
+import { useEffect, useRef, useState } from 'react';
+import PartsPanel from './PartsPanel';
+import { batchAssets, type Asset } from './batch';
+
+type Figcraft = { execute(cmd: string, params?: unknown): Promise<any> };
+type FrameWindow = Window & { figcraft?: Figcraft };
+
+async function post(body: Record<string, unknown>): Promise<any> {
+  const res = await fetch('/api/figcraft/upload', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error ?? '올리지 못했어요. 잠시 뒤 다시 해 주세요.');
+  return json;
+}
+
+const FRAME_SRC = '/figcraft/index.html?simple&control';
+export default function Editor3Page() {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [slug, setSlug] = useState('');
+  const [note, setNote] = useState('');
+  const [url, setUrl] = useState('');
+
+  const getFigcraft = (): Figcraft | null => (frameRef.current?.contentWindow as FrameWindow | null)?.figcraft ?? null;
+
+  // 편집기가 뜰 때까지 기다린다 (window.figcraft 가 생기면 준비 완료)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (getFigcraft()) {
+        setReady(true);
+        window.clearInterval(timer);
+      }
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function upload() {
+    const fc = getFigcraft();
+    if (!fc) {
+      setNote('편집 화면이 아직 준비되지 않았어요. 잠시 뒤 다시 눌러 주세요.');
+      return;
+    }
+    setBusy(true);
+    setNote('페이지를 만드는 중이에요…');
+    setUrl('');
+    try {
+      const out = (await fc.execute('file.exportSiteHtml')) as { html: string; assets: Asset[] };
+      const uploadId = crypto.randomUUID();
+      const batches = batchAssets(out.assets ?? []);
+      for (let i = 0; i < batches.length; i++) {
+        setNote(`사진을 올리는 중이에요 (${i + 1}/${batches.length})`);
+        await post({ step: 'assets', uploadId, assets: batches[i] });
+      }
+      setNote('주소에 올리는 중이에요…');
+      const r = await post({ step: 'finish', uploadId, html: out.html, slug: slug.trim() || undefined });
+      setUrl(r.url);
+      setNote('올렸어요. 아래 주소에서 볼 수 있어요.');
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : '올리지 못했어요. 잠시 뒤 다시 해 주세요.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex h-screen flex-col bg-neutral-100 text-neutral-900">
+      <header className="flex flex-wrap items-center gap-3 border-b border-neutral-300 bg-white px-4 py-2">
+        <strong className="text-sm">편집 화면</strong>
+        <input
+          value={slug}
+          onChange={(e) => setSlug(e.target.value)}
+          placeholder="주소 이름 (처음 올릴 때만)"
+          aria-label="주소 이름"
+          className="w-56 rounded border border-neutral-300 px-2 py-1 text-sm"
+        />
+        <button
+          type="button"
+          onClick={upload}
+          disabled={!ready || busy}
+          className="rounded bg-neutral-900 px-4 py-1.5 text-sm text-white disabled:opacity-40"
+        >
+          {busy ? '올리는 중…' : '올리기'}
+        </button>
+        {note && <span role="status" className="text-sm text-neutral-600">{note}</span>}
+        {url && (
+          <a href={url} target="_blank" rel="noreferrer" className="text-sm font-medium text-blue-700 underline">
+            {url}
+          </a>
+        )}
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <div className="h-40 shrink-0 border-b border-neutral-300 bg-white md:h-auto md:w-60 md:border-b-0 md:border-r">
+          <PartsPanel getFigcraft={getFigcraft} />
+        </div>
+        <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="min-h-0 w-full flex-1 border-0 bg-white" />
+      </div>
+    </div>
+  );
+}

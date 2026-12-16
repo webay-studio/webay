@@ -11,7 +11,9 @@
     "check-types": "tsc --noEmit",
     "clean": "rm -rf .next",
     "test:e2e": "node e2e/service-walkthrough.mjs",
-    "test:e2e:admin": "node e2e/admin-walkthrough.mjs"
+    "test:e2e:admin": "node e2e/admin-walkthrough.mjs",
+    "fetch:figcraft": "bash scripts/fetch-figcraft.sh",
+    "test:e2e:editor3": "node e2e/editor3-upload.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
