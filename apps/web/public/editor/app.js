@@ -399,13 +399,15 @@ function brokenPhotoSpot(img) {
   spot.className = (img.className ? img.className + ' ' : '') + 'ph';
   spot.setAttribute('aria-hidden', 'true');
   const src = img.getAttribute('src'); if (src) spot.dataset.src = src;
-  if (r.width) spot.style.width = r.width + 'px';
-  if (r.height) spot.style.height = r.height + 'px';
   if (logo) {
-    const name = [...(academy?.이름 || alt.replace(/\s*로고$/, ''))][0] ?? '';
-    spot.textContent = name;
-    spot.style.cssText += `;display:flex;align-items:center;justify-content:center;border-radius:12px;background:#1d1d1b;color:#fff;font-weight:800;font-size:${Math.max(12, Math.round((r.height || 56) * 0.42))}px;line-height:1`;
-  } else spot.textContent = '사진 넣기';
+    // 깨진 그림의 가로는 alt 글자 길이만큼 늘어나 있어, 로고 자리는 정사각형으로 고정한다
+    spot.dataset.logo = '';
+    spot.textContent = [...(academy?.이름 || alt.replace(/\s*로고$/, ''))][0] ?? '';
+  } else {
+    if (r.width) spot.style.width = r.width + 'px';
+    if (r.height) spot.style.height = r.height + 'px';
+    spot.textContent = '사진 넣기';
+  }
   img.replaceWith(spot);
 }
 function fixBrokenPhotos(doc) {
