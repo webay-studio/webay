@@ -112,6 +112,13 @@ try {
   log(`주소: ${link}`);
   await page.screenshot({ path: path.join(SHOTS, 'editor3-published-1440.png') });
 
+  await writeFile(path.join(SHOTS, 'published.html'), await page.evaluate(async (u) => (await fetch(u)).text(), link).catch(async () => {
+    const t = await ctx.newPage();
+    await t.goto(link);
+    const h = await t.content();
+    await t.close();
+    return h;
+  }));
   const original = await renderOriginal(path.join(dataDir, 'orig'));
   const result = {};
   for (const [name, url] of [['orig', original], ['pub', link]]) {
@@ -124,6 +131,13 @@ try {
       await p.evaluate(() => window.scrollTo(0, 0));
       await sleep(800);
       result[`${name}${width}`] = await measure(p);
+      if (name === 'pub' && width === 390) {
+        const wide = await p.evaluate(() => [...document.querySelectorAll('body *')]
+          .filter((e) => e.getBoundingClientRect().right > 391)
+          .slice(0, 12)
+          .map((e) => `${e.tagName} ${Math.round(e.getBoundingClientRect().width)} ${e.getAttribute('class')} ${e.getAttribute('style') ?? ''} ${e.textContent.slice(0, 20)}`));
+        if (wide.length) log(`넘치는 요소:\n${wide.join('\n')}`);
+      }
       await p.screenshot({ path: path.join(SHOTS, `${name === 'orig' ? 'original' : 'published'}-${DESIGN}-${width}.png`), fullPage: true });
       await c.close();
     }
