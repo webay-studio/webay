@@ -82,9 +82,10 @@ try {
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
   });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  assert.equal((await ctx.request.get(`${BASE}/api/auth/fake-login?user=alice01`)).status(), 200);
   for (const DESIGN of DESIGNS) {
     log(`== ${DESIGN}`);
+    // 자동 저장이 계정별이므로 디자인마다 새 계정(새 주소)으로 시험한다
+    assert.equal((await ctx.request.get(`${BASE}/api/auth/fake-login?user=trial${DESIGN}`)).status(), 200);
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -96,7 +97,7 @@ try {
     const index = JSON.parse(await readFile(path.join(WEB, 'public/builder/parts/index.json'), 'utf8'));
     const at = index.findIndex((d) => d.id === DESIGN);
     await page.locator('[aria-label="디자인 고르기"] button').nth(at).click();
-    const buttons = page.locator('[aria-label="섹션 고르기"] button');
+    const buttons = page.locator('[aria-label="섹션 고르기"] button', { hasText: '넣기' });
     for (let i = 0; i < index[at].sections.length; i++) {
       await buttons.nth(i).click();
       await page.waitForFunction(() => /넣었어요|넣지 못했어요/.test(document.querySelector('aside [role="status"]')?.textContent ?? ''), null, { timeout: 120000 });
@@ -107,7 +108,7 @@ try {
     await sleep(2000);
     await page.screenshot({ path: path.join(SHOTS, `editor3-inserted-${DESIGN}-1440.png`) });
 
-    await page.fill('input[aria-label="주소 이름"]', SLUG);
+    await page.fill('input[aria-label="주소 이름"]', `${SLUG}${DESIGN}`);
     await page.getByRole('button', { name: '올리기' }).click();
     await page.waitForSelector('header a[href^="http"]', { timeout: 120000 }).catch(async (e) => {
       log(`올리기 상태: ${await page.locator('header [role="status"]').textContent()}`);

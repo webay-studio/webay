@@ -220,7 +220,16 @@ export default function PartsPanel({ getFigcraft, getFrame }: { getFigcraft: () 
   return (
     <aside aria-label="부품 넣기" className="h-full min-h-0 overflow-y-auto" style={{ display: 'grid', alignContent: 'start', gap: 12, padding: 12, fontSize: 13 }}>
       <div style={{ fontWeight: 700 }}>부품</div>
-      <div role="group" aria-label="디자인 고르기" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+      {/* 디자인을 고르면 그림 목록은 접고 그 디자인의 섹션을 바로 위에 보여 준다 */}
+      {current && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => setPicked(null)} style={{ padding: '4px 10px', cursor: 'pointer' }}>
+            ← 디자인 다시 고르기
+          </button>
+          <strong>{designName.get(current.id) ?? ''}</strong>
+        </div>
+      )}
+      <div role="group" aria-label="디자인 고르기" style={{ display: current ? 'none' : 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
         {(index ?? []).map((d) => (
           <button
             key={d.id}
