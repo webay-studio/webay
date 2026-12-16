@@ -1,9 +1,13 @@
 // 브라우저 안에서 도는 측정 함수. page.evaluate 로 보내므로 바깥 변수를 쓰지 않는다(자기완결).
 // 입력: 섹션 루트 선택자. 출력: 절대 좌표가 붙은 원본 트리 + 원본 셈(글·사진·링크) — layout.js 가 부품으로 바꾼다.
-export function extractSection(rootSelector) {
-  const SKIP = new Set(['SCRIPT', 'STYLE', 'SVG', 'NOSCRIPT', 'LINK', 'META', 'INPUT', 'TEXTAREA', 'SELECT', 'IFRAME', 'PICTURE', 'SOURCE', 'VIDEO', 'CANVAS']);
+export function extractSection(arg) {
+  // arg: 섹션 선택자 문자열, 또는 { root, prefix } (prefix 는 아이콘 파일 이름 앞부분)
+  const rootSelector = typeof arg === 'string' ? arg : arg.root;
+  const prefix = typeof arg === 'string' ? 'sec' : arg.prefix;
+  const icons = [];
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'LINK', 'META', 'INPUT', 'TEXTAREA', 'SELECT', 'IFRAME', 'PICTURE', 'SOURCE', 'VIDEO', 'CANVAS']);
   const INLINE = new Set(['A', 'SPAN', 'STRONG', 'B', 'I', 'SMALL', 'BR', 'SUP', 'SUB', 'MARK', 'CODE', 'U', 'S', 'EM']);
-  const counts = { texts: 0, images: 0, links: 0, skipped: 0, gradients: 0 };
+  const counts = { texts: 0, images: 0, links: 0, skipped: 0, gradients: 0, icons: 0 };
   const hex = (c) => {
     const m = c && c.match(/rgba?\(([^)]+)\)/);
     if (!m) return null;
@@ -81,6 +85,18 @@ export function extractSection(rootSelector) {
   };
 
   const build = (el) => {
+    // SVG 아이콘: 스크립트 없는 그림이라 파일로 찍어(make-parts 가 굽는다) 사진처럼 넣는다.
+    // 웹 올리기는 svg 파일을 받지 않으므로 png 로 바꿔 쓴다.
+    if (el.namespaceURI === 'http://www.w3.org/2000/svg' && el.tagName.toLowerCase() === 'svg') {
+      const cs0 = getComputedStyle(el);
+      const r0 = box(el);
+      if (cs0.display === 'none' || cs0.visibility === 'hidden' || r0.w < 1 || r0.h < 1) return null;
+      const n = `${prefix}-${icons.length + 1}`;
+      el.setAttribute('data-icon', n);
+      icons.push(n);
+      counts.icons += 1;
+      return { k: 'image', name: 'icon', rect: r0, src: `images/icon-${n}.png`, href: linkOf(el), icon: n };
+    }
     if (SKIP.has(el.tagName)) {
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') counts.skipped += 1;
       return null;
@@ -155,5 +171,5 @@ export function extractSection(rootSelector) {
     images: [...rootEl.querySelectorAll('img')].filter((el) => getComputedStyle(el).display !== 'none').length,
     links: [...rootEl.querySelectorAll('a[href]')].filter((el) => getComputedStyle(el).display !== 'none').length,
   };
-  return { tree, counts, domCount };
+  return { tree, counts, domCount, icons };
 }

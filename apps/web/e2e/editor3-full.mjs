@@ -1,6 +1,8 @@
 // /editor3 끝에서 끝까지 시험: 진짜 figcraft 웹 빌드로 부품 넣기 → 올리기 → 사용자 주소에서 열기 → 원본 디자인과 비교.
 // 먼저: apps/web/scripts/fetch-figcraft.sh 로 빌드를 가져온다.
-// 실행: SHOTS_DIR=<캡처 폴더> node e2e/editor3-full.mjs   (DESIGN=c18, CHROME_PATH 선택)
+// 실행: SHOTS_DIR=<캡처 폴더> node e2e/editor3-full.mjs   (DESIGN=c18 또는 c01,black,… 쉼표로 여럿, CHROME_PATH 선택)
+// 디자인마다 /editor3 를 새로 열고, 부품 넣기 → 올리기 → 주소 열기 → 원본과 비교(390·1440)를 한다.
+// 결과: <SHOTS>/<디자인>-result.json (글·사진·링크 수, 넘침), 캡처는 <디자인>-… 이름으로 쌓인다.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { mkdtemp, rm, readFile, writeFile, mkdir, readdir, copyFile } from 'node:fs/promises';
@@ -17,7 +19,7 @@ const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = path.resolve(WEB, '../../packages/site-builder');
 const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '../../shots/t266'));
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const DESIGN = process.env.DESIGN ?? 'c18';
+const DESIGNS = (process.env.DESIGN ?? 'c18').split(',').map((d) => d.trim()).filter(Boolean);
 const SLUG = 'fakeacademy';
 const log = (m) => console.log(`[full] ${m}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,13 +40,14 @@ const measure = (page) => page.evaluate(() => {
     images: [...document.images].filter(seen).length,
     broken: [...document.images].filter((i) => i.complete && !i.naturalWidth).length,
     links: document.querySelectorAll('a[href]').length,
+    svgs: [...document.querySelectorAll('svg')].filter(seen).length,
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
   };
 });
 
 /** 원본: 부품을 만든 것과 같은 방식으로 디자인을 샘플 학원에 입혀 그린다. */
-async function renderOriginal(dir) {
+async function renderOriginal(dir, DESIGN) {
   const sample = path.join(SITE, 'samples/첫화면');
   const site = JSON.parse(await readFile(path.join(sample, '사이트.json'), 'utf8'));
   const academy = JSON.parse(await readFile(path.join(sample, '학원.json'), 'utf8'));
@@ -80,74 +83,79 @@ try {
   });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   assert.equal((await ctx.request.get(`${BASE}/api/auth/fake-login?user=alice01`)).status(), 200);
-  const page = await ctx.newPage();
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
-  await page.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.querySelector('iframe')?.contentWindow?.figcraft, null, { timeout: 120000 });
-  await sleep(3000);
+  for (const DESIGN of DESIGNS) {
+    log(`== ${DESIGN}`);
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    await page.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.querySelector('iframe')?.contentWindow?.figcraft, null, { timeout: 120000 });
+    await sleep(3000);
 
-  // 부품 패널: 디자인 고르고 섹션을 순서대로 누른다
-  const index = JSON.parse(await readFile(path.join(WEB, 'public/builder/parts/index.json'), 'utf8'));
-  const at = index.findIndex((d) => d.id === DESIGN);
-  await page.locator('[aria-label="디자인 고르기"] button').nth(at).click();
-  const buttons = page.locator('[aria-label="섹션 고르기"] button');
-  for (let i = 0; i < index[at].sections.length; i++) {
-    await buttons.nth(i).click();
-    await page.waitForFunction(() => /넣었어요|넣지 못했어요/.test(document.querySelector('aside [role="status"]')?.textContent ?? ''), null, { timeout: 120000 });
-    log(`${index[at].sections[i].label}: ${await page.locator('aside [role="status"]').textContent()}`);
-    await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="섹션 고르기"] button')].every((b) => !b.disabled));
-  }
-  await page.evaluate(() => document.querySelector('iframe').contentWindow.figcraft.execute('view.zoomToFit').catch(() => {}));
-  await sleep(2000);
-  await page.screenshot({ path: path.join(SHOTS, 'editor3-inserted-1440.png') });
-
-  await page.fill('input[aria-label="주소 이름"]', SLUG);
-  await page.getByRole('button', { name: '올리기' }).click();
-  await page.waitForSelector('header a[href^="http"]', { timeout: 120000 }).catch(async (e) => {
-    log(`올리기 상태: ${await page.locator('header [role="status"]').textContent()}`);
-    throw e;
-  });
-  const link = await page.getAttribute('header a[href^="http"]', 'href');
-  log(`주소: ${link}`);
-  await page.screenshot({ path: path.join(SHOTS, 'editor3-published-1440.png') });
-
-  await writeFile(path.join(SHOTS, 'published.html'), await page.evaluate(async (u) => (await fetch(u)).text(), link).catch(async () => {
-    const t = await ctx.newPage();
-    await t.goto(link);
-    const h = await t.content();
-    await t.close();
-    return h;
-  }));
-  const original = await renderOriginal(path.join(dataDir, 'orig'));
-  const result = {};
-  for (const [name, url] of [['orig', original], ['pub', link]]) {
-    for (const width of [1440, 390]) {
-      const c = await browser.newContext({ viewport: { width, height: 900 }, isMobile: width < 500, deviceScaleFactor: 1 });
-      const p = await c.newPage();
-      await p.goto(url, { waitUntil: 'load' });
-      // 늦게 읽는 사진까지 받는다
-      for (let y = 0; y < 12000; y += 700) { await p.evaluate((v) => window.scrollTo(0, v), y); await sleep(60); }
-      await p.evaluate(() => window.scrollTo(0, 0));
-      await sleep(800);
-      result[`${name}${width}`] = await measure(p);
-      if (name === 'pub' && width === 390) {
-        const wide = await p.evaluate(() => [...document.querySelectorAll('body *')]
-          .filter((e) => e.getBoundingClientRect().right > 391)
-          .slice(0, 12)
-          .map((e) => `${e.tagName} ${Math.round(e.getBoundingClientRect().width)} ${e.getAttribute('class')} ${e.getAttribute('style') ?? ''} ${e.textContent.slice(0, 20)}`));
-        if (wide.length) log(`넘치는 요소:\n${wide.join('\n')}`);
-      }
-      await p.screenshot({ path: path.join(SHOTS, `${name === 'orig' ? 'original' : 'published'}-${DESIGN}-${width}.png`), fullPage: true });
-      await c.close();
+    // 부품 패널: 디자인 고르고 섹션을 순서대로 누른다
+    const index = JSON.parse(await readFile(path.join(WEB, 'public/builder/parts/index.json'), 'utf8'));
+    const at = index.findIndex((d) => d.id === DESIGN);
+    await page.locator('[aria-label="디자인 고르기"] button').nth(at).click();
+    const buttons = page.locator('[aria-label="섹션 고르기"] button');
+    for (let i = 0; i < index[at].sections.length; i++) {
+      await buttons.nth(i).click();
+      await page.waitForFunction(() => /넣었어요|넣지 못했어요/.test(document.querySelector('aside [role="status"]')?.textContent ?? ''), null, { timeout: 120000 });
+      log(`${index[at].sections[i].label}: ${await page.locator('aside [role="status"]').textContent()}`);
+      await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="섹션 고르기"] button')].every((b) => !b.disabled));
     }
+    await page.evaluate(() => document.querySelector('iframe').contentWindow.figcraft.execute('view.zoomToFit').catch(() => {}));
+    await sleep(2000);
+    await page.screenshot({ path: path.join(SHOTS, `editor3-inserted-${DESIGN}-1440.png`) });
+
+    await page.fill('input[aria-label="주소 이름"]', SLUG);
+    await page.getByRole('button', { name: '올리기' }).click();
+    await page.waitForSelector('header a[href^="http"]', { timeout: 120000 }).catch(async (e) => {
+      log(`올리기 상태: ${await page.locator('header [role="status"]').textContent()}`);
+      throw e;
+    });
+    const link = await page.getAttribute('header a[href^="http"]', 'href');
+    log(`주소: ${link}`);
+    await page.screenshot({ path: path.join(SHOTS, `editor3-published-${DESIGN}-1440.png`) });
+
+    await writeFile(path.join(SHOTS, `published-${DESIGN}.html`), await page.evaluate(async (u) => (await fetch(u)).text(), link).catch(async () => {
+      const t = await ctx.newPage();
+      await t.goto(link);
+      const h = await t.content();
+      await t.close();
+      return h;
+    }));
+    const original = await renderOriginal(path.join(dataDir, `orig-${DESIGN}`), DESIGN);
+    const result = {};
+    for (const [name, url] of [['orig', original], ['pub', link]]) {
+      for (const width of [1440, 390]) {
+        const c = await browser.newContext({ viewport: { width, height: 900 }, isMobile: width < 500, deviceScaleFactor: 1 });
+        const p = await c.newPage();
+        await p.goto(url, { waitUntil: 'load' });
+        // 늦게 읽는 사진까지 받는다
+        for (let y = 0; y < 12000; y += 700) { await p.evaluate((v) => window.scrollTo(0, v), y); await sleep(60); }
+        await p.evaluate(() => window.scrollTo(0, 0));
+        await sleep(800);
+        result[`${name}${width}`] = await measure(p);
+        if (name === 'pub' && (width === 390 || measure.overflowLog !== false)) {
+          const wide = await p.evaluate(() => [...document.querySelectorAll('body *')]
+            .filter((e) => e.getBoundingClientRect().right > 391)
+            .slice(0, 12)
+            .map((e) => `${e.tagName} ${Math.round(e.getBoundingClientRect().width)} ${e.getAttribute('class')} ${e.getAttribute('style') ?? ''} ${e.textContent.slice(0, 20)}`));
+          if (wide.length) log(`넘치는 요소:\n${wide.join('\n')}`);
+        }
+        await p.screenshot({ path: path.join(SHOTS, `${name === 'orig' ? 'original' : 'published'}-${DESIGN}-${width}.png`), fullPage: true });
+        await c.close();
+      }
+    }
+    for (const [k, v] of Object.entries(result)) {
+      const { text, ...rest } = v;
+      log(`${k} ${JSON.stringify(rest)}`);
+    }
+    await writeFile(path.join(SHOTS, `result-${DESIGN}.json`), JSON.stringify(Object.fromEntries(Object.entries(result).map(([k, v]) => { const { text, ...r } = v; return [k, r]; })), null, 1));
+    await writeFile(path.join(SHOTS, `texts-${DESIGN}.json`), JSON.stringify(Object.fromEntries(Object.entries(result).map(([k, v]) => [k, v.text])), null, 1));
+    if (errors.length) log(`페이지 오류: ${errors.join(' | ')}`);
+    await page.close();
   }
-  for (const [k, v] of Object.entries(result)) {
-    const { text, ...rest } = v;
-    log(`${k} ${JSON.stringify(rest)}`);
-  }
-  await writeFile(path.join(SHOTS, 'texts.json'), JSON.stringify(Object.fromEntries(Object.entries(result).map(([k, v]) => [k, v.text])), null, 1));
-  if (errors.length) log(`페이지 오류: ${errors.join(' | ')}`);
   log('끝');
 } finally {
   if (browser) await browser.close().catch(() => {});
