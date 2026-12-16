@@ -133,23 +133,24 @@ try {
     return { z, ox: view.cx - view.vw / 2 / z, oy: view.cy - view.vh / 2 / z, cx: r[0], cy: r[1] };
   });
   const frameBox = async () => frameEl.boundingBox();
-  const toClient = async (px, py) => {
+  const centerAt = async (py) => {
     const m = await mapping();
     const b = await frameBox();
-    return { x: b.x + m.cx + (px - m.ox) * m.z, y: b.y + m.cy + (py - m.oy) * m.z };
+    return { x: b.x + b.width / 2, y: b.y + m.cy + (py - m.oy) * m.z };
   };
   // 3) 끌어 놓기: 확대·이동한 상태 (zoom 0.6, 한쪽으로 치우친 가운데)
   const setView = (zoom, cx, cy) => frame.evaluate(({ zoom, cx, cy }) => window.figcraft.execute('view.set', { zoom, cx, cy }), { zoom, cx, cy });
   await setView(0.6, 900, 200);
   await sleep(300);
+  log(`확대·이동 적용 확인: ${JSON.stringify(await frame.evaluate(() => window.figcraft.execute('view.get')))}`);
 
   /** 섹션 tile si 를 놓을 페이지 y 로 끌어 놓고, 끄는 동안의 자리 선 위치와 끝 상태를 돌려준다 */
-  async function dragTo(tileIndex, pageY, label) {
+  async function dragTo(tileIndex, pageY, label, linePage = pageY) {
     const tile = sectionTiles.nth(tileIndex);
     await tile.scrollIntoViewIfNeeded();
     const tb = await tile.boundingBox();
     const from = { x: tb.x + tb.width / 2, y: tb.y + 30 };
-    const target = await toClient(200, pageY); // 페이지 안쪽 가로 위치
+    const target = await centerAt(pageY); // 화면 가운데(가로)에서 놓는다 — 확대·이동 후에도 편집 화면 안
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await page.mouse.move(from.x + 10, from.y + 10, { steps: 2 });
@@ -165,13 +166,14 @@ try {
     const lb = await line.boundingBox();
     await page.screenshot({ path: path.join(SHOTS, `panel-drag-${label}.png`) });
     await page.mouse.up();
-    return { lineY: lb.y + lb.height / 2, targetY: target.y };
+    // 자리 선은 놓는 자리 경계(linePage, 페이지 y)에 그려져야 한다 — 맨 아래 밖에 놓으면 마지막 섹션의 아래 경계
+    return { lineY: lb.y + lb.height / 2, targetY: (await centerAt(linePage)).y };
   }
 
   // 3-a) 첫 섹션 위에 놓기 → 맨 앞
   const beforeA = await pageKids();
   const top0 = (await boxesOf())[0].top;
-  const dragA = await dragTo(1, top0 + 2, 'top');
+  const dragA = await dragTo(1, top0 + 2, 'top', top0);
   await page.waitForFunction(() => /넣었어요/.test(document.querySelector('aside[aria-label="부품 넣기"] [role="status"]')?.textContent ?? ''), null, { timeout: 60000 });
   kids = await pageKids();
   assert.equal(kids.length, 2, '끌어 놓은 섹션이 들어가야 해요');
@@ -184,7 +186,7 @@ try {
   const bottom = bottomBoxes[bottomBoxes.length - 1].bottom;
   await setView(1.0, 720, bottom - 200); // 맨 아래가 보이게 옮긴 뒤 (확대 1.0)
   await sleep(300);
-  const dragB = await dragTo(2, bottom + 40, 'bottom');
+  const dragB = await dragTo(2, bottom + 40, 'bottom', bottom);
   await page.waitForFunction(() => /넣었어요/.test(document.querySelector('aside[aria-label="부품 넣기"] [role="status"]')?.textContent ?? ''), null, { timeout: 60000 });
   kids = await pageKids();
   assert.equal(kids.length, 3, '세 번째 섹션이 들어가야 해요');
