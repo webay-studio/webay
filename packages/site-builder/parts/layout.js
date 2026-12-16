@@ -136,7 +136,7 @@ export function isSingleLine(node) {
  * 칸의 가로 크기 규칙 (390 에 유리하게: 고정 폭은 최소로)
  *  - 세로 줄에서 줄 폭을 꽉 채우는 칸 → fill
  *  - 한 줄 글 → hug (줄 바꿈 없이 글 폭만큼). 다만 꽉 찬 칸에 있는 글은 fill 로 두어 가운데 정렬이 살게 한다.
- *  - 그 밖의 프레임(자식이 폭을 정하는 것) → hug, 절대 배치 프레임·사진·도형은 고정
+ *  - 그 밖의 프레임(자식이 폭을 정하는 것) → hug, 절대 배치 프레임·사진·도형은 고정 (단 고정 폭 줄 칸을 가진 줄은 고정)
  *  - 여러 줄 글 → 줄 폭 고정 (글이 줄을 바꾸게)
  */
 export function sizeH(c, part, mode, innerW) {
@@ -147,6 +147,9 @@ export function sizeH(c, part, mode, innerW) {
   }
   if (part.k === 'frame') {
     if (full) return 'fill';
+    // 감싸기(hug)인 줄에 고정 폭 줄 칸이 있으면 올릴 때 칸 폭이 %로 바뀌어 줄이 칸 합보다 좁아진다 → 잰 폭을 준다
+    const fixedRowKids = (part.kids ?? []).some((k) => k.k === 'frame' && k.layout && k.sizingH === 'fixed');
+    if (part.layout && part.canHug && fixedRowKids) return 'fixed';
     return part.layout && part.canHug ? 'hug' : 'fixed';
   }
   return full ? 'fill' : 'fixed';

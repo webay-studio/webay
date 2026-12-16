@@ -101,8 +101,9 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       const made = await run('file.import', { data, name: node.src.split('/').pop() || 'photo.jpg', x: px, y: py }, node.name);
       if (!made?.id) return;
       await run('node.reparent', { ids: [made.id], parent: parentId }, node.name);
+      // 옮기면 페이지 좌표가 그대로 남아 부모 밖(음수·원점)으로 나간다 → 부모 기준 x/y 를 다시 준다
       stats.images += 1;
-      await run('node.set', { id: made.id, props: { sizingH: 'fixed', sizingV: 'fixed', width: node.w, height: node.h, ...(node.radius ? { cornerRadius: node.radius } : {}) } }, node.name);
+      await run('node.set', { id: made.id, props: { x: px, y: py, sizingH: 'fixed', sizingV: 'fixed', width: node.w, height: node.h, ...(node.radius ? { cornerRadius: node.radius } : {}) } }, node.name);
       await linkCmd(made.id, node.href, node.name);
     }
   };
