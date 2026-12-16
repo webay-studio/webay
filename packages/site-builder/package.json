@@ -8,7 +8,8 @@
   "exports": {
     ".": "./index.js",
     "./src/*": "./src/*",
-    "./editor/*": "./editor/*"
+    "./editor/*": "./editor/*",
+    "./parts/*": "./parts/*"
   },
   "scripts": {
     "test": "node --test"

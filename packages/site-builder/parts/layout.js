@@ -1,0 +1,129 @@
+// 측정한 배치(브라우저에서 잰 절대 좌표)를 figcraft 부품 트리로 바꾼다. 순수 함수 — 브라우저 없이 테스트한다.
+//   입력 노드: { k: 'frame'|'text'|'rect'|'image', rect: {x,y,w,h}, kids?, fill?, stroke?, radius?, text?, font?, links?, src?, href? }
+//   출력 노드: { k, name, w, h, sizingH, sizingV, layout?: {mode, gap, pad:[t,r,b,l]}, x?, y?, fill?, ... , kids? }
+//   규칙: 자식이 한 줄이면 가로, 줄마다 한 칸이면 세로, 줄이 여럿이고 칸도 여럿이면 세로 안에 가로 줄. 겹치면 절대 배치(layout 없음).
+//   안쪽 여백은 자식들이 안에서 떨어진 거리, 간격은 자식 사이 거리의 중앙값.
+
+const r1 = (v) => Math.round(v);
+const median = (xs) => {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/** 두 자식이 많이 겹치는가 (둘 다 가로·세로로 겹치면 절대 배치로 본다) */
+function overlapsBoth(a, b) {
+  const ox = Math.min(a.rect.x + a.rect.w, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x);
+  const oy = Math.min(a.rect.y + a.rect.h, b.rect.y + b.rect.h) - Math.max(a.rect.y, b.rect.y);
+  if (ox <= 1 || oy <= 1) return false;
+  const small = Math.min(a.rect.w * a.rect.h, b.rect.w * b.rect.h) || 1;
+  return (ox * oy) / small > 0.1;
+}
+
+/** 줄 묶기: 세로로 겹치는 칸끼리 한 줄. 위에서 아래로 정렬한 줄 목록을 돌려준다. */
+export function clusterRows(kids) {
+  const sorted = [...kids].sort((a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x);
+  const rows = [];
+  for (const k of sorted) {
+    const row = rows[rows.length - 1];
+    const top = k.rect.y, bottom = k.rect.y + k.rect.h;
+    if (row && top < row.bottom - 1) {
+      row.items.push(k);
+      row.bottom = Math.max(row.bottom, bottom);
+    } else rows.push({ items: [k], bottom });
+  }
+  return rows.map((r) => r.items.sort((a, b) => a.rect.x - b.rect.x));
+}
+
+const ext = (items) => {
+  const l = Math.min(...items.map((k) => k.rect.x));
+  const t = Math.min(...items.map((k) => k.rect.y));
+  const r = Math.max(...items.map((k) => k.rect.x + k.rect.w));
+  const b = Math.max(...items.map((k) => k.rect.y + k.rect.h));
+  return { x: l, y: t, w: r - l, h: b - t };
+};
+
+/** 세로(mode 'vertical') 또는 가로 줄의 간격 */
+function gapOf(items, mode) {
+  const sorted = [...items].sort((a, b) => (mode === 'vertical' ? a.rect.y - b.rect.y : a.rect.x - b.rect.x));
+  const gaps = [];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1].rect, cur = sorted[i].rect;
+    gaps.push(mode === 'vertical' ? cur.y - (prev.y + prev.h) : cur.x - (prev.x + prev.w));
+  }
+  return Math.max(0, r1(median(gaps.filter((g) => g >= 0))));
+}
+
+/** 한 노드(프레임·글·사진·사각형)를 부품 노드로 바꾼다. 자식도 재귀로. */
+export function toPart(raw, opts = {}) {
+  const { rect } = raw;
+  const base = {
+    k: raw.k,
+    name: raw.name ?? raw.k,
+    w: r1(rect.w),
+    h: r1(rect.h),
+    sizingH: 'fixed',
+    sizingV: 'fixed',
+  };
+  if (raw.fill) base.fill = raw.fill;
+  if (raw.stroke) base.stroke = raw.stroke;
+  if (raw.radius) base.radius = r1(raw.radius);
+  if (raw.k === 'text') return { ...base, text: raw.text, font: raw.font, links: raw.links ?? [] };
+  if (raw.k === 'image') return { ...base, src: raw.src, href: raw.href };
+  if (raw.k === 'rect') return { ...base, href: raw.href };
+  return { ...frameNode(raw, opts), ...base, k: 'frame', href: raw.href };
+}
+
+function frameNode(raw, opts) {
+  // 칸 전체가 링크면(OpenUrl) 안의 같은 글 링크는 뺀다 (한 링크를 두 번 세지 않게)
+  const dropSame = (node) => {
+    if (raw.href && node.links) node.links = node.links.filter((l) => l.href !== raw.href);
+    (node.kids ?? []).forEach(dropSame);
+    return node;
+  };
+  const kids = (raw.kids ?? []).filter((c) => c.rect.w > 0 && c.rect.h > 0).map((c) => (raw.href ? dropSame(c) : c));
+  if (!kids.length) return { kids: [] };
+  // 겹치는 칸이 있으면 절대 배치
+  for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) {
+    if (overlapsBoth(kids[i], kids[j])) {
+      return { layout: null, kids: kids.map((c) => ({ ...toPart(c, opts), x: r1(c.rect.x - raw.rect.x), y: r1(c.rect.y - raw.rect.y) })) };
+    }
+  }
+  const rows = clusterRows(kids);
+  const inner = raw.rect;
+  let mode, children;
+  if (rows.length === 1) {
+    mode = 'horizontal';
+    children = kids.slice().sort((a, b) => a.rect.x - b.rect.x);
+  } else {
+    mode = 'vertical';
+    children = rows.map((items) => (items.length === 1 ? items[0] : { synthetic: true, rect: ext(items), kids: items, k: 'frame', name: '줄' }));
+  }
+  const e = ext(kids);
+  const pad = [
+    r1(e.y - inner.y), r1(inner.x + inner.w - (e.x + e.w)),
+    r1(inner.y + inner.h - (e.y + e.h)), r1(e.x - inner.x),
+  ].map((v) => Math.max(0, v));
+  const gap = gapOf(children, mode);
+  const innerW = inner.w - pad[1] - pad[3];
+  const kidsOut = children.map((c) => {
+    if (c.synthetic) {
+      const row = frameNode({ rect: c.rect, kids: c.kids }, opts);
+      return { k: 'frame', name: '줄', w: r1(c.rect.w), h: r1(c.rect.h), sizingH: 'fill', sizingV: 'hug', layout: row.layout, kids: row.kids };
+    }
+    const part = toPart(c, opts);
+    if (mode === 'vertical' && c.rect.w >= innerW * 0.97) part.sizingH = 'fill';
+    if (part.k === 'frame' && part.layout) part.sizingV = 'hug';
+    if (part.k === 'text') part.sizingV = 'hug';
+    return part;
+  });
+  return { layout: { mode, gap, pad }, kids: kidsOut };
+}
+
+/** 섹션 하나를 부품 트리로. 가로 1440 고정, 높이는 내용만큼(hug). */
+export function sectionPart(raw, name, opts = {}) {
+  const root = toPart({ ...raw, k: 'frame', name, rect: { ...raw.rect, w: opts.width ?? raw.rect.w } }, opts);
+  // 섹션은 페이지 틀 폭을 따른다 (틀을 390 으로 줄이면 섹션도 줄어든다)
+  return { ...root, sizingH: 'fill', sizingV: 'hug', name };
+}
