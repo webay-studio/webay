@@ -20,7 +20,7 @@ ssh "$HOST" "docker create --name $RUN --memory=3g --cpus=2 node:24-bookworm sh 
   mkdir -p /work/pw && cd /work/pw && npm i --silent playwright-core >/dev/null 2>&1
   cd /work && PLAYWRIGHT_CORE=/work/pw/node_modules/playwright-core/index.js CWEBP=cwebp WEBP_Q=\${WEBP_Q:-60} node packages/site-builder/parts/make-previews.mjs --out /work/out
   echo PREVIEW_EXIT=\$?' >/dev/null"
-ssh "$HOST" "docker cp /home/psedu/$RUN/packages $RUN:/work/ && docker start -a $RUN" || true
+ssh "$HOST" "docker cp /home/psedu/$RUN/packages $RUN:/work/packages && docker start -a $RUN" || true
 mkdir -p "$DEST"
 ssh "$HOST" "docker cp $RUN:/work/out /home/psedu/$RUN/out && tar -C /home/psedu/$RUN -cf - out" | tar -C "$DEST" -xf -
 ssh "$HOST" "docker rm -f $RUN >/dev/null; rm -rf /home/psedu/$RUN; echo 정리 끝"
