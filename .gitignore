@@ -13,5 +13,3 @@ coverage/
 # 로컬 저장소 (STORE=file) 데이터
 .data/
 
-# figcraft 웹 빌드 (개발 서버에서 scripts/fetch-figcraft.sh 로 가져온다. git 에 넣지 않음)
-apps/web/public/figcraft/
