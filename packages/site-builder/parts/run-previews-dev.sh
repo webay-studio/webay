@@ -13,14 +13,14 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 git -C "$WEBAY" archive HEAD packages/site-builder | tar -x -C "$TMP"
-tar -C "$TMP" -cf - packages | ssh "$HOST" "rm -rf /home/psedu/$RUN && mkdir -p /home/psedu/$RUN && tar -C /home/psedu/$RUN -xf -"
+tar -C "$TMP" -cf - packages | ssh "$HOST" "rm -rf /home/psedu/$RUN && mkdir -p /home/psedu/$RUN/work && tar -C /home/psedu/$RUN/work -xf -"
 ssh "$HOST" "docker create --name $RUN --memory=3g --cpus=2 node:24-bookworm sh -c '
   set -e
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends chromium webp fonts-noto-cjk ca-certificates >/dev/null
   mkdir -p /work/pw && cd /work/pw && npm i --silent playwright-core >/dev/null 2>&1
   cd /work && PLAYWRIGHT_CORE=/work/pw/node_modules/playwright-core/index.js CWEBP=cwebp WEBP_Q=\${WEBP_Q:-60} node packages/site-builder/parts/make-previews.mjs --out /work/out
   echo PREVIEW_EXIT=\$?' >/dev/null"
-ssh "$HOST" "docker cp /home/psedu/$RUN/packages $RUN:/work/packages && docker start -a $RUN" || true
+ssh "$HOST" "docker cp /home/psedu/$RUN/work $RUN:/ && docker start -a $RUN" || true
 mkdir -p "$DEST"
 ssh "$HOST" "docker cp $RUN:/work/out /home/psedu/$RUN/out && tar -C /home/psedu/$RUN -cf - out" | tar -C "$DEST" -xf -
 ssh "$HOST" "docker rm -f $RUN >/dev/null; rm -rf /home/psedu/$RUN; echo 정리 끝"
