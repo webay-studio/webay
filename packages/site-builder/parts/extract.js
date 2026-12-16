@@ -77,8 +77,13 @@ export function extractSection(arg) {
   };
 
   const visualBox = (cs) => {
-    const fill = hex(cs.backgroundColor);
+    let fill = hex(cs.backgroundColor);
     const bgImg = cs.backgroundImage && cs.backgroundImage !== 'none' ? cs.backgroundImage : null;
+    // 그라데이션 배경은 부품이 아직 옮기지 못한다: 처음 색을 단색 배경으로 쓴다 (빈 칸으로 두지 않는다)
+    if (!fill && bgImg && /gradient\(/.test(bgImg)) {
+      const first = bgImg.match(/rgba?\([^)]*\)/);
+      if (first) fill = hex(first[0]);
+    }
     const bw = parseFloat(cs.borderTopWidth) || 0;
     const stroke = bw > 0 && cs.borderTopStyle !== 'none' ? hex(cs.borderTopColor) : null;
     return { fill, stroke, bw, bgImg };
