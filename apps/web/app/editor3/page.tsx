@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import PartsPanel from './PartsPanel';
 import { batchAssets, type Asset } from './batch';
+import { useDraftSave, type DraftStatus } from './useDraftSave';
 
 type Figcraft = { execute(cmd: string, params?: unknown): Promise<any> };
 type FrameWindow = Window & { figcraft?: Figcraft };
@@ -21,6 +22,13 @@ async function post(body: Record<string, unknown>): Promise<any> {
 }
 
 const FRAME_SRC = '/figcraft/index.html?simple&control';
+const DRAFT_LABEL: Record<DraftStatus, string> = {
+  restoring: '불러오는 중',
+  idle: '',
+  saving: '저장 중',
+  saved: '저장됨',
+  error: '저장 실패',
+};
 export default function Editor3Page() {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
@@ -28,6 +36,8 @@ export default function Editor3Page() {
   const [slug, setSlug] = useState('');
   const [note, setNote] = useState('');
   const [url, setUrl] = useState('');
+  // 편집 내용 자동 저장 (계정별 초안). 다시 열면 같은 내용으로 복원한다.
+  const draft = useDraftSave({ getFigcraft: () => getFigcraft(), ready, slug, setSlug });
 
   const getFigcraft = (): Figcraft | null => (frameRef.current?.contentWindow as FrameWindow | null)?.figcraft ?? null;
 
@@ -89,6 +99,11 @@ export default function Editor3Page() {
         >
           {busy ? '올리는 중…' : '올리기'}
         </button>
+        <span role="status" aria-live="polite" className="text-sm text-neutral-600" title={draft.message}>
+          {DRAFT_LABEL[draft.status]}
+          {draft.status === 'saved' && draft.savedAt ? ` (${draft.savedAt})` : ''}
+          {draft.status === 'error' && draft.message ? ` ${draft.message}` : ''}
+        </span>
         {note && <span role="status" className="text-sm text-neutral-600">{note}</span>}
         {url && (
           <a href={url} target="_blank" rel="noreferrer" className="text-sm font-medium text-blue-700 underline">
