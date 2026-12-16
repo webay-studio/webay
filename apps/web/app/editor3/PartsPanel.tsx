@@ -22,6 +22,11 @@ const PAGE_W = 1440;
 
 // 패널이 만든 페이지 틀의 id (같은 화면을 여는 동안 기억한다)
 let pageFrameId: number | string | null = null;
+/** 자동 저장 복원이 쓴다: 지금 기억하는 페이지 틀 id 를 읽고, 복원한 문서의 틀 id 로 맞춘다. */
+export const getPageFrameId = (): number | string | null => pageFrameId;
+export const setPageFrameId = (id: number | string | null): void => {
+  pageFrameId = id;
+};
 const designCache = new Map<string, DesignParts>();
 
 async function loadDesign(id: string): Promise<DesignParts> {
