@@ -2,7 +2,9 @@
 
 // figcraft 편집 화면 (로그인 사용자용). 편집기는 같은 출처의 /figcraft/index.html 을 iframe 으로 띄워 조작한다.
 // '올리기': 편집기가 내보낸 HTML·사진을 이 사용자의 사이트 주소에 공개한다 (/api/figcraft/upload).
+// 디자인 토큰·공용 클래스: ./editor3.css (방향 근거: docs/editor3-ui-design.md)
 import { useEffect, useRef, useState } from 'react';
+import './editor3.css';
 import PartsPanel from './PartsPanel';
 import TemplatePanel from './TemplatePanel';
 import { batchAssets, type Asset } from './batch';
@@ -30,6 +32,14 @@ const DRAFT_LABEL: Record<DraftStatus, string> = {
   saved: '저장됨',
   error: '저장 실패',
 };
+const DRAFT_TONE: Record<DraftStatus, 'ok' | 'error' | 'muted'> = {
+  restoring: 'muted',
+  idle: 'muted',
+  saving: 'muted',
+  saved: 'ok',
+  error: 'error',
+};
+
 export default function Editor3Page() {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
@@ -86,70 +96,75 @@ export default function Editor3Page() {
     }
   }
 
+  const statusText = `${DRAFT_LABEL[draft.status]}${draft.status === 'saved' && draft.savedAt ? ` (${draft.savedAt})` : ''}${
+    draft.status === 'error' && draft.message ? ` ${draft.message}` : ''
+  }`;
+
   return (
-    <div className="flex h-screen flex-col bg-neutral-100 text-neutral-900">
-      <header className="flex flex-wrap items-center gap-3 border-b border-neutral-300 bg-white px-4 py-2">
-        <strong className="text-sm">편집 화면</strong>
+    <div className="e3-root">
+      <header className="e3-topbar">
+        <span className="e3-brand">
+          <img src="/webay-symbol.png" alt="" width={22} height={22} />
+          편집
+        </span>
+        <span className="e3-topbar-sep" aria-hidden="true" />
         <input
           value={slug}
           onChange={(e) => setSlug(e.target.value)}
           placeholder="주소 이름 (처음 올릴 때만)"
           aria-label="주소 이름"
-          className="w-56 rounded border border-neutral-300 px-2 py-1 text-sm"
+          className="e3-input e3-input--site"
         />
-        <button
-          type="button"
-          onClick={upload}
-          disabled={!ready || busy}
-          className="rounded bg-neutral-900 px-4 py-1.5 text-sm text-white disabled:opacity-40"
-        >
-          {busy ? '올리는 중…' : '올리기'}
-        </button>
-        <span role="status" aria-live="polite" className="text-sm text-neutral-600" title={draft.message}>
-          {DRAFT_LABEL[draft.status]}
-          {draft.status === 'saved' && draft.savedAt ? ` (${draft.savedAt})` : ''}
-          {draft.status === 'error' && draft.message ? ` ${draft.message}` : ''}
+        <span role="status" aria-live="polite" className="e3-status" data-tone={DRAFT_TONE[draft.status]} title={draft.message}>
+          {statusText}
         </span>
-        {note && <span role="status" className="text-sm text-neutral-600">{note}</span>}
+        <span className="e3-topbar-spacer" />
+        {note && (
+          <span role="status" className="e3-status">
+            {note}
+          </span>
+        )}
         {url && (
-          <a href={url} target="_blank" rel="noreferrer" className="text-sm font-medium text-blue-700 underline">
+          <a href={url} target="_blank" rel="noreferrer" className="e3-link">
             {url}
           </a>
         )}
+        <button type="button" onClick={upload} disabled={!ready || busy} className="e3-btn e3-btn--primary">
+          {busy ? '올리는 중…' : '올리기'}
+        </button>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <div className="flex h-40 shrink-0 flex-col overflow-hidden border-b border-neutral-300 bg-white md:h-auto md:min-h-0 md:w-60 md:border-b-0 md:border-r">
-          <div role="tablist" aria-label="옆 패널" className="flex shrink-0 border-b border-neutral-200 text-sm">
+      <div className="e3-body">
+        <aside className="e3-side">
+          <div role="tablist" aria-label="옆 패널" className="e3-tabs">
             {(
               [
                 ['template', '템플릿'],
                 ['parts', '부품'],
               ] as const
             ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={tab === key}
-                onClick={() => setTab(key)}
-                className={`flex-1 px-3 py-2 ${tab === key ? 'border-b-2 border-neutral-900 font-semibold' : 'text-neutral-500'}`}
-              >
+              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className="e3-tab">
                 {label}
               </button>
             ))}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <div className="e3-side-body">
+            {tab === 'template' && !panelNote && (
+              <p className="e3-hint" data-testid="start-hint">
+                <strong>템플릿을 고르세요.</strong>
+                디자인을 누르면 페이지가 그 디자인으로 바뀌어요. 부품 탭에서 섹션을 따로 넣을 수도 있어요.
+              </p>
+            )}
             {tab === 'template' ? (
               <TemplatePanel getFigcraft={getFigcraft} onMessage={setPanelNote} />
             ) : (
               <PartsPanel getFigcraft={getFigcraft} getFrame={() => frameRef.current} onMessage={setPanelNote} />
             )}
           </div>
-          <div role="status" aria-live="polite" data-testid="panel-note" className="min-h-7 shrink-0 border-t border-neutral-200 px-3 py-1.5 text-xs text-neutral-600">
+          <div role="status" aria-live="polite" data-testid="panel-note" className="e3-side-note">
             {panelNote}
           </div>
-        </div>
-        <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="min-h-0 w-full flex-1 border-0 bg-white" />
+        </aside>
+        <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" />
       </div>
     </div>
   );

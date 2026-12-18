@@ -1,0 +1,407 @@
+/* 편집 화면(/editor3) 디자인 토큰 + 공용 클래스.
+ * 규칙: 색·여백·글꼴·그림자·둥근 모서리·hover·focus 는 여기 변수만 쓴다. 새 값을 직접 적지 말고 변수를 추가한다.
+ * 모든 클래스는 e3- 접두어 (다른 화면과 섞이지 않도록). 근거와 방향: docs/editor3-ui-design.md */
+
+:root {
+  /* 색 — 따뜻한 종이 바탕, 잉크색 글자, 파란 잉크 한 가지 강조색 */
+  --e3-bg: #f4f3ef;
+  --e3-surface: #ffffff;
+  --e3-surface-2: #faf9f6;
+  --e3-surface-hover: #f1efe9;
+  --e3-line: #e6e3dc;
+  --e3-line-strong: #d4cfc4;
+  --e3-ink: #1d1b18;
+  --e3-ink-2: #55514a;
+  --e3-ink-3: #8a857b;
+  --e3-accent: #2f4fd6;
+  --e3-accent-hover: #2741bd;
+  --e3-accent-soft: #e9edfb;
+  --e3-accent-ink: #ffffff;
+  --e3-ok: #2f7a4f;
+  --e3-warn: #a4560c;
+  --e3-danger: #b42318;
+  --e3-focus: rgba(47, 79, 214, 0.45);
+
+  /* 여백 (4px 단위) */
+  --e3-s1: 4px;
+  --e3-s2: 8px;
+  --e3-s3: 12px;
+  --e3-s4: 16px;
+  --e3-s5: 20px;
+  --e3-s6: 24px;
+
+  /* 글꼴 */
+  --e3-font: -apple-system, BlinkMacSystemFont, 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', sans-serif;
+  --e3-fs-xs: 12px;
+  --e3-fs-sm: 13px;
+  --e3-fs-md: 14px;
+  --e3-fs-lg: 16px;
+  --e3-fw-regular: 450;
+  --e3-fw-medium: 600;
+  --e3-fw-strong: 750;
+
+  /* 둥근 모서리 */
+  --e3-r-sm: 6px;
+  --e3-r-md: 10px;
+  --e3-r-lg: 14px;
+  --e3-r-pill: 999px;
+
+  /* 그림자 — 떠 있는 것(메뉴·버튼 눌림)에만 쓴다 */
+  --e3-shadow-1: 0 1px 2px rgba(29, 27, 24, 0.06);
+  --e3-shadow-2: 0 8px 24px -10px rgba(29, 27, 24, 0.22), 0 1px 2px rgba(29, 27, 24, 0.06);
+  --e3-shadow-accent: 0 6px 16px -6px rgba(47, 79, 214, 0.55);
+
+  /* 움직임 */
+  --e3-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --e3-dur: 160ms;
+
+  /* 높이 */
+  --e3-topbar-h: 56px;
+  --e3-control-h: 34px;
+}
+
+.e3-root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--e3-bg);
+  color: var(--e3-ink);
+  font-family: var(--e3-font);
+  font-size: var(--e3-fs-md);
+  font-weight: var(--e3-fw-regular);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 맨 위 줄: 로고 · 사이트 이름 · 저장 상태 · 미리보기/휴대폰 · 올리기 */
+.e3-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--e3-s3);
+  min-height: var(--e3-topbar-h);
+  padding: 0 var(--e3-s4);
+  background: var(--e3-surface);
+  border-bottom: 1px solid var(--e3-line);
+}
+.e3-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--e3-s2);
+  margin-right: var(--e3-s2);
+  font-size: var(--e3-fs-md);
+  font-weight: var(--e3-fw-strong);
+  color: var(--e3-ink);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.e3-brand img {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+.e3-topbar-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: var(--e3-s2) 0;
+  background: var(--e3-line);
+}
+.e3-topbar-spacer {
+  flex: 1;
+  min-width: var(--e3-s2);
+}
+.e3-status {
+  font-size: var(--e3-fs-xs);
+  color: var(--e3-ink-3);
+  white-space: nowrap;
+}
+.e3-status[data-tone='ok'] {
+  color: var(--e3-ok);
+}
+.e3-status[data-tone='error'] {
+  color: var(--e3-danger);
+}
+
+/* 입력 칸 */
+.e3-input {
+  height: var(--e3-control-h);
+  padding: 0 var(--e3-s3);
+  border: 1px solid var(--e3-line-strong);
+  border-radius: var(--e3-r-sm);
+  background: var(--e3-surface);
+  color: var(--e3-ink);
+  font: inherit;
+  font-size: var(--e3-fs-sm);
+  transition: border-color var(--e3-dur) var(--e3-ease), box-shadow var(--e3-dur) var(--e3-ease);
+}
+.e3-input::placeholder {
+  color: var(--e3-ink-3);
+}
+.e3-input:hover {
+  border-color: var(--e3-ink-3);
+}
+.e3-input:focus-visible {
+  outline: none;
+  border-color: var(--e3-accent);
+  box-shadow: 0 0 0 3px var(--e3-focus);
+}
+.e3-input--site {
+  width: 232px;
+  max-width: 100%;
+}
+
+/* 단추 */
+.e3-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--e3-s2);
+  height: var(--e3-control-h);
+  padding: 0 var(--e3-s3);
+  border: 1px solid transparent;
+  border-radius: var(--e3-r-sm);
+  background: transparent;
+  color: var(--e3-ink-2);
+  font: inherit;
+  font-size: var(--e3-fs-sm);
+  font-weight: var(--e3-fw-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--e3-dur) var(--e3-ease), color var(--e3-dur) var(--e3-ease), border-color var(--e3-dur) var(--e3-ease), box-shadow var(--e3-dur) var(--e3-ease);
+}
+.e3-btn:hover:not(:disabled) {
+  background: var(--e3-surface-hover);
+  color: var(--e3-ink);
+}
+.e3-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--e3-focus);
+}
+.e3-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.e3-btn--outline {
+  background: var(--e3-surface);
+  border-color: var(--e3-line-strong);
+  color: var(--e3-ink);
+  box-shadow: var(--e3-shadow-1);
+}
+.e3-btn--outline:hover:not(:disabled) {
+  border-color: var(--e3-ink-3);
+  background: var(--e3-surface-2);
+}
+/* 강조 단추 (올리기) */
+.e3-btn--primary {
+  height: 36px;
+  padding: 0 var(--e3-s5);
+  background: var(--e3-accent);
+  color: var(--e3-accent-ink);
+  font-weight: var(--e3-fw-strong);
+  box-shadow: var(--e3-shadow-accent);
+}
+.e3-btn--primary:hover:not(:disabled) {
+  background: var(--e3-accent-hover);
+  color: var(--e3-accent-ink);
+}
+/* 켜진 상태 (예: 휴대폰 보기 켜짐) */
+.e3-btn[aria-pressed='true'] {
+  background: var(--e3-accent-soft);
+  color: var(--e3-accent);
+}
+.e3-btn--icon {
+  width: var(--e3-control-h);
+  padding: 0;
+}
+
+/* 세그먼트 묶음 (미리보기 · 휴대폰 보기) */
+.e3-segment {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--e3-r-sm);
+  background: var(--e3-surface-2);
+  border: 1px solid var(--e3-line);
+}
+
+/* 링크 (올린 주소) */
+.e3-link {
+  font-size: var(--e3-fs-sm);
+  font-weight: var(--e3-fw-medium);
+  color: var(--e3-accent);
+  text-decoration: none;
+  border-radius: var(--e3-r-sm);
+  padding: 2px var(--e3-s1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 280px;
+}
+.e3-link:hover {
+  text-decoration: underline;
+}
+.e3-link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--e3-focus);
+}
+
+/* 몸통: 왼쪽 패널 + 캔버스 */
+.e3-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+@media (min-width: 768px) {
+  .e3-body {
+    flex-direction: row;
+  }
+}
+
+/* 왼쪽 패널 틀 */
+.e3-side {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  height: 160px;
+  min-height: 0;
+  background: var(--e3-surface);
+  border-bottom: 1px solid var(--e3-line);
+}
+@media (min-width: 768px) {
+  .e3-side {
+    width: 264px;
+    height: auto;
+    border-bottom: 0;
+    border-right: 1px solid var(--e3-line);
+  }
+}
+.e3-tabs {
+  display: flex;
+  gap: var(--e3-s1);
+  padding: var(--e3-s2) var(--e3-s2) 0;
+  border-bottom: 1px solid var(--e3-line);
+}
+.e3-tab {
+  position: relative;
+  flex: 1;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--e3-ink-3);
+  font: inherit;
+  font-size: var(--e3-fs-md);
+  font-weight: var(--e3-fw-medium);
+  cursor: pointer;
+  transition: color var(--e3-dur) var(--e3-ease);
+}
+.e3-tab::after {
+  content: '';
+  position: absolute;
+  left: var(--e3-s2);
+  right: var(--e3-s2);
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background var(--e3-dur) var(--e3-ease);
+}
+.e3-tab:hover {
+  color: var(--e3-ink);
+}
+.e3-tab[aria-selected='true'] {
+  color: var(--e3-ink);
+  font-weight: var(--e3-fw-strong);
+}
+.e3-tab[aria-selected='true']::after {
+  background: var(--e3-ink);
+}
+.e3-tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--e3-focus);
+  border-radius: var(--e3-r-sm);
+}
+.e3-side-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--e3-s3);
+}
+.e3-side-note {
+  min-height: 30px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: var(--e3-s1) var(--e3-s3);
+  border-top: 1px solid var(--e3-line);
+  font-size: var(--e3-fs-xs);
+  color: var(--e3-ink-2);
+}
+
+/* 안내 (처음 들어왔을 때 등) */
+.e3-hint {
+  display: grid;
+  gap: var(--e3-s2);
+  padding: var(--e3-s4);
+  border: 1px dashed var(--e3-line-strong);
+  border-radius: var(--e3-r-md);
+  background: var(--e3-surface-2);
+  font-size: var(--e3-fs-sm);
+  color: var(--e3-ink-2);
+  line-height: 1.6;
+}
+.e3-hint strong {
+  color: var(--e3-ink);
+  font-weight: var(--e3-fw-strong);
+}
+
+/* 캔버스(편집기 iframe) 자리 */
+.e3-canvas {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: var(--e3-surface);
+}
+
+/* 템플릿·부품 목록 카드 (B 담당 패널이 쓸 수 있는 공용 카드) */
+.e3-card {
+  display: grid;
+  gap: var(--e3-s1);
+  padding: var(--e3-s1);
+  border: 1px solid var(--e3-line);
+  border-radius: var(--e3-r-md);
+  background: var(--e3-surface);
+  box-shadow: var(--e3-shadow-1);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--e3-dur) var(--e3-ease), box-shadow var(--e3-dur) var(--e3-ease), transform var(--e3-dur) var(--e3-ease);
+}
+.e3-card:hover:not(:disabled) {
+  border-color: var(--e3-line-strong);
+  box-shadow: var(--e3-shadow-2);
+  transform: translateY(-1px);
+}
+.e3-card:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--e3-focus);
+}
+.e3-card-name {
+  padding: 0 var(--e3-s1) var(--e3-s1);
+  font-size: var(--e3-fs-sm);
+  font-weight: var(--e3-fw-medium);
+  color: var(--e3-ink);
+}
+
+/* 움직임을 줄인 설정 */
+@media (prefers-reduced-motion: reduce) {
+  .e3-btn,
+  .e3-input,
+  .e3-tab,
+  .e3-tab::after,
+  .e3-card {
+    transition: none;
+  }
+  .e3-card:hover:not(:disabled) {
+    transform: none;
+  }
+}
