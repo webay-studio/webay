@@ -17,7 +17,7 @@ import { DESIGN_FILES, applyDesign } from '../../../packages/site-builder/editor
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = path.resolve(WEB, '../../packages/site-builder');
-const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '../../shots/t266'));
+const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '../../shots/t287'));
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const DESIGNS = (process.env.DESIGN ?? 'c18').split(',').map((d) => d.trim()).filter(Boolean);
 const SLUG = 'fakeacademy';
@@ -108,16 +108,71 @@ try {
     await page.waitForFunction(() => document.querySelector('iframe')?.contentWindow?.figcraft, null, { timeout: 120000 });
     await sleep(3000);
 
-    // 부품 패널: 디자인 고르고 섹션을 순서대로 누른다
     const index = JSON.parse(await readFile(path.join(WEB, 'public/builder/parts/index.json'), 'utf8'));
     const at = index.findIndex((d) => d.id === DESIGN);
-    await page.locator('[aria-label="디자인 고르기"] button').nth(at).click();
-    const buttons = page.locator('[aria-label="섹션 고르기"] button', { hasText: '넣기' });
-    for (let i = 0; i < index[at].sections.length; i++) {
-      await buttons.nth(i).click();
-      await page.waitForFunction(() => /넣었어요|넣지 못했어요/.test(document.querySelector('aside [role="status"]')?.textContent ?? ''), null, { timeout: 120000 });
-      log(`${index[at].sections[i].label}: ${await page.locator('aside [role="status"]').textContent()}`);
-      await page.waitForFunction(() => [...document.querySelectorAll('[aria-label="섹션 고르기"] button')].every((b) => !b.disabled));
+    const other = at === 0 ? 1 : 0;
+    const panelNote = () => page.getByTestId('panel-note').textContent();
+    // 넣기·바꾸기가 끝날 때까지 기다린다 (단추가 모두 풀리고, 결과 글이 나온 뒤)
+    const waitNote = async (re) => {
+      await sleep(400);
+      await page.waitForFunction((src) => {
+        const busy = [...document.querySelectorAll('aside button')].some((b) => b.disabled);
+        const t = document.querySelector('[data-testid="panel-note"]')?.textContent ?? '';
+        return !busy && new RegExp(src).test(t);
+      }, re.source, { timeout: 120000 });
+    };
+
+    // 1) 템플릿: 누르면 확인을 받는다. 취소하면 아무것도 바뀌지 않는다.
+    let answer = false;
+    const dialogs = [];
+    page.on('dialog', (d) => {
+      dialogs.push(d.message());
+      if (answer) d.accept(); else d.dismiss();
+    });
+    await page.locator('[aria-label="템플릿 고르기"] button').nth(other).click();
+    await sleep(1500);
+    assert.equal(dialogs.length, 1, '확인 창이 한 번 떠야 해요');
+    assert.equal(await panelNote(), '', '취소하면 바뀌지 않아야 해요');
+    assert.equal(await page.locator('[aria-label="섹션 고르기"]').count(), 0, '템플릿을 눌러도 섹션 상세 화면은 없어야 해요');
+    // 2) 확인하면 페이지 전체가 그 디자인 섹션 조립본으로 바뀐다
+    answer = true;
+    await page.locator('[aria-label="템플릿 고르기"] button').nth(at).click();
+    await waitNote(/바꿨어요|못했어요/);
+    log(`템플릿 ${DESIGN}: ${await panelNote()}`);
+    assert.match(await panelNote(), /바꿨어요/);
+    await sleep(2000);
+    await page.screenshot({ path: path.join(SHOTS, `editor3-template-${DESIGN}-1440.png`) });
+
+    // 3) 부품 탭: 위·사이·아래에 넣는다 (종류별로 펼쳐서 고른다)
+    await page.getByRole('tab', { name: '부품' }).click();
+    const expand = async (kind) => {
+      const head = page.locator(`[aria-label="${kind} 부품"] button[aria-expanded]`).first();
+      if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+      return page.locator(`[aria-label="${kind} 부품"]`);
+    };
+    const put = async (kind, label) => {
+      const sec = await expand(kind);
+      await sec.locator('button', { hasText: label }).first().click();
+      await waitNote(/넣었어요|넣지 못했어요/);
+      log(`${kind} ${label}: ${await panelNote()}`);
+      assert.match(await panelNote(), /넣었어요/);
+    };
+    await put('머리글', '맨 위에');
+    await put('바닥글', '맨 아래에');
+    // 사이: 첫 화면 부품을 편집 화면 가운데로 끌어 놓는다
+    {
+      const sec = await expand('첫 화면');
+      const card = sec.locator('div[title^="끌어서"]').first();
+      const from = await card.boundingBox();
+      const frame = await page.locator('iframe[title="figcraft 편집기"]').boundingBox();
+      await page.mouse.move(from.x + from.width / 2, from.y + 30);
+      await page.mouse.down();
+      await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2, { steps: 12 });
+      assert.ok((await page.getByTestId('drop-line').count()) > 0, '끌 때 놓일 자리 선이 보여야 해요');
+      await page.mouse.up();
+      await waitNote(/넣었어요|넣지 못했어요|안에 놓아야/);
+      log(`첫 화면 (끌어 놓기): ${await panelNote()}`);
+      assert.match(await panelNote(), /넣었어요/);
     }
     await page.evaluate(() => document.querySelector('iframe').contentWindow.figcraft.execute('view.zoomToFit').catch(() => {}));
     await sleep(2000);
