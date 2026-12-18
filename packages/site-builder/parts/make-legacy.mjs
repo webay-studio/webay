@@ -52,9 +52,26 @@ function variantList() {
   return list.slice(0, limit);
 }
 
+/** 원자 블록(제목·본문·버튼·사진)은 글·그림을 안 주면 빈 자리가 되므로 필수 입력에 보기 글·그림을 넣는다. 섹션 블록은 학원 정보로 채운다. */
+function sampleProps(type) {
+  const def = REGISTRY.get(type);
+  if (def?.kind !== 'atom') return undefined;
+  const props = {};
+  for (const [key, spec] of Object.entries(def.inputs)) {
+    if (spec.default !== undefined || !spec.required) continue;
+    if (spec.type === 'image') props[key] = 'images/main.jpg';
+    else if (spec.type === 'link') props[key] = '#';
+    else props[key] = key === '글자' ? '버튼 글자' : '보기 글 한 줄';
+  }
+  return Object.keys(props).length ? props : undefined;
+}
+
 /** 모양 하나를 한 섹션짜리 사이트로 만든다 (색·글꼴은 첫화면 샘플과 같음). */
 function singleSiteFiles(base, academy, type, variant) {
-  const site = { ...base, 페이지: [{ id: 'home', 제목: '홈', 섹션: [{ type, variant }] }] };
+  const sec = { type, variant };
+  const props = sampleProps(type);
+  if (props) sec.props = props;
+  const site = { ...base, 페이지: [{ id: 'home', 제목: '홈', 섹션: [sec] }] };
   return renderSite(site, academy, { mark: true }).files;
 }
 
