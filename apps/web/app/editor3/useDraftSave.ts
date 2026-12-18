@@ -19,6 +19,25 @@ const PART_CHARS = 3_000_000;
 const MIN_GAP_MS = 3000;
 const RETRY_GAP_MS = 6000;
 const POLL_MS = 1000;
+// 복원은 일시적으로 실패할 수 있어 몇 번 다시 해 본다 (편집기 명령이 잠깐 준비 안 된 경우 등)
+const RESTORE_TRIES = 3;
+const RESTORE_WAIT_MS = 1500;
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * 편집기 명령은 Error 가 아니라 {msg} 객체로 거절되기도 한다 (그때 e instanceof Error 는 거짓).
+ * 어떤 값이 와도 사람이 읽을 글로 바꾼다.
+ */
+export function errorText(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message.trim()) return e.message;
+  if (typeof e === 'string' && e.trim()) return e.replace(/^Error:\s*/, '');
+  if (e && typeof e === 'object') {
+    const m = (e as { message?: unknown }).message ?? (e as { msg?: unknown }).msg;
+    if (typeof m === 'string' && m.trim()) return m.replace(/^Error:\s*/, '');
+  }
+  return fallback;
+}
 
 async function api(path: string, init?: RequestInit): Promise<Response> {
   return fetch(path, { cache: 'no-store', ...init });
@@ -41,25 +60,38 @@ async function listDocs(fc: Figcraft): Promise<DocRow[]> {
 
 /** 저장된 초안을 열고, 처음 떠 있던 빈 문서를 닫는다. 초안이 없으면 아무것도 하지 않는다. */
 async function restoreDraft(fc: Figcraft, setSlug: (s: string) => void): Promise<DraftMeta | null> {
-  const res = await api('/api/figcraft/draft');
-  if (!res.ok) throw new Error('이전 편집 내용을 확인하지 못했어요.');
-  const { draft } = (await res.json()) as { draft: DraftMeta | null };
-  if (!draft) return null;
-
-  const parts: string[] = [];
-  for (let i = 0; i < draft.count; i++) {
-    const r = await api(`/api/figcraft/draft?part=${i}&rev=${encodeURIComponent(draft.rev)}`);
-    if (!r.ok) throw new Error('이전 편집 내용의 일부를 받지 못했어요.');
-    parts.push(await r.text());
+  // 열기 전까지만 다시 시도할 수 있다 (열고 나서 다시 열면 문서가 두 번 생긴다)
+  let opened: DraftMeta | null = null;
+  let parts: string[] = [];
+  let before = new Set<string>();
+  let lastErr: unknown = null;
+  for (let i = 0; i < RESTORE_TRIES; i++) {
+    try {
+      const got = await fetchDraft();
+      if (!got) return null;
+      opened = got.draft;
+      parts = got.parts;
+      before = new Set((await listDocs(fc)).map((d) => String(d.id)));
+      await fc.execute('file.open', { data: parts.join(''), name: opened.name });
+      lastErr = null;
+      break;
+    } catch (e) {
+      lastErr = e;
+      opened = null;
+      if (i < RESTORE_TRIES - 1) await wait(RESTORE_WAIT_MS * (i + 1));
+    }
   }
-
-  const before = new Set((await listDocs(fc)).map((d) => String(d.id)));
-  await fc.execute('file.open', { data: parts.join(''), name: draft.name });
+  if (lastErr !== null || !opened) throw lastErr instanceof Error ? lastErr : new Error(errorText(lastErr, '이전 편집 내용을 열지 못했어요.'));
+  const draft = opened;
 
   // 처음 떠 있던 빈 문서는 닫는다 (복원한 문서만 남긴다). 바뀐 것이 있으면 닫지 않는다.
-  const stale = (await listDocs(fc)).filter((d) => before.has(String(d.id)) && !d.dirty).sort((a, b) => b.index - a.index);
-  for (const d of stale) {
-    await fc.execute('file.close', { index: d.index }).catch(() => undefined);
+  try {
+    const stale = (await listDocs(fc)).filter((d) => before.has(String(d.id)) && !d.dirty).sort((a, b) => b.index - a.index);
+    for (const d of stale) {
+      await fc.execute('file.close', { index: d.index }).catch(() => undefined);
+    }
+  } catch {
+    // 빈 문서가 남아도 내용은 맞다. 닫기만 건너뛴다.
   }
 
   if (draft.slug) setSlug(draft.slug);
@@ -76,6 +108,22 @@ async function restoreDraft(fc: Figcraft, setSlug: (s: string) => void): Promise
   }
   setPageFrameId(keep);
   return draft;
+}
+
+/** 서버의 초안 기록과 조각들을 받는다. 초안이 없으면 null. */
+async function fetchDraft(): Promise<{ draft: DraftMeta; parts: string[] } | null> {
+  const res = await api('/api/figcraft/draft');
+  if (!res.ok) throw new Error('이전 편집 내용을 확인하지 못했어요.');
+  const { draft } = (await res.json()) as { draft: DraftMeta | null };
+  if (!draft) return null;
+
+  const parts: string[] = [];
+  for (let i = 0; i < draft.count; i++) {
+    const r = await api(`/api/figcraft/draft?part=${i}&rev=${encodeURIComponent(draft.rev)}`);
+    if (!r.ok) throw new Error('이전 편집 내용의 일부를 받지 못했어요.');
+    parts.push(await r.text());
+  }
+  return { draft, parts };
 }
 
 export function useDraftSave({
@@ -149,7 +197,7 @@ export function useDraftSave({
       setState('saved');
     } catch (e) {
       setState('error');
-      setMessage(e instanceof Error ? e.message : '저장하지 못했어요.');
+      setMessage(errorText(e, '저장하지 못했어요.'));
     } finally {
       busy.current = false;
       lastEnd.current = Date.now();
@@ -173,7 +221,8 @@ export function useDraftSave({
         setState(draft ? 'saved' : 'idle');
       } catch (e) {
         // 복원이 안 됐으면 자동 저장을 멈춘다 (빈 화면이 이전 초안을 덮어쓰지 않도록)
-        setMessage(e instanceof Error ? `${e.message} 새로고침해 주세요.` : '새로고침해 주세요.');
+        // 자동 저장은 멈춘다 (빈 화면이 이전 초안을 덮어쓰지 않도록). 사유를 그대로 보여 준다.
+        setMessage(`이전 편집 내용을 불러오지 못했어요 (${errorText(e, '알 수 없는 이유')})`);
         setState('error');
       } finally {
         busy.current = false;

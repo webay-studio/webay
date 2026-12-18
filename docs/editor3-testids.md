@@ -1,0 +1,23 @@
+# /editor3 data-testid 목록 (작업자 공유용)
+
+e2e(`apps/web/e2e/editor3-full.mjs`)는 아래 testid 를 먼저 찾고, 없으면 지금 화면의 `aria-label` 로 찾는다.
+새 UI(큰 카드·검색·칩)를 만드는 작업자는 아래 testid 를 달아 주면 e2e 가 그대로 통과한다.
+
+| testid | 어디 | 필요한 속성 | 쓰는 곳 |
+|---|---|---|---|
+| `editor3-draft-status` | 머리글 저장 상태 글 (저장 중/저장됨/저장 실패 등) | 글 내용 그대로 | 저장 상태 확인 |
+| `editor3-slug` | 주소 이름 입력칸 | `input` | 올리기 전에 주소 입력 |
+| `editor3-upload` | 올리기 단추 | `button` | 올리기 |
+| `editor3-panel-note` | 옆 패널(템플릿·부품) 아래 상태 글 | 글 내용 그대로 | "바꿨어요"·"넣었어요" 확인 |
+| `editor3-template-card` | 템플릿 카드 하나 | `data-design="<디자인 id>"` (예: `c18`) | 템플릿 바꾸기 |
+| `editor3-parts-search` | 부품 검색 입력칸 | `input` (비우면 전체) | 부품 찾기 (1,000개 넘는 목록) |
+| `editor3-part-card` | 부품 카드 하나 (눌러서 넣기, 끌어서 놓기 둘 다) | `data-kind="<종류 글>"` (예: `머리글`, `첫 화면`, `기본 요소`) | 부품 넣기·끌어 놓기 |
+| `editor3-drop-line` | 끌 때 놓일 자리 선 | — (현재 `drop-line` 을 쓰고 있음. 이름을 바꾸거나 둘 다 달아도 됨) | 끌어 놓기 확인 |
+| `editor3-template-search` | 템플릿 검색 입력칸 (선택) | `input` | 나중에 검색 시험을 넣을 때 |
+| `editor3-parts-panel` | 부품 패널 전체 (선택) | — | 부품 버튼 범위 좁히기 |
+
+## 규칙
+- testid 는 바꾸지 말고 추가만 한다. 이름을 바꾸면 이 표와 e2e 를 같이 고친다.
+- `data-kind`·`data-design` 은 사람이 아니라 데이터 값(종류 글, 디자인 id)을 그대로 쓴다.
+- 상태 글(`editor3-draft-status`, `editor3-panel-note`)은 `role="status"` 를 유지한다 (스크린 리더용).
+- 현재 상태: `editor3-*` 가 아직 없어서 e2e 는 aria-label 로 찾는다. 새 UI 가 들어오면 testid 를 우선 쓴다.
