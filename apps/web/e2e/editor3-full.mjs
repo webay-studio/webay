@@ -183,6 +183,8 @@ try {
       if (await tab.count()) await tab.click();
       const expand = async (kind) => {
         const head = page.locator(`[aria-label="${kind} 부품"] button[aria-expanded]`).first();
+        // 탭을 막 바꾼 직후에는 목록이 아직 없을 수 있어 기다린다 (없어도 넘어간다: 새 UI는 펼침이 없다)
+        await head.waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
         if ((await head.count()) && (await head.getAttribute('aria-expanded')) !== 'true') await head.click();
       };
       const put = async (kind, label) => {
