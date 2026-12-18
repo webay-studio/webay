@@ -228,6 +228,7 @@ try {
       await page.locator('[data-testid="editor3-preview"]').waitFor({ state: 'detached', timeout: 5000 });
 
       // 공용: NO_INSERT=1 이면 부품 넣기 시험(머리글·바닥글·끌어 놓기·레거시 글)을 건너뛰어, 디자인 검토 캡처에 시험용 부품이 섞이지 않게 한다.
+      let needle = '';
       if (!NO_INSERT) {
       // 3) 부품 탭: 위·사이·아래에 넣는다 (종류별로 펼쳐서 고른다)
       const tab = page.getByRole('tab', { name: '부품' });
@@ -274,7 +275,7 @@ try {
         for (const k of n.kids ?? []) { const t = firstText(k); if (t) return t; }
         return null;
       };
-      const needle = firstText(legacyFile.sections[legacy.partIndex].root);
+      needle = firstText(legacyFile.sections[legacy.partIndex].root);
       assert.ok(needle, '레거시 부품에 글이 있어야 해요');
       assert.equal(await page.locator('[aria-label="기본 요소 부품"] img').count(), 0, '접힌 종류는 그림을 받지 않아야 해요');
       await expand('기본 요소');
