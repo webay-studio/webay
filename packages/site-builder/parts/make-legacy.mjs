@@ -56,6 +56,7 @@ function variantList() {
 function sampleProps(type) {
   const def = REGISTRY.get(type);
   // 하위 메뉴 탭은 페이지 목록에서 탭을 만드는데, 한 페이지짜리 견본에는 탭이 없어 빈 줄이 된다 → 보기 탭을 넣는다
+  if (type === '사진') return { 그림: 'images/main.jpg', 설명: '보기 설명' };
   if (type === '하위메뉴탭') return { 탭: [{ 글자: '기초반', 링크: '#' }, { 글자: '심화반', 링크: '#' }, { 글자: '시험반', 링크: '#', 현재: true }] };
   if (def?.kind !== 'atom') return undefined;
   const props = {};
@@ -150,15 +151,16 @@ async function main() {
         const root = sectionPart(res.tree, type, { width: WIDTH, header: type === '상단메뉴' });
         const partFile = `legacy/${key}.json`;
         const previewFile = `legacy/${key}.webp`;
-        await writeFile(join(OUT, partFile), JSON.stringify({
-          id: key, type, variant, kind, kindLabel,
-          sections: [{ si: 0, type, label: type, counts: res.counts, domCount: res.domCount, root }],
-        }));
 
         const clip = await clipFor(page);
         if (!clip) { fail('보이는 칸이 없음 (그림 못 찍음)'); continue; }
         const png = await page.screenshot({ type: 'png', fullPage: true, clip });
         await toWebp(png, join(PREVIEWS, previewFile), scratch);
+        // 부품과 그림이 둘 다 되어야 저장한다 (그림 실패 시 부품 파일도 남기지 않음)
+        await writeFile(join(OUT, partFile), JSON.stringify({
+          id: key, type, variant, kind, kindLabel,
+          sections: [{ si: 0, type, label: type, counts: res.counts, domCount: res.domCount, root }],
+        }));
 
         index.push({ id: key, source: 'legacy', type, variant, kind, kindLabel, part: `parts/${partFile}`, partIndex: 0, preview: `previews/${previewFile}` });
       } catch (e) {
