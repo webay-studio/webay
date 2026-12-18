@@ -232,7 +232,7 @@ export default function Editor3Page() {
           </div>
         </aside>
         <div className="e3-stage">
-          <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기 (컴퓨터 화면)" className="e3-canvas" data-testid="editor3-canvas" />
+          <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" data-testid="editor3-canvas" />
           <PhonePreview getFigcraft={getFigcraft} ready={ready} />
           {showEmpty && (
             // 안내 자체는 클릭을 막지 않는다 (카드의 글은 통과, 단추만 누를 수 있다)
