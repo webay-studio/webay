@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupByKind, itemName, parseLibrary, type LibraryItem } from '../parts-data';
+import { filterItems, groupByKind, itemName, parseLibrary, type LibraryItem } from '../parts-data';
 
 const kinds = [
   { kind: 'header', label: '머리글' },
@@ -61,5 +61,24 @@ describe('부품 목록 (library.json 형식)', () => {
   it('이름: 디자인 부품은 디자인 이름 · 종류, 레거시는 종류 변형번호', () => {
     expect(itemName(item({}))).toBe('숫자로 말하기 · 상단메뉴');
     expect(itemName(item({ source: 'legacy', design: null, type: '제목', variant: 3 }))).toBe('제목 3');
+  });
+});
+
+describe('부품 거르기 (종류 칩·검색)', () => {
+  const list = [
+    item({ id: 'a', kind: 'header', kindLabel: '머리글', type: '상단메뉴' }),
+    item({ id: 'b', kind: 'hero', kindLabel: '첫 화면', type: '큰 제목', source: 'legacy', design: null, variant: 2 }),
+    item({ id: 'c', kind: 'hero', kindLabel: '첫 화면', type: '사진 띠', source: 'legacy', design: null }),
+  ];
+
+  it('종류를 고르면 그 종류만 남긴다', () => {
+    expect(filterItems(list, 'hero', '').map((x) => x.id)).toEqual(['b', 'c']);
+    expect(filterItems(list, null, '').map((x) => x.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('검색어는 이름·종류 이름에 맞는지 대소문자 없이 본다', () => {
+    expect(filterItems(list, null, '  제목 ').map((x) => x.id)).toEqual(['b']);
+    expect(filterItems(list, null, '머리글').map((x) => x.id)).toEqual(['a']);
+    expect(filterItems(list, 'hero', '상단').map((x) => x.id)).toEqual([]);
   });
 });

@@ -58,6 +58,19 @@ export function groupByKind(lib: PartLibrary): { kind: string; label: string; it
     .map((k) => ({ kind: k, label: labels.get(k) ?? k, items: map.get(k) as LibraryItem[] }));
 }
 
+/**
+ * 종류 칩(kind, null 이면 전체)과 검색어로 거른다. 검색은 부품 이름·종류 이름에 맞는지 본다 (대소문자 무시).
+ * 결과 개수는 화면에 보여 줘도 된다 (디자인 개수 같은 고정 숫자는 쓰지 않는다).
+ */
+export function filterItems(items: LibraryItem[], kind: string | null, query: string): LibraryItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((it) => {
+    if (kind && it.kind !== kind) return false;
+    if (!q) return true;
+    return itemName(it).toLowerCase().includes(q) || it.kindLabel.toLowerCase().includes(q) || it.type.toLowerCase().includes(q);
+  });
+}
+
 /** 통합 목록을 받아 온다 (builder/parts/library.json) */
 export async function loadLibrary(): Promise<PartLibrary> {
   const res = await fetch(`${BUILDER}/parts/library.json`);
