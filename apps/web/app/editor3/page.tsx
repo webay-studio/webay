@@ -13,6 +13,7 @@ import PreviewDialog, { type PreviewMode } from './PreviewDialog';
 import TemplatePanel from './TemplatePanel';
 import { batchAssets, type Asset } from './batch';
 import { useDraftSave } from './useDraftSave';
+import { fitPageWidth } from './fit';
 
 type Figcraft = { execute(cmd: string, params?: unknown): Promise<any>; request(method: string, params?: unknown): Promise<any> };
 type FrameWindow = Window & { figcraft?: Figcraft };
@@ -76,6 +77,22 @@ export default function Editor3Page() {
 
   const getFigcraft = (): Figcraft | null => (frameRef.current?.contentWindow as FrameWindow | null)?.figcraft ?? null;
 
+  // 가로 맞춤 확대: 틀이 편집 영역 폭에 맞게 보이도록. 템플릿·부품 바꾼 뒤와 창 크기가 바뀐 때, 편집기가 뜬 뒤, 이전 내용을 연 뒤에만 한다
+  // (사용자가 직접 확대·축소한 것은 덮어쓰지 않는다).
+  const fitTimer = useRef(0);
+  const refit = (delay = 0) => {
+    window.clearTimeout(fitTimer.current);
+    fitTimer.current = window.setTimeout(() => {
+      const fc = getFigcraft();
+      if (fc) fitPageWidth(fc).catch(() => {});
+    }, delay);
+  };
+  // 패널이 알린 상태가 바뀔 때마다 (바꾸는 중 → 바꿨어요) 맞춘다. 마지막 것이 바뀐 뒤의 맞춤이다.
+  const onPanelMessage = (m: string) => {
+    setPanelNote(m);
+    refit(400);
+  };
+
   // 편집기가 뜰 때까지 기다린다 (window.figcraft 가 생기면 준비 완료)
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -84,8 +101,35 @@ export default function Editor3Page() {
         window.clearInterval(timer);
       }
     }, 500);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(fitTimer.current);
+    };
   }, []);
+
+  // 편집기가 뜨면 한 번 맞춘다 (페이지 틀이 그려진 뒤에 읽도록 잠깐 기다린다)
+  useEffect(() => {
+    if (ready) refit(600);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  // 창 크기(편집 영역 폭)가 바뀌면 다시 맞춘다
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => refit(150));
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 이전 내용 복원이 끝나면 맞춘다 (복원 중에 연 문서의 틀 자리가 바뀐다)
+  const prevDraftStatus = useRef(draft.status);
+  useEffect(() => {
+    if (prevDraftStatus.current === 'restoring' && draft.status !== 'restoring') refit(400);
+    prevDraftStatus.current = draft.status;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft.status]);
 
   async function upload() {
     const fc = getFigcraft();
@@ -222,9 +266,9 @@ export default function Editor3Page() {
               </p>
             )}
             {tab === 'template' ? (
-              <TemplatePanel getFigcraft={getFigcraft} onMessage={setPanelNote} />
+              <TemplatePanel getFigcraft={getFigcraft} onMessage={onPanelMessage} />
             ) : (
-              <PartsPanel getFigcraft={getFigcraft} getFrame={() => frameRef.current} onMessage={setPanelNote} />
+              <PartsPanel getFigcraft={getFigcraft} getFrame={() => frameRef.current} onMessage={onPanelMessage} />
             )}
           </div>
           <div role="status" aria-live="polite" data-testid="panel-note" className="e3-side-note">

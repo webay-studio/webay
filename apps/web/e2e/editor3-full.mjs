@@ -143,6 +143,13 @@ try {
         }
         assert.fail(`${what}: 휴대폰 화면이 안 바뀌었어요 (지금 글: ${squash(text).slice(0, 80)})`);
       };
+      // 가로 맞춤: 페이지 틀(1440)이 편집 영역 폭에 맞게 확대되어 있어야 한다 (잘리지 않는다)
+      const checkFit = async (what) => {
+        await sleep(900);
+        const v = await page.evaluate(() => document.querySelector('iframe[title="figcraft 편집기"]').contentWindow.figcraft.execute('view.get'));
+        const want = (v.vw - 32) / 1440;
+        assert.ok(Math.abs(v.zoom - want) < 0.02, `${what}: 틀이 편집 영역 폭에 맞아야 해요 (확대 ${v.zoom.toFixed(3)}, 맞출 값 ${want.toFixed(3)}, 편집 폭 ${v.vw})`);
+      };
       const checkSideBySide = async (what) => {
         await phoneFrame.waitFor({ timeout: 120000 });
         const canvasBox = await page.locator(T('editor3-canvas')).boundingBox();
@@ -205,6 +212,7 @@ try {
       // 2-c) 컴퓨터에서 템플릿을 바꾸면 옆 휴대폰 화면도 바뀐다 (빈 화면과 다른 내용이 떠야 한다)
       await waitPhone((t) => t.length > 0 && t !== phoneBefore, '템플릿 바꾼 뒤');
       await checkSideBySide('템플릿 바꾼 뒤');
+      await checkFit('템플릿 바꾼 뒤');
 
       // 2-b) 미리보기 창: 컴퓨터·휴대폰 크기 (서버에 올리지 않는다). 휴대폰은 data-mode=phone 이어야 하고, Esc 로 닫힌다
       await page.getByRole('button', { name: '미리보기' }).click();
@@ -271,6 +279,7 @@ try {
       await put('기본 요소', '맨 아래에');
       // 부품 넣기(컴퓨터 쪽 편집)도 휴대폰 화면에 나와야 한다
       await waitPhone((t) => t.includes(squash(needle)), '부품 넣은 뒤');
+      await checkFit('부품 넣은 뒤');
       log(`레거시 부품 ${legacy.id} 글: ${needle}`);
       await page.evaluate(() => document.querySelector('iframe').contentWindow.figcraft.execute('view.zoomToFit').catch(() => {}));
       await sleep(2000);
