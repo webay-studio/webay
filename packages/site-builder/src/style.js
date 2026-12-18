@@ -363,6 +363,10 @@ body .sec.tone-brand .a-btn.fill { background: var(--brand); color: var(--brand-
 .sec-more a:hover { opacity: .8; }
 .tag { display: inline-block; background: var(--brand-soft); color: var(--brand-text); border-radius: 99px; padding: 1px 10px; font-size: .8rem; font-weight: 600; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; }
+/* 깨짐 방지: 버튼 글자·태그·전화번호는 줄바꿈하지 않는다 ("무료 상담 신 / 청", "02-123- / 4567" 같은 끊김) */
+body .a-btn { white-space: nowrap; }
+.tag { white-space: nowrap; }
+a[href^="tel:"] { white-space: nowrap; }
 .empty-note { color: var(--muted); font-style: italic; }
 /* 메인 배너 제목: 사진의 \n 줄바꿈을 살린다 (블록 정의는 그대로 두고 여기서만 보여 준다) */
 .sec-hero .a-title { white-space: pre-line; }
