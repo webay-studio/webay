@@ -29,7 +29,7 @@ const QUALITY = String(argOf('--quality', process.env.WEBP_Q ?? '60'));
 const CWEBP = process.env.CWEBP ?? 'cwebp';
 
 /** 애니메이션(흐림 → 선명)을 끄고 사진을 전부 읽게 한다 (그림이 옅거나 빈 칸으로 나오지 않게) */
-async function settle(page) {
+export async function settle(page) {
   await page.addStyleTag({ content: '*,*::before,*::after{opacity:1!important;transform:none!important;transition:none!important;animation:none!important}' });
   await page.evaluate(async () => {
     document.querySelectorAll('img').forEach((i) => { i.loading = 'eager'; i.decoding = 'sync'; });
@@ -37,6 +37,20 @@ async function settle(page) {
   });
   await page.evaluate(() => document.fonts && document.fonts.ready);
   await page.waitForTimeout(400);
+}
+
+/** 섹션 si 의 칸들을 감싸는 자리(페이지 좌표). 보이는 칸이 없으면 null */
+export async function sectionClip(page, si) {
+  return page.evaluate((sec) => {
+    const el = document.querySelector(`div[data-sec="${sec}"]`);
+    const parts = [...el.children].map((k) => k.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    if (!parts.length) return null;
+    const x0 = Math.min(...parts.map((r) => r.left));
+    const y0 = Math.min(...parts.map((r) => r.top));
+    const x1 = Math.max(...parts.map((r) => r.right));
+    const y1 = Math.max(...parts.map((r) => r.bottom));
+    return { x: x0 + window.scrollX, y: y0 + window.scrollY, width: x1 - x0, height: y1 - y0 };
+  }, si);
 }
 
 /** 디자인 하나를 그려 섹션마다 PNG 를 찍는다. [{ si, png }] 와 빈 섹션 목록을 돌려준다. */
@@ -63,17 +77,7 @@ export async function shootDesign(browser, design, scratch) {
       if (hole) { failures.push({ si, reason: '빈 섹션(내용 없음)' }); continue; }
       try {
         // 섹션 div 자체는 자리를 안 차지할 수 있어(display: contents) 안의 칸들을 감싸는 자리로 찍는다
-        const clip = await page.evaluate((sec) => {
-          const el = document.querySelector(`div[data-sec="${sec}"]`);
-          const parts = [...el.children].map((k) => k.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
-          if (!parts.length) return null;
-          const x0 = Math.min(...parts.map((r) => r.left));
-          const y0 = Math.min(...parts.map((r) => r.top));
-          const x1 = Math.max(...parts.map((r) => r.right));
-          const y1 = Math.max(...parts.map((r) => r.bottom));
-          return { x: x0 + window.scrollX, y: y0 + window.scrollY, width: x1 - x0, height: y1 - y0 };
-        }, si);
-        if (!clip) { failures.push({ si, reason: '보이는 칸이 없음' }); continue; }
+        const clip = await sectionClip(page, si);
         const png = await page.screenshot({ type: 'png', fullPage: true, clip });
         shots.push({ si, png });
       } catch (e) {
