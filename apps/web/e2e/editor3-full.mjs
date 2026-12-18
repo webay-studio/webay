@@ -316,6 +316,8 @@ try {
       const pubRes = await pubPage.goto(link, { waitUntil: 'load' });
       assert.ok(pubRes && pubRes.status() === 200, '올린 주소가 열려야 해요');
       const pubHtml = await pubPage.content();
+      // 올린 페이지 전체를 그림으로 남긴다 (HTML만 저장하면 사진 파일이 빠져 깨져 보임)
+      await pubPage.screenshot({ path: path.join(SHOTS, `published-shot-${DESIGN}-${WIDTH}.png`), fullPage: true });
       await pubPage.close();
       writeFileSync(path.join(SHOTS, `published-${DESIGN}-${WIDTH}.html`), pubHtml);
       assert.ok(pubHtml.replace(/\s+/g, '').includes(needle.replace(/\s+/g, '')), '올리기 HTML 에 레거시 부품 글이 없어요');
