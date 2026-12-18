@@ -1,6 +1,6 @@
 'use client';
 
-// 부품·디자인 공통 입출력: 부품 JSON 읽기(디자인 단위 지연 로딩), 사진 읽기, 페이지 틀 만들기·기억.
+// 부품·디자인 공통 입출력: 부품 파일 읽기(파일 단위 지연 로딩), 사진 읽기, 페이지 틀 만들기·기억.
 // 템플릿 패널과 부품 패널이 같이 쓴다.
 import { insertPart } from '@webay/site-builder/parts/insert.js';
 import type { FigcraftLike } from './dropPlace';
@@ -9,11 +9,13 @@ export type Exec = (cmd: string, params?: unknown) => Promise<any>;
 export type Figcraft = FigcraftLike & { execute: Exec };
 
 export type PartNode = { k: string; name?: string; w: number; h: number; kids?: PartNode[] };
-export type DesignParts = { id: string; sections: { si: number; type: string; label: string; root: PartNode }[] };
+/** 부품 파일 하나: 섹션 목록. 디자인 파일(parts/<디자인>.json)과 레거시 파일(parts/legacy/<이름>.json) 모두 이 모양이다. */
+export type PartFile = { id: string; sections: { si: number; type: string; label: string; root: PartNode }[] };
 
-export const BASE = '/builder/parts';
-export const PREVIEW = '/builder/previews';
-export const DESIGN_IMG = '/builder/designs';
+// 부품 파일·사진 주소의 기준 (library.json 의 part 는 builder 기준 상대 경로: 'parts/…')
+export const BUILDER = '/builder';
+export const BASE = `${BUILDER}/parts`;
+export const DESIGN_IMG = `${BUILDER}/designs`;
 export const PAGE_W = 1440;
 
 // 패널이 만든 페이지 틀의 id (같은 화면을 여는 동안 기억한다)
@@ -24,21 +26,24 @@ export const setPageFrameId = (id: number | string | null): void => {
   pageFrameId = id;
 };
 
-const designCache = new Map<string, Promise<DesignParts>>();
+const fileCache = new Map<string, Promise<PartFile>>();
 
-/** 디자인 하나의 부품 JSON 을 받는다 (처음 쓸 때만 받고, 실패하면 캐시를 지운다) */
-export function loadDesign(id: string): Promise<DesignParts> {
-  let hit = designCache.get(id);
+/** 부품 파일 하나를 받는다 (builder 기준 상대 경로, 예: 'parts/charcoal.json'). 처음 쓸 때만 받고, 실패하면 캐시를 지운다. */
+export function loadPartFile(part: string): Promise<PartFile> {
+  let hit = fileCache.get(part);
   if (!hit) {
-    hit = fetch(`${BASE}/${id}.json`).then(async (res) => {
+    hit = fetch(`${BUILDER}/${part}`).then(async (res) => {
       if (!res.ok) throw new Error('부품을 불러오지 못했어요');
-      return (await res.json()) as DesignParts;
+      return (await res.json()) as PartFile;
     });
-    designCache.set(id, hit);
-    hit.catch(() => designCache.delete(id));
+    fileCache.set(part, hit);
+    hit.catch(() => fileCache.delete(part));
   }
   return hit;
 }
+
+/** 디자인 파일 (템플릿 바꾸기가 쓴다) */
+export const loadDesign = (id: string): Promise<PartFile> => loadPartFile(`parts/${id}.json`);
 
 export async function loadImage(src: string): Promise<string> {
   const res = await fetch(`${BASE}/${src}`);
@@ -79,11 +84,14 @@ export async function clearPageFrame(fc: Figcraft): Promise<void> {
   pageFrameId = null;
 }
 
-/** 섹션 하나를 넣는다. at 이 있으면 페이지 틀 안에서 그 자리로, 없으면 맨 끝에. */
-export async function insertSection(fc: Figcraft, design: string, si: number, at?: number): Promise<{ failures: { name: string; cmd: string; reason: string }[] }> {
-  const d = await loadDesign(design);
-  const sec = d.sections.find((s) => s.si === si);
-  if (!sec) throw new Error('이 섹션을 찾지 못했어요');
+/**
+ * 부품 하나를 넣는다: 파일(part)을 읽고 그 안의 sections[section] 을 페이지 틀에 넣는다.
+ * at 이 있으면 페이지 틀 안에서 그 자리로, 없으면 맨 끝에.
+ */
+export async function insertFromFile(fc: Figcraft, part: string, section: number, at?: number): Promise<{ failures: { name: string; cmd: string; reason: string }[] }> {
+  const file = await loadPartFile(part);
+  const sec = file.sections[section] ?? file.sections.find((s) => s.si === section);
+  if (!sec) throw new Error('이 부품을 찾지 못했어요');
   const parent = await ensurePageFrame(fc);
   const { failures } = await insertPart((cmd: string, params?: unknown) => fc.execute(cmd, params), sec.root, {
     parent,
@@ -97,11 +105,11 @@ export async function insertSection(fc: Figcraft, design: string, si: number, at
 
 /** 템플릿 바꾸기: 페이지 전체를 지우고 그 디자인의 섹션을 위에서 아래로 차례로 넣는다. */
 export async function applyTemplate(fc: Figcraft, design: string): Promise<{ failures: number }> {
-  const d = await loadDesign(design);
+  const file = await loadDesign(design);
   await clearPageFrame(fc);
   let failures = 0;
-  for (const sec of d.sections) {
-    const r = await insertSection(fc, design, sec.si);
+  for (let i = 0; i < file.sections.length; i++) {
+    const r = await insertFromFile(fc, `parts/${design}.json`, i);
     failures += r.failures.length;
   }
   return { failures };

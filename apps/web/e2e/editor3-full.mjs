@@ -109,6 +109,7 @@ try {
     await sleep(3000);
 
     const index = JSON.parse(await readFile(path.join(WEB, 'public/builder/parts/index.json'), 'utf8'));
+    const library = JSON.parse(await readFile(path.join(WEB, 'public/builder/parts/library.json'), 'utf8'));
     const at = index.findIndex((d) => d.id === DESIGN);
     const other = at === 0 ? 1 : 0;
     const panelNote = () => page.getByTestId('panel-note').textContent();
@@ -174,6 +175,22 @@ try {
       log(`첫 화면 (끌어 놓기): ${await panelNote()}`);
       assert.match(await panelNote(), /넣었어요/);
     }
+    // 4) 레거시 부품(예전 블록 모양): 접힌 종류는 그림을 받지 않고, 펼치면 그림이 나온다 (지연 로딩)
+    assert.equal(await page.locator('[aria-label="기본 요소 부품"] img').count(), 0, '접힌 종류는 그림을 받지 않아야 해요');
+    const legacy = library.items.find((i) => i.source === 'legacy' && i.kind === 'basic');
+    const legacyFile = JSON.parse(await readFile(path.join(WEB, 'public/builder', legacy.part), 'utf8'));
+    const firstText = (n) => {
+      if (!n) return null;
+      if (n.k === 'text' && n.text && n.text.trim()) return n.text;
+      for (const k of n.kids ?? []) { const t = firstText(k); if (t) return t; }
+      return null;
+    };
+    const needle = firstText(legacyFile.sections[legacy.partIndex].root);
+    assert.ok(needle, '레거시 부품에 글이 있어야 해요');
+    await expand('기본 요소');
+    assert.ok((await page.locator('[aria-label="기본 요소 부품"] img').count()) > 0, '펼치면 그림이 나와야 해요');
+    await put('기본 요소', '맨 아래에');
+    log(`레거시 부품 ${legacy.id} 글: ${needle}`);
     await page.evaluate(() => document.querySelector('iframe').contentWindow.figcraft.execute('view.zoomToFit').catch(() => {}));
     await sleep(2000);
     await page.screenshot({ path: path.join(SHOTS, `editor3-inserted-${DESIGN}-1440.png`) });
@@ -231,6 +248,9 @@ try {
       const { text, ...rest } = v;
       log(`${k} ${JSON.stringify(rest)}`);
     }
+    // 레거시 부품의 글이 올린 페이지에 나와야 한다 (글 사이 공백은 무시)
+    assert.ok(result['pub1440'].text.includes(needle.replace(/\s+/g, '')), '올리기 HTML 에 레거시 부품 글이 없어요');
+    log('올리기 HTML 에 레거시 부품 글 확인');
     await writeFile(path.join(SHOTS, `result-${DESIGN}.json`), JSON.stringify(Object.fromEntries(Object.entries(result).map(([k, v]) => { const { text, ...r } = v; return [k, r]; })), null, 1));
     await writeFile(path.join(SHOTS, `texts-${DESIGN}.json`), JSON.stringify(Object.fromEntries(Object.entries(result).map(([k, v]) => [k, v.text])), null, 1));
     if (errors.length) log(`페이지 오류: ${errors.join(' | ')}`);
