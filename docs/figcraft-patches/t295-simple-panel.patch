@@ -1,0 +1,298 @@
+diff --git a/crates/ui-egui/locales/en.toml b/crates/ui-egui/locales/en.toml
+index 1fff176..58aa5d3 100644
+--- a/crates/ui-egui/locales/en.toml
++++ b/crates/ui-egui/locales/en.toml
+@@ -8,8 +8,27 @@
+ name = "English"
+ 
+ [ui]
+-"Simple word: text" = "Text"
+-"Simple word: shape" = "Shape"
++"Fill|simple" = "Fill"
++"Stroke|simple" = "Stroke"
++"Stroke weight|simple" = "Stroke weight"
++"Typography|simple" = "Typography"
++"Text|simple" = "Text"
++"Image|simple" = "Image"
++"Rectangle|simple" = "Rectangle"
++"Ellipse|simple" = "Ellipse"
++"Polygon|simple" = "Polygon"
++"Star|simple" = "Star"
++"Line|simple" = "Line"
++"Arrow|simple" = "Arrow"
++"Frame|simple" = "Frame"
++"Group|simple" = "Group"
++"Component|simple" = "Component"
++"Instance|simple" = "Instance"
++"Corner radius|simple" = "Corner radius"
++"Opacity|simple" = "Opacity"
++"Add fill|simple" = "Add fill"
++"Add stroke|simple" = "Add stroke"
++"Add link" = "Add link"
+ "Pick text, a picture or a shape to change it here." = "Pick text, a picture or a shape to change it here."
+ "% of all commits" = "% of all commits"
+ "(no longer published)" = "(no longer published)"
+diff --git a/crates/ui-egui/locales/ko.toml b/crates/ui-egui/locales/ko.toml
+index ef2b0bc..21fd3c7 100644
+--- a/crates/ui-egui/locales/ko.toml
++++ b/crates/ui-egui/locales/ko.toml
+@@ -10,8 +10,27 @@ name = "한국어"
+ status = "draft — needs native review"
+ 
+ [ui]
+-"Simple word: text" = "글"
+-"Simple word: shape" = "도형"
++"Fill|simple" = "색"
++"Stroke|simple" = "테두리"
++"Stroke weight|simple" = "테두리 두께"
++"Typography|simple" = "글"
++"Text|simple" = "글"
++"Image|simple" = "사진"
++"Rectangle|simple" = "도형"
++"Ellipse|simple" = "도형"
++"Polygon|simple" = "도형"
++"Star|simple" = "도형"
++"Line|simple" = "선"
++"Arrow|simple" = "화살표"
++"Frame|simple" = "상자"
++"Group|simple" = "묶음"
++"Component|simple" = "부품"
++"Instance|simple" = "부품 복사본"
++"Corner radius|simple" = "모서리 둥글기"
++"Opacity|simple" = "투명도"
++"Add fill|simple" = "색 추가"
++"Add stroke|simple" = "테두리 추가"
++"Add link" = "링크 넣기"
+ "Pick text, a picture or a shape to change it here." = "글, 사진, 도형을 고르면 여기서 바꿀 수 있어요."
+ "% of all commits" = "전체 커밋 중 %"
+ "(no longer published)" = "(게시 중단됨)"
+diff --git a/crates/ui-egui/src/i18n.rs b/crates/ui-egui/src/i18n.rs
+index 8ee7ed1..21de81e 100644
+--- a/crates/ui-egui/src/i18n.rs
++++ b/crates/ui-egui/src/i18n.rs
+@@ -268,7 +268,17 @@ pub fn tr(key: &str) -> &str {
+ /// [`tr`] for text that comes from data and may have no catalog entry (an importer's notes, say):
+ /// `None` when the catalog doesn't have it.
+ pub fn try_tr(key: &str) -> Option<&str> {
+-    match lookup(CURRENT.load(Ordering::Relaxed), key)? {
++    let lang = CURRENT.load(Ordering::Relaxed);
++    // Simple mode (`crate::simple`) says some things in everyday words: a "<key>|simple" entry in the
++    // catalog replaces the editor's term wherever it is shown (English keeps the term).
++    if crate::simple::on()
++        && let Some(text) = lookup(lang, &format!("{key}|simple"))
++    {
++        return match text {
++            Text::Plain(s) | Text::Plural(Forms { other: s, .. }) => Some(s),
++        };
++    }
++    match lookup(lang, key)? {
+         Text::Plain(s) | Text::Plural(Forms { other: s, .. }) => Some(s),
+     }
+ }
+diff --git a/crates/ui-egui/src/i18n/tests.rs b/crates/ui-egui/src/i18n/tests.rs
+index 17e4894..3272076 100644
+--- a/crates/ui-egui/src/i18n/tests.rs
++++ b/crates/ui-egui/src/i18n/tests.rs
+@@ -11,9 +11,35 @@ use super::{
+ 
+ /// Keys looked up from data rather than written as `tr("…")` in the code: the main menu's
+ /// submenu names (the engine's menu catalog) and labels of engine and document enums.
++/// The English words simple mode says in other words: each is also catalogued as "<word>|simple"
++/// (the English text stays the word itself; see `i18n::try_tr`).
++const SIMPLE_WORDS: &[&str] = &[
++    "Fill",
++    "Stroke",
++    "Stroke weight",
++    "Typography",
++    "Text",
++    "Image",
++    "Rectangle",
++    "Ellipse",
++    "Polygon",
++    "Star",
++    "Line",
++    "Arrow",
++    "Frame",
++    "Group",
++    "Component",
++    "Instance",
++    "Corner radius",
++    "Opacity",
++    "Add fill",
++    "Add stroke",
++];
++
+ fn dynamic_keys() -> BTreeSet<String> {
+     let mut keys: BTreeSet<String> = figcraft_engine::catalog::MENU.iter().flat_map(|m| m.menu.split('/')).map(str::to_string).collect();
+     keys.extend(dynamic_labels().into_iter().map(str::to_string));
++    keys.extend(SIMPLE_WORDS.iter().map(|w| format!("{w}|simple")));
+     keys
+ }
+ 
+diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
+index 6e4cbca..b408899 100644
+--- a/crates/ui-egui/src/panels/right.rs
++++ b/crates/ui-egui/src/panels/right.rs
+@@ -371,7 +371,10 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
+         }
+     }
+     widgets::separator(ui);
+-    if !points_selected {
++    // Simple mode (`crate::simple`) leaves out the expert sections: auto layout details, variable
++    // modes, effects, layout grids, constraints and export settings.
++    let simple = crate::simple::on();
++    if !points_selected && !simple {
+         crate::layout_panel::layout_section(app, ui, &shown, &sel);
+         widgets::separator(ui);
+     }
+@@ -380,7 +383,7 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
+     }
+     appearance(app, ui, &shown, &sel);
+     widgets::separator(ui);
+-    if variable_modes(app, ui, &shown, &sel) {
++    if !simple && variable_modes(app, ui, &shown, &sel) {
+         widgets::separator(ui);
+     }
+     if crate::selection_cache::with_nodes(&shown, &sel, |it| it.flatten().any(|n| matches!(n.kind, NodeKind::Text(_)))) {
+@@ -391,14 +394,34 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
+     widgets::separator(ui);
+     paints(app, ui, &shown, &sel, false, None);
+     widgets::separator(ui);
+-    effects(app, ui, &shown, &sel);
+-    widgets::separator(ui);
++    if simple {
++        if crate::selection_cache::with_nodes(&shown, &sel, |it| it.flatten().any(|n| matches!(n.kind, NodeKind::Text(_)))) {
++            link_row(app, ui);
++            widgets::separator(ui);
++        }
++    } else {
++        effects(app, ui, &shown, &sel);
++        widgets::separator(ui);
++    }
+     crate::selection_colors::section(app, ui, &shown, &sel);
+-    if crate::selection_cache::every(&shown, &sel, |n| n.kind.is_frame_like()) {
++    if !simple && crate::selection_cache::every(&shown, &sel, |n| n.kind.is_frame_like()) {
+         grids(app, ui, &shown, &sel);
+         widgets::separator(ui);
+     }
+-    crate::export_panel::section(app, ui, &shown, &sel);
++    if !simple {
++        crate::export_panel::section(app, ui, &shown, &sel);
++    }
++}
++
++/// Simple mode's link row for selected text: "Add link" opens the link dialog (the same as Cmd+K),
++/// which sets the address of the text's link.
++fn link_row(app: &mut FigApp, ui: &mut Ui) {
++    widgets::section_header(ui, tr("Link"), &[], false);
++    row(ui, 32.0, |ui| {
++        if widgets::button(ui, tr("Add link"), false, true).clicked() {
++            app.ui.menu_input = Some(crate::dialogs::MenuInput::Link(String::new()));
++        }
++    });
+ }
+ 
+ /// Draw the page section: background and colour profile, local variables/styles, and the
+@@ -541,26 +564,17 @@ fn label_hover(resp: egui::Response, named: Option<&Node>, shown: &str, label: &
+ }
+ 
+ /// The header's name: the named component or set, else the selection's type ("Frame", "Frames"),
+-/// Simple mode names what you picked in everyday words (글, 도형) instead of the editor's terms.
+-/// `None` when the mode is off or the kind keeps its name.
+-fn simple_kind_name(kind: &str) -> Option<&'static str> {
+-    if !crate::simple::on() {
+-        return None;
+-    }
+-    match kind {
+-        "Text" => Some(tr("Simple word: text")),
+-        "Rectangle" | "Ellipse" | "Line" | "Polygon" | "Star" | "Arrow" => Some(tr("Simple word: shape")),
+-        _ => None,
+-    }
+-}
+-
+ /// else Mixed.
+ fn header_label(doc: &Document, sel: &[NodeId], named: Option<(&Node, Icon)>) -> String {
+     if let Some((n, _)) = named {
+         return n.name.clone();
+     }
++    // Simple mode: a layer filled with a picture reads "사진", as its Fill row does.
++    if crate::simple::on() && sel.len() == 1 && doc.node(sel[0]).is_some_and(|n| n.fills.iter().any(|p| matches!(p.kind, PaintKind::Image(_)))) {
++        return tr("Image").to_string();
++    }
+     match common(doc, sel, |n| n.kind.label()) {
+-        Some(l) if sel.len() == 1 => simple_kind_name(l).unwrap_or_else(|| tr(l)).to_string(),
++        Some(l) if sel.len() == 1 => tr(l).to_string(),
+         // The plural ("Frames") is a key of its own.
+         Some(l) => tr(&format!("{l}s")).to_string(),
+         None => tr("Mixed").into(),
+@@ -912,7 +926,7 @@ fn position_fields(app: &mut FigApp, ui: &mut Ui, doc: &Arc<Document>, sel: &[No
+     align_row(app, ui, AlignTarget::Layers(sel), pv.can_align, pv.align_blocked, col);
+     position_row(app, ui, sel, &pv, col);
+     rotation_row(app, ui, sel, pv.rot, col);
+-    if pv.in_frame {
++    if pv.in_frame && !crate::simple::on() {
+         constraints_row(app, ui, sel, pv.constraints);
+     }
+ }
+diff --git a/crates/ui-egui/src/panels/right/paints.rs b/crates/ui-egui/src/panels/right/paints.rs
+index 235bd72..040e92c 100644
+--- a/crates/ui-egui/src/panels/right/paints.rs
++++ b/crates/ui-egui/src/panels/right/paints.rs
+@@ -16,16 +16,16 @@ use crate::property_rows::PropertyKind;
+ pub(super) fn appearance(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
+     let ids = sel.to_vec();
+     let visible = common(doc, sel, |n| n.visible).unwrap_or(true);
+-    let hdr = widgets::section_header(
+-        ui,
+-        tr("Appearance"),
+-        &[
+-            (if visible { Icon::Eye } else { Icon::EyeOff }, crate::shortcuts::tip(tr("Show/Hide"), "object.toggleVisible")),
+-            (Icon::Variable, tr("Apply variable to visibility")),
+-            (Icon::Blend, tr("Blend mode")),
+-        ],
+-        false,
+-    );
++    // Simple mode has no blend mode (an expert's setting; see the blend row below).
++    let simple = crate::simple::on();
++    let mut buttons = vec![
++        (if visible { Icon::Eye } else { Icon::EyeOff }, crate::shortcuts::tip(tr("Show/Hide"), "object.toggleVisible")),
++        (Icon::Variable, tr("Apply variable to visibility")),
++    ];
++    if !simple {
++        buttons.push((Icon::Blend, tr("Blend mode")));
++    }
++    let hdr = widgets::section_header(ui, tr("Appearance"), &buttons, false);
+     if hdr == Some(0) {
+         app.run("object.toggleVisible", json!({"ids": ids}));
+     }
+@@ -38,7 +38,7 @@ pub(super) fn appearance(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[N
+     let col = widgets::col_width(ui.available_width());
+     crate::variable_ui::bound_row(app, ui, &ids, "visible", VariableType::Boolean, Lead::Icon(Icon::Eye, tr("Visible")), col * 2.0 + 8.0);
+     // Masks: how they mask.
+-    if crate::selection_cache::every(doc, sel, |n| n.is_mask) {
++    if !simple && crate::selection_cache::every(doc, sel, |n| n.is_mask) {
+         let mt = common(doc, sel, |n| n.mask_type);
+         widgets::sublabels(ui, tr("Mask"), None);
+         row(ui, 32.0, |ui| {
+@@ -168,8 +168,9 @@ pub(super) fn appearance(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[N
+         }
+     }
+     let blend = common(doc, sel, |n| n.blend);
+-    let show_blend = ui.data(|d| d.get_temp::<bool>(Id::unique("blend_open"))).unwrap_or(false)
+-        || blend.is_some_and(|b| !matches!(b, BlendMode::Normal | BlendMode::PassThrough));
++    let show_blend = !simple
++        && (ui.data(|d| d.get_temp::<bool>(Id::unique("blend_open"))).unwrap_or(false)
++            || blend.is_some_and(|b| !matches!(b, BlendMode::Normal | BlendMode::PassThrough)));
+     if show_blend {
+         widgets::sublabels(ui, tr("Blend mode"), None);
+         row(ui, 32.0, |ui| {
+@@ -555,7 +556,8 @@ pub(crate) fn paints(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeI
+     // The section's right-click menu adds the copied paint (`fill.paste` / `stroke.paste`).
+     let paste = if fills { tr("Paste fill") } else { tr("Paste stroke") };
+     let add = (Icon::Plus, if fills { tr("Add fill") } else { tr("Add stroke") });
+-    let buttons = if region { vec![add] } else { vec![(Icon::Styles, tr("Styles")), add] };
++    // Simple mode has no styles button (styles are an expert's library).
++    let buttons = if region || crate::simple::on() { vec![add] } else { vec![(Icon::Styles, tr("Styles")), add] };
+     let (clicked, header) = widgets::section_header_resp(ui, title, &buttons, empty);
+     if let Some(i) = clicked {
+         if buttons.get(i).is_some_and(|(icon, _)| *icon == Icon::Plus) {
