@@ -21,7 +21,7 @@ export default {
   영역순서: [
     {type: "상단메뉴", variant: 213},
     {type: "메인배너", variant: 20, props: {제목: "수업을 먼저\n보고 고르세요", 본문: "수업 영상과 선생님 소개를 보고 편한 시간에 상담하세요.", 버튼글자: "상담 신청", 버튼링크: "#consult"}},
-    {type: "영상", variant: 5, props: {제목: "수업 영상"}},
+    {type: "영상", variant: 5, props: {제목: "수업 영상", 항목: [{주소: "#consult", 제목: "수업 소개 영상 (준비 중)"}, {주소: "#consult", 제목: "학생 인터뷰 (준비 중)"}]}},
     {type: "강사소개", variant: 21},
     {type: "특장점", variant: 14},
     {type: "공지소식", variant: 26},

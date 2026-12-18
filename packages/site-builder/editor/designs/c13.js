@@ -18,7 +18,7 @@ export default {
   영역순서: [
     {type: "상단메뉴", variant: 15},
     {type: "메인배너", variant: 12, props: {제목: "꿈을 실력으로\n바꾸는 시간", 본문: "목표를 정하고, 매주 확인하며, 끝까지 함께 갑니다.", 버튼글자: "상담 신청", 버튼링크: "#consult"}},
-    {type: "합격실적", variant: 12, props: {제목: "올해의 결과"}},
+    {type: "후기", variant: 2, props: {제목: "수강생 이야기"}},
     {type: "공지소식", variant: 4},
     {type: "푸터", variant: 1},
   ],
