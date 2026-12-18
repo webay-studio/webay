@@ -5,7 +5,7 @@
 // 복원: 초안 기록과 조각을 받아 file.open 으로 연 뒤, 처음 떠 있던 빈 문서는 닫는다. 페이지 틀 id·주소 이름도 되돌린다.
 // 복원이 실패하면 자동 저장을 멈춘다 (빈 편집 화면이 초안을 덮어쓰지 않게).
 import { useEffect, useRef, useState } from 'react';
-import { getPageFrameId, setPageFrameId } from './PartsPanel';
+import { getPageFrameId, setPageFrameId } from './parts-io';
 
 type Figcraft = { execute(cmd: string, params?: unknown): Promise<any> };
 export type DraftStatus = 'restoring' | 'idle' | 'saving' | 'saved' | 'error';

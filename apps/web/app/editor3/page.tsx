@@ -4,6 +4,7 @@
 // '올리기': 편집기가 내보낸 HTML·사진을 이 사용자의 사이트 주소에 공개한다 (/api/figcraft/upload).
 import { useEffect, useRef, useState } from 'react';
 import PartsPanel from './PartsPanel';
+import TemplatePanel from './TemplatePanel';
 import { batchAssets, type Asset } from './batch';
 import { useDraftSave, type DraftStatus } from './useDraftSave';
 
@@ -36,6 +37,9 @@ export default function Editor3Page() {
   const [slug, setSlug] = useState('');
   const [note, setNote] = useState('');
   const [url, setUrl] = useState('');
+  // 옆 패널(템플릿·부품)의 상태 글과 고르고 있는 탭
+  const [panelNote, setPanelNote] = useState('');
+  const [tab, setTab] = useState<'template' | 'parts'>('template');
   // 편집 내용 자동 저장 (계정별 초안). 다시 열면 같은 내용으로 복원한다.
   const draft = useDraftSave({ getFigcraft: () => getFigcraft(), ready, slug, setSlug });
 
@@ -114,8 +118,36 @@ export default function Editor3Page() {
         )}
       </header>
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <div className="h-40 shrink-0 overflow-hidden border-b border-neutral-300 bg-white md:h-auto md:min-h-0 md:w-60 md:border-b-0 md:border-r">
-          <PartsPanel getFigcraft={getFigcraft} getFrame={() => frameRef.current} />
+        <div className="flex h-40 shrink-0 flex-col overflow-hidden border-b border-neutral-300 bg-white md:h-auto md:min-h-0 md:w-60 md:border-b-0 md:border-r">
+          <div role="tablist" aria-label="옆 패널" className="flex shrink-0 border-b border-neutral-200 text-sm">
+            {(
+              [
+                ['template', '템플릿'],
+                ['parts', '부품'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={`flex-1 px-3 py-2 ${tab === key ? 'border-b-2 border-neutral-900 font-semibold' : 'text-neutral-500'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            {tab === 'template' ? (
+              <TemplatePanel getFigcraft={getFigcraft} onMessage={setPanelNote} />
+            ) : (
+              <PartsPanel getFigcraft={getFigcraft} getFrame={() => frameRef.current} onMessage={setPanelNote} />
+            )}
+          </div>
+          <div role="status" aria-live="polite" data-testid="panel-note" className="min-h-7 shrink-0 border-t border-neutral-200 px-3 py-1.5 text-xs text-neutral-600">
+            {panelNote}
+          </div>
         </div>
         <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="min-h-0 w-full flex-1 border-0 bg-white" />
       </div>
