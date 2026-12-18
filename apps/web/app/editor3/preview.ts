@@ -32,3 +32,27 @@ export function bindAssetUrls(html: string, assets: PreviewAsset[], toUrl: (a: P
     return hit ? toUrl(hit) : ref;
   });
 }
+
+type ExportingFigcraft = { execute(cmd: string, params?: unknown): Promise<any> };
+
+/**
+ * 편집기 내용을 미리보기용 HTML 로 만든다 (서버에 올리지 않는다).
+ * file.exportSiteHtml 결과(올리기와 같은 HTML)의 사진 주소를 blob 주소로 바꾼다.
+ * revoke() 를 부르면 만든 blob 주소를 모두 버린다 (미리보기가 사라질 때 부른다).
+ */
+export async function buildPreviewSrcDoc(fc: ExportingFigcraft): Promise<{ srcDoc: string; revoke: () => void }> {
+  const out = (await fc.execute('file.exportSiteHtml')) as { html: string; assets?: PreviewAsset[] };
+  const list = out.assets ?? [];
+  const made: string[] = [];
+  const blobs = new Map<string, string>();
+  for (const a of list) {
+    const type = assetMime(a.path);
+    if (!type) continue;
+    const bytes = Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    made.push(url);
+    blobs.set(a.path, url);
+  }
+  const srcDoc = bindAssetUrls(out.html, list, (a) => blobs.get(a.path) ?? a.path);
+  return { srcDoc, revoke: () => { for (const u of made) URL.revokeObjectURL(u); } };
+}

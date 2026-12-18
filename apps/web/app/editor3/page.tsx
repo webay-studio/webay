@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './editor3.css';
 import PartsPanel from './PartsPanel';
+import PhonePreview from './PhonePreview';
 import PreviewDialog, { type PreviewMode } from './PreviewDialog';
 import TemplatePanel from './TemplatePanel';
 import { batchAssets, type Asset } from './batch';
@@ -31,26 +32,11 @@ const FRAME_SRC = '/figcraft/index.html?simple&control';
 // 주소 꼬리 힌트 (서버 기본 루트 도메인과 같은 값)
 const SITE_SUFFIX = '.webay.art';
 
-function Icon({ name }: { name: 'desktop' | 'phone' | 'eye' }) {
-  const common = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
-  if (name === 'phone')
-    return (
-      <svg {...common}>
-        <rect x="7" y="2" width="10" height="20" rx="2" />
-        <path d="M11 18h2" />
-      </svg>
-    );
-  if (name === 'eye')
-    return (
-      <svg {...common}>
-        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
-        <circle cx="12" cy="12" r="3" />
-      </svg>
-    );
+function Icon() {
   return (
-    <svg {...common}>
-      <rect x="2" y="3" width="20" height="14" rx="2" />
-      <path d="M8 21h8M12 17v4" />
+    <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+      <circle cx="12" cy="12" r="3" />
     </svg>
   );
 }
@@ -82,7 +68,7 @@ export default function Editor3Page() {
   // 옆 패널(템플릿·부품)의 상태 글과 고르고 있는 탭
   const [panelNote, setPanelNote] = useState('');
   const [tab, setTab] = useState<'template' | 'parts'>('template');
-  // 미리보기 창 (크기는 위쪽 줄과 창이 같이 쓴다)
+  // 미리보기 창 (창 안에서 컴퓨터·휴대폰을 고른다). 옆 휴대폰 화면은 늘 떠 있다 (PhonePreview).
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('computer');
   // 편집 내용 자동 저장 (계정별 초안). 다시 열면 같은 내용으로 복원한다.
@@ -175,25 +161,18 @@ export default function Editor3Page() {
           )}
         </span>
         <span className="e3-topbar-spacer" />
-        <div className="e3-segment" role="group" aria-label="보기 크기">
-          <button type="button" className="e3-btn e3-btn--icon-text" aria-pressed={previewMode === 'computer'} onClick={() => setPreviewMode('computer')} title="컴퓨터 크기">
-            <Icon name="desktop" />
-            <span className="e3-label">컴퓨터</span>
-          </button>
-          <button type="button" className="e3-btn e3-btn--icon-text" aria-pressed={previewMode === 'phone'} onClick={() => setPreviewMode('phone')} title="휴대폰 크기 (390 폭)">
-            <Icon name="phone" />
-            <span className="e3-label">휴대폰</span>
-          </button>
-        </div>
         <button
           type="button"
-          onClick={() => setPreviewOpen(true)}
+          onClick={() => {
+            setPreviewMode('computer');
+            setPreviewOpen(true);
+          }}
           disabled={!ready}
           className="e3-btn e3-btn--outline e3-btn--icon-text"
           aria-label="미리보기"
           title="올리지 않고 미리 보기"
         >
-          <Icon name="eye" />
+          <Icon />
           <span className="e3-label">미리보기</span>
         </button>
         <button type="button" onClick={upload} disabled={!ready || busy} className="e3-btn e3-btn--primary" data-testid="editor3-upload">
@@ -253,7 +232,8 @@ export default function Editor3Page() {
           </div>
         </aside>
         <div className="e3-stage">
-          <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" />
+          <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기 (컴퓨터 화면)" className="e3-canvas" data-testid="editor3-canvas" />
+          <PhonePreview getFigcraft={getFigcraft} ready={ready} />
           {showEmpty && (
             // 안내 자체는 클릭을 막지 않는다 (카드의 글은 통과, 단추만 누를 수 있다)
             <div className="e3-empty" data-testid="editor3-empty">

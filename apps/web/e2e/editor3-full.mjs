@@ -129,6 +129,29 @@ try {
       const draftStatus = () => page.locator(`${T('editor3-draft-status')}, header [role="status"]`).first();
       const panelNote = () => page.locator(`${T('editor3-panel-note')}, ${T('panel-note')}`).first().textContent();
       const shot = (name) => page.screenshot({ path: path.join(SHOTS, `${name}-${DESIGN}-${WIDTH}.png`) });
+      // 옆 휴대폰 미리보기 (컴퓨터 편집 화면과 나란히 떠 있고, 편집하면 따라 바뀐다)
+      const phoneFrame = page.locator(T('editor3-phone-frame'));
+      const phoneText = () => page.frameLocator(T('editor3-phone-frame')).locator('body').innerText().catch(() => '');
+      const squash = (t) => t.replace(/\s+/g, '');
+      const waitPhone = async (ok, what) => {
+        const deadline = Date.now() + 90000;
+        let text = '';
+        while (Date.now() < deadline) {
+          text = await phoneText();
+          if (ok(squash(text))) return text;
+          await sleep(800);
+        }
+        assert.fail(`${what}: 휴대폰 화면이 안 바뀌었어요 (지금 글: ${squash(text).slice(0, 80)})`);
+      };
+      const checkSideBySide = async (what) => {
+        await phoneFrame.waitFor({ timeout: 120000 });
+        const canvasBox = await page.locator(T('editor3-canvas')).boundingBox();
+        const phoneBox = await phoneFrame.boundingBox();
+        assert.ok(canvasBox && phoneBox, `${what}: 컴퓨터·휴대폰 화면이 둘 다 보여야 해요`);
+        assert.ok(canvasBox.x + canvasBox.width <= phoneBox.x + 1, `${what}: 휴대폰 화면은 컴퓨터 화면 오른쪽에 있어야 해요`);
+        assert.ok(Math.abs(phoneBox.width - 390) < 2, `${what}: 휴대폰 화면은 390 폭이어야 해요 (지금 ${phoneBox.width})`);
+        assert.ok(canvasBox.width > 500, `${what}: 컴퓨터 화면이 충분히 넓어야 해요 (지금 ${canvasBox.width})`);
+      };
 
       // 템플릿 카드: testid 우선, 없으면 지금 화면의 목록 순서로
       const templateCard = (i, id) => page.locator(`${T('editor3-template-card')}[data-design="${id}"]`)
@@ -155,7 +178,9 @@ try {
         }, re.source, { timeout: 120000 });
       };
 
+      await checkSideBySide('처음');
       await shot('editor3-before');
+      const phoneBefore = squash(await phoneText());
 
       // 1) 템플릿: 누르면 확인을 받는다. 취소하면 아무것도 바뀌지 않는다.
       let answer = false;
@@ -177,6 +202,9 @@ try {
       assert.match(await panelNote(), /바꿨어요/);
       await sleep(2000);
       await shot('editor3-template');
+      // 2-c) 컴퓨터에서 템플릿을 바꾸면 옆 휴대폰 화면도 바뀐다 (빈 화면과 다른 내용이 떠야 한다)
+      await waitPhone((t) => t.length > 0 && t !== phoneBefore, '템플릿 바꾼 뒤');
+      await checkSideBySide('템플릿 바꾼 뒤');
 
       // 2-b) 미리보기 창: 컴퓨터·휴대폰 크기 (서버에 올리지 않는다). 휴대폰은 data-mode=phone 이어야 하고, Esc 로 닫힌다
       await page.getByRole('button', { name: '미리보기' }).click();
@@ -241,6 +269,8 @@ try {
       await expand('기본 요소');
       assert.ok((await page.locator('[aria-label="기본 요소 부품"] img').count()) > 0, '펼치면 그림이 나와야 해요');
       await put('기본 요소', '맨 아래에');
+      // 부품 넣기(컴퓨터 쪽 편집)도 휴대폰 화면에 나와야 한다
+      await waitPhone((t) => t.includes(squash(needle)), '부품 넣은 뒤');
       log(`레거시 부품 ${legacy.id} 글: ${needle}`);
       await page.evaluate(() => document.querySelector('iframe').contentWindow.figcraft.execute('view.zoomToFit').catch(() => {}));
       await sleep(2000);

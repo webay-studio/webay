@@ -3,7 +3,7 @@
 // 미리보기 창: 편집 내용을 서버에 올리지 않고 브라우저 안에서만 묶어 큰 창에 보여 준다.
 // 내보내기(file.exportSiteHtml) → 사진을 blob 주소로 바꿈 → iframe(srcDoc, 스크립트 없음). 닫으면 blob 주소를 버린다.
 import { useEffect, useState } from 'react';
-import { assetMime, bindAssetUrls, type PreviewAsset } from './preview';
+import { buildPreviewSrcDoc } from './preview';
 
 export type PreviewMode = 'computer' | 'phone';
 export const PHONE_WIDTH = 390;
@@ -27,7 +27,7 @@ export default function PreviewDialog({
   // 열 때 한 번 만든다. 닫히면(언마운트) blob 주소를 모두 버린다.
   useEffect(() => {
     let alive = true;
-    const made: string[] = [];
+    let revoke: (() => void) | null = null;
     (async () => {
       const fc = getFigcraft();
       if (!fc) {
@@ -35,26 +35,17 @@ export default function PreviewDialog({
         return;
       }
       try {
-        const out = (await fc.execute('file.exportSiteHtml')) as { html: string; assets?: PreviewAsset[] };
-        const list = out.assets ?? [];
-        const blobs = new Map<string, string>();
-        for (const a of list) {
-          const type = assetMime(a.path);
-          if (!type) continue;
-          const bytes = Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0));
-          const url = URL.createObjectURL(new Blob([bytes], { type }));
-          made.push(url);
-          blobs.set(a.path, url);
-        }
-        const html = bindAssetUrls(out.html, list, (a) => blobs.get(a.path) ?? a.path);
-        if (alive) setSrcDoc(html);
+        const made = await buildPreviewSrcDoc(fc);
+        revoke = made.revoke;
+        if (alive) setSrcDoc(made.srcDoc);
+        else made.revoke();
       } catch (e) {
         if (alive) setError(e instanceof Error ? `미리보기를 만들지 못했어요: ${e.message}` : '미리보기를 만들지 못했어요');
       }
     })();
     return () => {
       alive = false;
-      for (const u of made) URL.revokeObjectURL(u);
+      revoke?.();
     };
     // 창을 열 때 한 번만 만든다
     // eslint-disable-next-line react-hooks/exhaustive-deps

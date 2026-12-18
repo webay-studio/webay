@@ -379,6 +379,52 @@
   background: var(--e3-surface);
 }
 
+/* 옆 휴대폰 미리보기 (390 폭, 늘 보인다). 컴퓨터 편집기는 남은 폭을 다 쓰고, 크기는 줄이지 않는다 (편집 좌표가 어긋나지 않게). */
+.e3-phone {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--e3-line);
+  background: var(--e3-surface-2);
+}
+.e3-phone-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--e3-s2);
+  padding: var(--e3-s2) var(--e3-s3);
+  border-bottom: 1px solid var(--e3-line);
+}
+.e3-phone-title {
+  font-size: var(--e3-fs-sm);
+  font-weight: var(--e3-fw-strong);
+  color: var(--e3-ink);
+}
+.e3-phone-head small {
+  font-size: var(--e3-fs-xs);
+  color: var(--e3-ink-3);
+}
+.e3-phone-stage {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  justify-content: center;
+  overflow: auto;
+  padding: var(--e3-s3);
+}
+.e3-phone-frame {
+  flex: none;
+  height: 100%;
+  border: 1px solid var(--e3-line);
+  border-radius: var(--e3-r-sm);
+  background: #fff;
+}
+.e3-phone-wait {
+  margin: auto;
+  font-size: var(--e3-fs-sm);
+  color: var(--e3-ink-3);
+}
+
 /* 템플릿·부품 목록 카드 (B 담당 패널이 쓸 수 있는 공용 카드) */
 .e3-card {
   display: grid;
