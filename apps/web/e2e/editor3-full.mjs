@@ -136,11 +136,11 @@ try {
       // 부품 카드: 종류(kind)와 글로 찾는다. 검색 칸이 있으면 먼저 검색한다.
       const partCard = (kind, label) => page.locator(`${T('editor3-part-card')}[data-kind="${kind}"]`, { hasText: label })
         .or(page.locator(`[aria-label="${kind} 부품"] button`, { hasText: label }));
-      // 검색 칸: 새 UI(testid)에서는 글을 넣어 찾고, 지금 화면의 검색 칸은 비워 둬서 목록을 다 보이게 한다
-      const searchParts = async (word) => {
+      // 검색 칸은 비워 둬서 목록을 다 보이게 한다 (word 는 카드의 단추 글이라 부품 이름 검색어가 아니다: '맨 위에' 등으로 찾지 않는다)
+      const searchParts = async () => {
         const tidBox = page.locator(T('editor3-parts-search')).first();
         if (await tidBox.count()) {
-          await tidBox.fill(word);
+          if (await tidBox.inputValue()) await tidBox.fill('');
           return;
         }
         const legacy = page.locator('input[aria-label="부품 검색"]').first();
@@ -201,7 +201,7 @@ try {
       };
       const put = async (kind, label) => {
         await expand(kind);
-        await searchParts(label);
+        await searchParts();
         await partCard(kind, label).first().click();
         await waitNote(/넣었어요|넣지 못했어요/);
         log(`${kind} ${label} @${WIDTH}: ${await panelNote()}`);

@@ -1,0 +1,30 @@
+{
+  "1280": {
+    "allCards": 0,
+    "search": "메인배너",
+    "hits": 174,
+    "searchMs": 196,
+    "scroll": {
+      "frames": 181,
+      "medianMs": 16.7,
+      "p95Ms": 17,
+      "maxMs": 18.1,
+      "over50ms": 0,
+      "scrollPx": 28622
+    }
+  },
+  "1440": {
+    "allCards": 0,
+    "search": "메인배너",
+    "hits": 174,
+    "searchMs": 201,
+    "scroll": {
+      "frames": 181,
+      "medianMs": 16.7,
+      "p95Ms": 17,
+      "maxMs": 18.7,
+      "over50ms": 0,
+      "scrollPx": 24749
+    }
+  }
+}

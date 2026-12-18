@@ -1,23 +1,54 @@
 'use client';
 
-// 부품 패널: 섹션 부품을 종류별(머리글·첫 화면·소개…)로 접어서 보여 준다. 디자인과 무관하게 어떤 템플릿을 쓰는 중이든 넣을 수 있다.
-// 넣는 법: '맨 위에'·'맨 아래에' 단추, 또는 미리보기를 편집기 캔버스로 끌어 놓으면 놓은 높이에 맞는 섹션 사이에 들어간다 (놓일 자리에 선이 보인다).
+// 부품 패널: 섹션 부품을 종류 칩(머리글·첫 화면·소개…)으로 고르고, 카드를 눌러 넣거나 편집 화면으로 끌어 놓는다.
+// 넣는 법: 카드에 마우스를 올리면 '맨 위에'·'맨 아래에' 단추가 그림 위에 나타난다. 미리보기를 편집기 캔버스로 끌어 놓으면 놓은 높이에 맞는 섹션 사이에 들어간다 (놓일 자리에 선이 보인다).
 // 목록은 종류를 펼칠 때만 그림을 받는다 (지연 로딩). 부품 JSON 은 넣을 때 그 디자인 파일만 받는다.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterItems, groupByKind, itemName, loadLibrary, type LibraryItem, type PartLibrary } from './parts-data';
 import { BUILDER, getPageFrameId, insertFromFile, type Figcraft } from './parts-io';
 import { indexAt, lineY, pageYToFrameY, readDropMap, frameYToPageY, type DropMap } from './dropPlace';
+import { useDebounced } from './use-debounced';
+import './editor3-panels.css';
 
 type Drop = { x: number; y: number; inside: boolean; index: number | null; line: { top: number; left: number; width: number } | null };
 
 const DRAG_START_PX = 5;
 const CHUNK = 40;
-const PART_CSS = `
-.e3-part { transition: box-shadow .2s, border-color .2s; }
-.e3-part:hover { border-color: var(--e3-accent, #2563eb); box-shadow: 0 6px 18px rgba(0,0,0,.12); }
-.e3-chip { padding: 4px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--e3-line, #d4d4d4); background: var(--e3-surface, #fff); cursor: pointer; white-space: nowrap; }
-.e3-chip[aria-pressed="true"] { background: var(--e3-ink, #111); color: #fff; border-color: var(--e3-ink, #111); }
-`;
+
+/** 이름을 글자 견본(SVG 그림)으로 만든다. 미리보기 그림이 깨졌을 때 대신 보인다. */
+function specimenUrl(name: string): string {
+  const esc = name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="72" viewBox="0 0 360 72">` +
+    `<rect width="360" height="72" fill="#faf9f6"/>` +
+    `<text x="16" y="45" font-family="Pretendard, Apple SD Gothic Neo, Noto Sans KR, sans-serif" font-size="22" font-weight="700" fill="#1d1b18">${esc}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * 부품 그림. 일부 미리보기는 9px 높이로 깨져 있어 늘이면 세로 줄무늬로 보인다.
+ * 그런 그림(또는 못 읽는 그림)은 같은 자리에 이름 글자 견본으로 바꾼다 (img 요소는 그대로 둔다).
+ */
+function PartPreview({ src, name }: { src: string; name: string }) {
+  const [useSpecimen, setUseSpecimen] = useState(false);
+  return (
+    <img
+      src={useSpecimen ? specimenUrl(name) : src}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      className="e3p-part-img"
+      onLoad={(e) => {
+        const el = e.currentTarget;
+        if (!useSpecimen && (el.naturalHeight < 24 || el.naturalWidth / Math.max(1, el.naturalHeight) > 12)) setUseSpecimen(true);
+      }}
+      onError={() => {
+        if (!useSpecimen) setUseSpecimen(true);
+      }}
+    />
+  );
+}
 
 export default function PartsPanel({
   getFigcraft,
@@ -32,11 +63,15 @@ export default function PartsPanel({
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [kind, setKind] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  // 검색은 타자가 멈춘 뒤에 거른다 (수백 개 결과여도 입력이 버벅이지 않게)
+  const debounced = useDebounced(query, 180);
   const [limits, setLimits] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [drop, setDrop] = useState<Drop | null>(null);
   const [dragLabel, setDragLabel] = useState('');
   const dragging = useRef(false);
+  // 이번 누름에서 실제로 끌었는지: 끌었으면 뒤따르는 클릭은 '눌러서 넣기'로 보지 않는다
+  const movedRef = useRef(false);
 
   useEffect(() => {
     loadLibrary()
@@ -50,15 +85,16 @@ export default function PartsPanel({
 
   // 종류 칩이 고른 종류만, 검색어에 맞는 부품만 남긴다. 검색 결과가 없는 종류는 뺀다.
   const visibleGroups = useMemo(() => {
-    const out: { g: (typeof groups)[number]; items: LibraryItem[]; total: number }[] = [];
+    const out: { g: (typeof groups)[number]; items: LibraryItem[] }[] = [];
     for (const g of groups) {
       if (kind !== null && g.kind !== kind) continue;
-      const items = filterItems(g.items, g.kind, query);
-      if (items.length) out.push({ g, items, total: items.length });
+      const items = filterItems(g.items, g.kind, debounced);
+      if (items.length) out.push({ g, items });
     }
     return out;
-  }, [groups, kind, query]);
-  const filteredCount = visibleGroups.reduce((n, v) => n + v.total, 0);
+  }, [groups, kind, debounced]);
+  const searching = debounced.trim() !== '';
+  const nothingFound = lib !== null && visibleGroups.length === 0;
 
   /** 부품 하나를 넣는다. at 이 있으면 그 자리(페이지 틀 안 순서), 없으면 맨 끝 */
   async function put(item: LibraryItem, at?: number) {
@@ -85,6 +121,7 @@ export default function PartsPanel({
    */
   function startDrag(e: React.PointerEvent, item: LibraryItem) {
     if (e.button !== 0 || busy || dragging.current) return;
+    movedRef.current = false;
     const x0 = e.clientX;
     const y0 = e.clientY;
     let started = false;
@@ -108,6 +145,7 @@ export default function PartsPanel({
       if (!started) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_START_PX) return;
         started = true;
+        movedRef.current = true;
         dragging.current = true;
         setDragLabel(itemName(item));
         setDrop({ x: ev.clientX, y: ev.clientY, inside: false, index: null, line: null });
@@ -152,8 +190,12 @@ export default function PartsPanel({
   }
 
   return (
-    <aside aria-label="부품 넣기" className="h-full min-h-0 overflow-y-auto" style={{ display: 'grid', alignContent: 'start', gap: 10, padding: '12px 12px 56px', fontSize: 13 }}>
-      <style>{PART_CSS}</style>
+    <aside
+      aria-label="부품 넣기"
+      data-testid="editor3-parts-panel"
+      className="h-full min-h-0 overflow-y-auto"
+      style={{ display: 'grid', alignContent: 'start', gap: 10, padding: '12px 12px 56px', fontSize: 13 }}
+    >
       <div style={{ fontWeight: 700 }}>부품</div>
       <input
         type="search"
@@ -161,34 +203,37 @@ export default function PartsPanel({
         onChange={(e) => setQuery(e.target.value)}
         placeholder="부품 이름 검색"
         aria-label="부품 검색"
-        style={{ width: '100%', padding: '7px 10px', fontSize: 13, borderRadius: 8, border: '1px solid var(--e3-line, #d4d4d4)', boxSizing: 'border-box' }}
+        data-testid="editor3-parts-search"
+        className="e3p-input"
       />
-      <div role="group" aria-label="종류 고르기" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        <button type="button" className="e3-chip" aria-pressed={kind === null} onClick={() => setKind(null)}>
+      <div role="group" aria-label="종류 고르기" className="e3p-chips">
+        <button type="button" className="e3p-chip" aria-pressed={kind === null} onClick={() => setKind(null)}>
           전체
         </button>
         {groups.map((g) => (
-          <button key={g.kind} type="button" className="e3-chip" aria-pressed={kind === g.kind} onClick={() => setKind(g.kind)}>
+          <button key={g.kind} type="button" className="e3p-chip" aria-pressed={kind === g.kind} onClick={() => setKind(g.kind)}>
             {g.label}
           </button>
         ))}
       </div>
-      {lib === null && <div style={{ color: 'var(--e3-muted, #555)' }}>부품을 불러오는 중이에요</div>}
-      {lib !== null && filteredCount === 0 && <div style={{ color: 'var(--e3-muted, #555)' }}>맞는 부품이 없어요</div>}
-      {visibleGroups.map(({ g, items, total }) => {
-        const isOpen = kind !== null || query.trim() !== '' || !!open[g.kind];
+      <div className="e3p-hint">끌어서 놓거나 눌러서 넣기</div>
+      {lib === null && <div className="e3p-empty">부품을 불러오는 중이에요</div>}
+      {nothingFound && <div className="e3p-empty">찾는 부품이 없어요</div>}
+      {visibleGroups.map(({ g, items }) => {
+        // 검색 중이거나 종류 칩으로 고른 종류는 펼쳐서 보여 준다
+        const isOpen = kind !== null || searching || !!open[g.kind];
         const limit = limits[g.kind] ?? CHUNK;
         return (
-          <section key={g.kind} aria-label={`${g.label} 부품`} style={{ display: 'grid', gap: 6 }}>
+          <section key={g.kind} aria-label={`${g.label} 부품`} style={{ display: 'grid', gap: 8 }}>
             <button
               type="button"
               aria-expanded={isOpen}
               onClick={() => setOpen((o) => ({ ...o, [g.kind]: !o[g.kind] }))}
-              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', cursor: 'pointer', background: 'var(--e3-surface-2, #f5f5f5)', border: '1px solid var(--e3-line, #e2e2e2)', borderRadius: 8, fontWeight: 600 }}
+              className="e3p-btn"
+              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', flex: 'none', fontWeight: 600, fontSize: 13, background: 'var(--e3-surface-2)' }}
             >
               <span style={{ flex: 1, textAlign: 'left' }}>{g.label}</span>
-              <span style={{ color: 'var(--e3-muted, #666)', fontWeight: 400 }}>{total}개</span>
-              <span style={{ color: 'var(--e3-muted, #666)', fontWeight: 400 }}>{isOpen ? '접기 ▲' : '펼치기 ▼'}</span>
+              <span style={{ color: 'var(--e3-ink-3)', fontWeight: 400 }}>{isOpen ? '접기 ▲' : '펼치기 ▼'}</span>
             </button>
             {/* 펼친 종류만 그린다. 한 번에 CHUNK 개씩 보여 주고 '더 보기'로 늘린다 (많아도 느려지지 않게) */}
             {isOpen && (
@@ -197,35 +242,37 @@ export default function PartsPanel({
                   <div
                     key={it.id}
                     onPointerDown={(e) => startDrag(e, it)}
-                    title="끌어서 편집 화면에 놓으면 그 자리에 들어가요"
-                    className="e3-part"
-                    style={{ display: 'grid', gap: 6, padding: 6, borderRadius: 10, border: '1px solid var(--e3-line, #ddd)', background: 'var(--e3-surface, #fff)', cursor: busy ? 'wait' : 'grab', touchAction: 'none', userSelect: 'none' }}
+                    onClick={() => {
+                      // 끌기가 아닌 누름: 맨 아래에 넣는다 (눌러서 넣기)
+                      if (movedRef.current) {
+                        movedRef.current = false;
+                        return;
+                      }
+                      if (!busy) void put(it);
+                    }}
+                    title="끌어서 편집 화면에 놓으면 그 자리에 들어가요. 누르면 맨 아래에 넣어요"
+                    data-testid="editor3-part-card"
+                    data-kind={g.label}
+                    className="e3p-part"
+                    style={{ cursor: busy ? 'wait' : undefined }}
                   >
-                    <img
-                      src={`${BUILDER}/${it.preview}`}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      draggable={false}
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
-                      }}
-                      style={{ width: '100%', height: 'auto', borderRadius: 6, display: 'block', background: '#f3f3f3', minHeight: 60 }}
-                    />
-                    <span style={{ fontSize: 12, fontWeight: 600 }}>{itemName(it)}</span>
-                    <span style={{ display: 'flex', gap: 6 }}>
-                      <button type="button" disabled={busy} onClick={() => put(it, 0)} style={{ flex: 1, padding: '4px 6px', fontSize: 12, cursor: busy ? 'wait' : 'pointer', borderRadius: 6, border: '1px solid var(--e3-line, #d4d4d4)', background: '#fff' }}>
-                        맨 위에
-                      </button>
-                      <button type="button" disabled={busy} onClick={() => put(it)} style={{ flex: 1, padding: '4px 6px', fontSize: 12, cursor: busy ? 'wait' : 'pointer', borderRadius: 6, border: 'none', background: 'var(--e3-ink, #111)', color: '#fff' }}>
-                        맨 아래에
-                      </button>
+                    <span className="e3p-part-thumb" style={{ display: 'block' }}>
+                      <PartPreview src={`${BUILDER}/${it.preview}`} name={it.type} />
+                      <span className="e3p-part-actions">
+                        <button type="button" disabled={busy} onClick={(e) => { e.stopPropagation(); void put(it, 0); }} className="e3p-btn">
+                          맨 위에
+                        </button>
+                        <button type="button" disabled={busy} onClick={(e) => { e.stopPropagation(); void put(it); }} className="e3p-btn e3p-btn-primary">
+                          맨 아래에
+                        </button>
+                      </span>
                     </span>
+                    <span className="e3p-part-name">{itemName(it)}</span>
                   </div>
                 ))}
                 {items.length > limit && (
-                  <button type="button" onClick={() => setLimits((l) => ({ ...l, [g.kind]: limit + CHUNK }))} style={{ padding: '6px', fontSize: 12, cursor: 'pointer', borderRadius: 6, border: '1px dashed var(--e3-line, #bbb)', background: 'transparent' }}>
-                    더 보기 (남은 {items.length - limit}개)
+                  <button type="button" className="e3p-more" onClick={() => setLimits((l) => ({ ...l, [g.kind]: limit + CHUNK }))}>
+                    더 보기
                   </button>
                 )}
               </div>
@@ -246,8 +293,8 @@ export default function PartsPanel({
           {drop.line && (
             <div
               aria-hidden
-              data-testid="drop-line"
-              style={{ position: 'fixed', left: drop.line.left, top: drop.line.top - 2, width: drop.line.width, height: 4, zIndex: 1001, pointerEvents: 'none', background: '#2563eb', borderRadius: 2 }}
+              data-testid="editor3-drop-line"
+              style={{ position: 'fixed', left: drop.line.left, top: drop.line.top - 2, width: drop.line.width, height: 4, zIndex: 1001, pointerEvents: 'none', background: 'var(--e3-accent, #2563eb)', borderRadius: 2 }}
             />
           )}
         </>

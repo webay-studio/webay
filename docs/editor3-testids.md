@@ -12,7 +12,7 @@ e2e(`apps/web/e2e/editor3-full.mjs`)는 아래 testid 를 먼저 찾고, 없으�
 | `editor3-template-card` | 템플릿 카드 하나 | `data-design="<디자인 id>"` (예: `c18`) | 템플릿 바꾸기 |
 | `editor3-parts-search` | 부품 검색 입력칸 | `input` (비우면 전체) | 부품 찾기 (1,000개 넘는 목록) |
 | `editor3-part-card` | 부품 카드 하나 (눌러서 넣기, 끌어서 놓기 둘 다) | `data-kind="<종류 글>"` (예: `머리글`, `첫 화면`, `기본 요소`) | 부품 넣기·끌어 놓기 |
-| `editor3-drop-line` | 끌 때 놓일 자리 선 | — (현재 `drop-line` 을 쓰고 있음. 이름을 바꾸거나 둘 다 달아도 됨) | 끌어 놓기 확인 |
+| `editor3-drop-line` | 끌 때 놓일 자리 선 (부품 패널이 끄는 동안에만 그린다) | — | 끌어 놓기 확인 |
 | `editor3-template-search` | 템플릿 검색 입력칸 (선택) | `input` | 나중에 검색 시험을 넣을 때 |
 | `editor3-parts-panel` | 부품 패널 전체 (선택) | — | 부품 버튼 범위 좁히기 |
 
@@ -22,3 +22,5 @@ e2e(`apps/web/e2e/editor3-full.mjs`)는 아래 testid 를 먼저 찾고, 없으�
 - 상태 글(`editor3-draft-status`, `editor3-panel-note`)은 `role="status"` 를 유지한다 (스크린 리더용).
 - 현재 상태: 편집 화면(page.tsx)에 `editor3-draft-status`, `editor3-slug`, `editor3-upload`, `editor3-panel-note`, `editor3-empty`, `editor3-preview` 를 달았다. 기존 `panel-note`·`drop-line` 과 aria-label 은 그대로 둬서 e2e 가 둘 다 찾는다.
 - `editor3-empty`: 빈 문서(처음 들어옴) 가운데 안내. `editor3-preview`: 미리보기 창.
+- 현재 상태: 템플릿·부품 패널의 `editor3-*` testid 는 달려 있다 (`TemplatePanel.tsx`, `PartsPanel.tsx`). e2e 는 testid 를 먼저 찾고, 없으면 aria-label 로 찾는다. aria-label(`템플릿 고르기`, `<종류> 부품`, `부품 검색`)은 지우지 않는다.
+- 패널 전용 규칙은 `apps/web/app/editor3/editor3-panels.css`(`e3p-` 접두어)에 둔다. 색·모서리·그림자는 `editor3.css` 의 변수를 쓴다.
