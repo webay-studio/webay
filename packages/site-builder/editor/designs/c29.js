@@ -15,7 +15,6 @@ export default {
     {type: "상단메뉴",variant: 13},
     {type: "메인배너",variant: 208,props: {제목: "끝까지 응원하는\n선생님이 있습니다",본문: "학생 한 명 한 명의 목표를 함께 기억합니다.",버튼글자: "상담 신청하기",버튼링크: "#consult"}},
     {type: "학원소개",variant: 11,props: {제목: "인사말"}},
-    {type: "합격실적",variant: 24,props: {제목: "함께 만든 결과"}},
     {type: "후기",variant: 103,props: {제목: "학생과 학부모 이야기"}},
     {type: "푸터",variant: 8},
   ],
