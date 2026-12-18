@@ -21,10 +21,10 @@
 .e3p-tpl-card:hover, .e3p-tpl-card:focus-visible { transform: translateY(-2px); box-shadow: var(--e3-shadow-2); border-color: var(--e3-line-strong); }
 .e3p-tpl-card[aria-current="true"] { border-color: var(--e3-accent); box-shadow: inset 0 0 0 1px var(--e3-accent); }
 .e3p-tpl-card:disabled { cursor: wait; }
-/* 그림이 카드 칸을 꽉 채운다 (위쪽 기준). 긴 그림은 마우스를 올리면 천천히 아래로 내려간다. */
-.e3p-tpl-thumb { position: relative; height: 220px; overflow: hidden; border-radius: var(--e3-r-sm); background: var(--e3-surface-2); }
+/* 칸을 그림 비율(960x600)에 맞춰 빈칸도, 잘리는 곳도 없게 한다. 마우스를 올리면 살짝 커진다. */
+.e3p-tpl-thumb { position: relative; aspect-ratio: 8 / 5; overflow: hidden; border-radius: var(--e3-r-sm); background: var(--e3-surface-2); }
 .e3p-tpl-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0%; transform: scale(1); transition: object-position 4s linear, transform .6s var(--e3-ease); }
-.e3p-tpl-card:hover .e3p-tpl-img, .e3p-tpl-card:focus-visible .e3p-tpl-img { object-position: 50% 100%; transform: scale(1.03); }
+.e3p-tpl-card:hover .e3p-tpl-img, .e3p-tpl-card:focus-visible .e3p-tpl-img { transform: scale(1.04); }
 .e3p-tpl-name { font-size: var(--e3-fs-sm); font-weight: var(--e3-fw-strong); }
 .e3p-tpl-desc { font-size: var(--e3-fs-xs); color: var(--e3-ink-3); line-height: 1.4; }
 .e3p-badge { position: absolute; top: 12px; right: 12px; padding: 2px 8px; font-size: 11px; font-weight: var(--e3-fw-medium); color: var(--e3-accent-ink); background: var(--e3-accent); border-radius: var(--e3-r-pill); box-shadow: var(--e3-shadow-accent); }

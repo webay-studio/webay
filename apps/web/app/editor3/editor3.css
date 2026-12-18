@@ -284,7 +284,7 @@
 }
 @media (min-width: 768px) {
   .e3-side {
-    width: 264px;
+    width: 304px;
     height: auto;
     border-bottom: 0;
     border-right: 1px solid var(--e3-line);
