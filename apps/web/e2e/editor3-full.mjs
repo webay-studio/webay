@@ -23,6 +23,7 @@ const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = path.resolve(WEB, '../../packages/site-builder');
 const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '../../shots/t294'));
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const NO_INSERT = process.env.NO_INSERT === '1';
 const DESIGNS = (process.env.DESIGN ?? 'c18').split(',').map((d) => d.trim()).filter(Boolean);
 const VIEWS = (process.env.VIEWS ?? '1440,1280').split(',').map((v) => Number(v.trim())).filter(Boolean);
 const LIBRARY_MIN = 1000; // 부품 목록은 1,000개를 넘는다 (넘치는 목록에서도 넣고 올릴 수 있어야 한다)
@@ -226,6 +227,8 @@ try {
       await page.keyboard.press('Escape');
       await page.locator('[data-testid="editor3-preview"]').waitFor({ state: 'detached', timeout: 5000 });
 
+      // 공용: NO_INSERT=1 이면 부품 넣기 시험(머리글·바닥글·끌어 놓기·레거시 글)을 건너뛰어, 디자인 검토 캡처에 시험용 부품이 섞이지 않게 한다.
+      if (!NO_INSERT) {
       // 3) 부품 탭: 위·사이·아래에 넣는다 (종류별로 펼쳐서 고른다)
       const tab = page.getByRole('tab', { name: '부품' });
       if (await tab.count()) await tab.click();
@@ -285,6 +288,7 @@ try {
       await sleep(2000);
       await shot('editor3-inserted');
 
+      }
       // 5) 올리기: 주소 이름을 넣고 누른다. 상태 글이 '저장 실패'로 남으면 안 된다.
       await page.locator(`${T('editor3-slug')}, input[aria-label="주소 이름"]`).first().fill(`${SLUG}${DESIGN}${WIDTH}`);
       await page.locator(`${T('editor3-upload')}`).or(page.getByRole('button', { name: '올리기' })).first().click();
