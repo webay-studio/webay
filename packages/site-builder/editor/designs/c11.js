@@ -20,6 +20,7 @@ export default {
     {type: "메인배너", variant: 1, props: {제목: "준비된 하루가\n실력이 됩니다", 본문: "매일 정해진 분량을 끝내는 습관부터 함께 만듭니다.", 버튼글자: "상담 신청", 버튼링크: "#consult"}},
     {type: "후기", variant: 103, props: {제목: "수강생 후기"}},
     {type: "영상", variant: 104, props: {제목: "수업 영상", 항목: [{주소: "#consult", 제목: "수업 소개 영상 (준비 중)"}, {주소: "#consult", 제목: "학생 인터뷰 (준비 중)"}]}},
+    {type: "상담신청", variant: 5},
     {type: "푸터", variant: 1},
   ],
 };

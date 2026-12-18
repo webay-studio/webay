@@ -20,6 +20,7 @@ export default {
     {type: "메인배너", variant: 1, props: {제목: "무대에 서는 날까지\n함께 연습합니다", 본문: "기본기부터 실전 무대까지 단계별로 준비합니다.", 버튼글자: "상담 신청", 버튼링크: "#consult"}},
     {type: "후기", variant: 2, props: {제목: "수강생 이야기"}},
     {type: "갤러리", variant: 1, props: {제목: "연습 사진첩"}},
+    {type: "상담신청", variant: 5},
     {type: "푸터", variant: 11},
   ],
 };
