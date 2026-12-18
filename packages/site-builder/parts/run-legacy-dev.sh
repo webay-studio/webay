@@ -25,7 +25,7 @@ ssh "$HOST" "docker run --rm --name $RUN --memory=3g --cpus=2 -v /home/psedu/$RU
   mkdir -p /work/out/previews /work/out/parts
   if [ -z \"$LEGACY_ONLY\" ]; then echo [1/2] 디자인 59개 미리보기; node packages/site-builder/parts/make-previews.mjs --out /work/out/previews; fi
   echo [2/2] 레거시 모양
-  node packages/site-builder/parts/make-legacy.mjs --out /work/out/parts --previews /work/out/previews \${LEGACY_ONLY:+--only $LEGACY_ONLY}
+  node packages/site-builder/parts/make-legacy.mjs --out /work/out/parts --previews /work/out/previews ${LEGACY_ONLY:+--only $LEGACY_ONLY}
   echo LEGACY_EXIT=\$?'"
 mkdir -p "$DEST"
 ssh "$HOST" "tar -C /home/psedu/$RUN -cf - out" | tar -C "$DEST" -xf -
