@@ -136,10 +136,12 @@ export function useDraftSave({
   ready: boolean;
   slug: string;
   setSlug: (s: string) => void;
-}): { status: DraftStatus; message: string; savedAt: string } {
+}): { status: DraftStatus; message: string; savedAt: string; restoreFailed: boolean; retryRestore: () => void } {
   const [status, setStatus] = useState<DraftStatus>('restoring');
   const [message, setMessage] = useState('');
   const [savedAt, setSavedAt] = useState('');
+  // 이전 내용을 불러오지 못했는지 (화면에서는 '저장 실패'가 아니라 '불러오지 못했어요' + 다시 시도로 보인다)
+  const [restoreFailed, setRestoreFailed] = useState(false);
 
   const getRef = useRef(getFigcraft);
   getRef.current = getFigcraft;
@@ -204,31 +206,35 @@ export function useDraftSave({
     }
   }
 
+  // 이전 내용 복원 (처음 한 번, 또는 '다시 시도'). 실패하면 자동 저장을 멈춘다 (빈 화면이 이전 초안을 덮어쓰지 않도록).
+  const runRestore = async () => {
+    const fc = getRef.current();
+    if (!fc || busy.current) return;
+    busy.current = true;
+    setState('restoring');
+    try {
+      const draft = await restoreDraft(fc, (s) => setSlugRef.current(s));
+      slugSaved.current = draft?.slug ?? slugRef.current;
+      restoredOk.current = true;
+      setRestoreFailed(false);
+      if (draft) setSavedAt(new Date(draft.savedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
+      setMessage(draft ? '이전 편집 내용을 불러왔어요' : '');
+      setState(draft ? 'saved' : 'idle');
+    } catch (e) {
+      setRestoreFailed(true);
+      setMessage(`이전 편집 내용을 불러오지 못했어요 (${errorText(e, '알 수 없는 이유')})`);
+      setState('error');
+    } finally {
+      busy.current = false;
+      lastEnd.current = Date.now();
+    }
+  };
+
   // 편집기가 준비되면 복원하고, 그다음부터 바뀐 것을 저장한다
   useEffect(() => {
     if (!ready || started.current) return;
     started.current = true;
-    const fc = getRef.current();
-    if (!fc) return;
-    (async () => {
-      busy.current = true;
-      try {
-        const draft = await restoreDraft(fc, (s) => setSlugRef.current(s));
-        slugSaved.current = draft?.slug ?? slugRef.current;
-        restoredOk.current = true;
-        if (draft) setSavedAt(new Date(draft.savedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
-        setMessage(draft ? '이전 편집 내용을 불러왔어요' : '');
-        setState(draft ? 'saved' : 'idle');
-      } catch (e) {
-        // 복원이 안 됐으면 자동 저장을 멈춘다 (빈 화면이 이전 초안을 덮어쓰지 않도록)
-        // 자동 저장은 멈춘다 (빈 화면이 이전 초안을 덮어쓰지 않도록). 사유를 그대로 보여 준다.
-        setMessage(`이전 편집 내용을 불러오지 못했어요 (${errorText(e, '알 수 없는 이유')})`);
-        setState('error');
-      } finally {
-        busy.current = false;
-        lastEnd.current = Date.now();
-      }
-    })();
+    void runRestore();
   }, [ready]);
 
   // 바뀐 것이 있으면 저장한다 (편집기의 문서 '바뀜' 표시를 본다)
@@ -272,5 +278,5 @@ export function useDraftSave({
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
 
-  return { status, message, savedAt };
+  return { status, message, savedAt, restoreFailed, retryRestore: () => void runRestore() };
 }

@@ -178,6 +178,18 @@ try {
       await sleep(2000);
       await shot('editor3-template');
 
+      // 2-b) 미리보기 창: 컴퓨터·휴대폰 크기 (서버에 올리지 않는다). 휴대폰은 data-mode=phone 이어야 하고, Esc 로 닫힌다
+      await page.getByRole('button', { name: '미리보기' }).click();
+      await page.locator('[data-testid="editor3-preview"] iframe').waitFor({ timeout: 120000 });
+      await sleep(1500);
+      await shot('editor3-preview-computer');
+      await page.getByRole('group', { name: '미리보기 크기' }).getByRole('button', { name: '휴대폰' }).click();
+      await sleep(800);
+      assert.equal(await page.locator('[data-testid="editor3-preview"] iframe').getAttribute('data-mode'), 'phone');
+      await shot('editor3-preview-phone');
+      await page.keyboard.press('Escape');
+      await page.locator('[data-testid="editor3-preview"]').waitFor({ state: 'detached', timeout: 5000 });
+
       // 3) 부품 탭: 위·사이·아래에 넣는다 (종류별로 펼쳐서 고른다)
       const tab = page.getByRole('tab', { name: '부품' });
       if (await tab.count()) await tab.click();

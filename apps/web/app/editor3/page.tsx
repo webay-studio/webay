@@ -2,13 +2,16 @@
 
 // figcraft 편집 화면 (로그인 사용자용). 편집기는 같은 출처의 /figcraft/index.html 을 iframe 으로 띄워 조작한다.
 // '올리기': 편집기가 내보낸 HTML·사진을 이 사용자의 사이트 주소에 공개한다 (/api/figcraft/upload).
+// '미리보기': 같은 내보내기 결과를 브라우저 안에서만 묶어 큰 창에 보여 준다 (서버에 올리지 않는다).
 // 디자인 토큰·공용 클래스: ./editor3.css (방향 근거: docs/editor3-ui-design.md)
+// 화면 표시 testid: docs/editor3-testids.md
 import { useEffect, useRef, useState } from 'react';
 import './editor3.css';
 import PartsPanel from './PartsPanel';
+import PreviewDialog, { type PreviewMode } from './PreviewDialog';
 import TemplatePanel from './TemplatePanel';
 import { batchAssets, type Asset } from './batch';
-import { useDraftSave, type DraftStatus } from './useDraftSave';
+import { useDraftSave } from './useDraftSave';
 
 type Figcraft = { execute(cmd: string, params?: unknown): Promise<any>; request(method: string, params?: unknown): Promise<any> };
 type FrameWindow = Window & { figcraft?: Figcraft };
@@ -25,20 +28,49 @@ async function post(body: Record<string, unknown>): Promise<any> {
 }
 
 const FRAME_SRC = '/figcraft/index.html?simple&control';
-const DRAFT_LABEL: Record<DraftStatus, string> = {
-  restoring: '불러오는 중',
-  idle: '',
-  saving: '저장 중',
-  saved: '저장됨',
-  error: '저장 실패',
-};
-const DRAFT_TONE: Record<DraftStatus, 'ok' | 'error' | 'muted'> = {
-  restoring: 'muted',
-  idle: 'muted',
-  saving: 'muted',
-  saved: 'ok',
-  error: 'error',
-};
+// 주소 꼬리 힌트 (서버 기본 루트 도메인과 같은 값)
+const SITE_SUFFIX = '.webay.art';
+
+function Icon({ name }: { name: 'desktop' | 'phone' | 'eye' }) {
+  const common = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+  if (name === 'phone')
+    return (
+      <svg {...common}>
+        <rect x="7" y="2" width="10" height="20" rx="2" />
+        <path d="M11 18h2" />
+      </svg>
+    );
+  if (name === 'eye')
+    return (
+      <svg {...common}>
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+        <circle cx="12" cy="12" r="3" />
+      </svg>
+    );
+  return (
+    <svg {...common}>
+      <rect x="2" y="3" width="20" height="14" rx="2" />
+      <path d="M8 21h8M12 17v4" />
+    </svg>
+  );
+}
+
+/** 저장 상태 글과 점의 색 (화면용). 불러오기 실패는 '저장 실패'가 아니라 따로 보여 준다. */
+function statusView(status: string, savedAt: string, message: string, restoreFailed: boolean): { text: string; tone: 'ok' | 'error' | 'busy' | 'muted' } {
+  if (restoreFailed) return { text: '이전 내용을 불러오지 못했어요', tone: 'error' };
+  switch (status) {
+    case 'restoring':
+      return { text: '불러오는 중', tone: 'busy' };
+    case 'saving':
+      return { text: '저장 중…', tone: 'busy' };
+    case 'saved':
+      return { text: savedAt ? `저장됨 · ${savedAt}` : '저장됨', tone: 'ok' };
+    case 'error':
+      return { text: `저장 실패${message ? ` ${message}` : ''}`, tone: 'error' };
+    default:
+      return { text: '', tone: 'muted' };
+  }
+}
 
 export default function Editor3Page() {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -50,6 +82,9 @@ export default function Editor3Page() {
   // 옆 패널(템플릿·부품)의 상태 글과 고르고 있는 탭
   const [panelNote, setPanelNote] = useState('');
   const [tab, setTab] = useState<'template' | 'parts'>('template');
+  // 미리보기 창 (크기는 위쪽 줄과 창이 같이 쓴다)
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('computer');
   // 편집 내용 자동 저장 (계정별 초안). 다시 열면 같은 내용으로 복원한다.
   const draft = useDraftSave({ getFigcraft: () => getFigcraft(), ready, slug, setSlug });
 
@@ -96,9 +131,15 @@ export default function Editor3Page() {
     }
   }
 
-  const statusText = `${DRAFT_LABEL[draft.status]}${draft.status === 'saved' && draft.savedAt ? ` (${draft.savedAt})` : ''}${
-    draft.status === 'error' && draft.message ? ` ${draft.message}` : ''
-  }`;
+  function pickTemplate() {
+    setTab('template');
+    // 목록 첫 카드로 눈을 보낸다 (포커스만 옮기고 아무것도 누르지 않는다)
+    window.setTimeout(() => document.querySelector<HTMLButtonElement>('[aria-label="템플릿 고르기"] button')?.focus(), 0);
+  }
+
+  // 빈 문서(처음 들어옴)일 때만 안내를 보인다. 템플릿을 고르거나 저장된 내용이 복원되면 사라진다.
+  const showEmpty = draft.status === 'idle' && !draft.restoreFailed && !panelNote;
+  const st = statusView(draft.status, draft.savedAt, draft.message, draft.restoreFailed);
 
   return (
     <div className="e3-root">
@@ -108,30 +149,77 @@ export default function Editor3Page() {
           편집
         </span>
         <span className="e3-topbar-sep" aria-hidden="true" />
-        <input
-          value={slug}
-          onChange={(e) => setSlug(e.target.value)}
-          placeholder="주소 이름 (처음 올릴 때만)"
-          aria-label="주소 이름"
-          className="e3-input e3-input--site"
-        />
-        <span role="status" aria-live="polite" className="e3-status" data-tone={DRAFT_TONE[draft.status]} title={draft.message}>
-          {statusText}
+        <label className="e3-site">
+          <span className="e3-site-label">내 홈페이지 주소</span>
+          <span className="e3-site-field">
+            <input
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              placeholder="주소 이름"
+              aria-label="주소 이름"
+              data-testid="editor3-slug"
+              className="e3-input e3-input--site"
+            />
+            <span className="e3-site-suffix" aria-hidden="true">
+              {SITE_SUFFIX}
+            </span>
+          </span>
+        </label>
+        <span role="status" data-testid="editor3-draft-status" className="e3-status" title={draft.message}>
+          <span className="e3-dot" data-tone={st.tone} aria-hidden="true" />
+          {st.text}
+          {draft.restoreFailed && (
+            <button type="button" className="e3-btn e3-btn--ghost e3-retry" onClick={draft.retryRestore}>
+              다시 시도
+            </button>
+          )}
         </span>
         <span className="e3-topbar-spacer" />
-        {note && (
-          <span role="status" className="e3-status">
-            {note}
-          </span>
-        )}
-        {url && (
-          <a href={url} target="_blank" rel="noreferrer" className="e3-link">
-            {url}
-          </a>
-        )}
-        <button type="button" onClick={upload} disabled={!ready || busy} className="e3-btn e3-btn--primary">
+        <div className="e3-segment" role="group" aria-label="보기 크기">
+          <button type="button" className="e3-btn e3-btn--icon-text" aria-pressed={previewMode === 'computer'} onClick={() => setPreviewMode('computer')} title="컴퓨터 크기">
+            <Icon name="desktop" />
+            <span className="e3-label">컴퓨터</span>
+          </button>
+          <button type="button" className="e3-btn e3-btn--icon-text" aria-pressed={previewMode === 'phone'} onClick={() => setPreviewMode('phone')} title="휴대폰 크기 (390 폭)">
+            <Icon name="phone" />
+            <span className="e3-label">휴대폰</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          disabled={!ready}
+          className="e3-btn e3-btn--outline e3-btn--icon-text"
+          aria-label="미리보기"
+          title="올리지 않고 미리 보기"
+        >
+          <Icon name="eye" />
+          <span className="e3-label">미리보기</span>
+        </button>
+        <button type="button" onClick={upload} disabled={!ready || busy} className="e3-btn e3-btn--primary" data-testid="editor3-upload">
           {busy ? '올리는 중…' : '올리기'}
         </button>
+        {(note || url) && (
+          <div role="status" className="e3-toast">
+            {note && <span>{note}</span>}
+            {url && (
+              <a href={url} target="_blank" rel="noreferrer" className="e3-link">
+                {url}
+              </a>
+            )}
+            <button
+              type="button"
+              className="e3-toast-close"
+              aria-label="알림 닫기"
+              onClick={() => {
+                setNote('');
+                setUrl('');
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )}
       </header>
       <div className="e3-body">
         <aside className="e3-side">
@@ -148,7 +236,7 @@ export default function Editor3Page() {
             ))}
           </div>
           <div className="e3-side-body">
-            {tab === 'template' && !panelNote && (
+            {tab === 'template' && showEmpty && (
               <p className="e3-hint" data-testid="start-hint">
                 <strong>템플릿을 고르세요.</strong>
                 디자인을 누르면 페이지가 그 디자인으로 바뀌어요. 부품 탭에서 섹션을 따로 넣을 수도 있어요.
@@ -161,11 +249,26 @@ export default function Editor3Page() {
             )}
           </div>
           <div role="status" aria-live="polite" data-testid="panel-note" className="e3-side-note">
-            {panelNote}
+            <span data-testid="editor3-panel-note">{panelNote}</span>
           </div>
         </aside>
-        <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" />
+        <div className="e3-stage">
+          <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" />
+          {showEmpty && (
+            // 안내 자체는 클릭을 막지 않는다 (카드의 글은 통과, 단추만 누를 수 있다)
+            <div className="e3-empty" data-testid="editor3-empty">
+              <div className="e3-empty-card">
+                <p className="e3-empty-title">템플릿을 골라 시작하세요</p>
+                <p className="e3-empty-body">왼쪽 템플릿 탭에서 디자인을 고르면 이 자리가 그 디자인으로 바뀌어요.</p>
+                <button type="button" className="e3-btn e3-btn--outline" onClick={pickTemplate}>
+                  템플릿 고르러 가기
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
+      {previewOpen && <PreviewDialog getFigcraft={getFigcraft} mode={previewMode} onMode={setPreviewMode} onClose={() => setPreviewOpen(false)} />}
     </div>
   );
 }
