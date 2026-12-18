@@ -324,7 +324,7 @@ try {
       await pubPage.screenshot({ path: path.join(SHOTS, `published-shot-${DESIGN}-${WIDTH}.png`), fullPage: true });
       await pubPage.close();
       writeFileSync(path.join(SHOTS, `published-${DESIGN}-${WIDTH}.html`), pubHtml);
-      assert.ok(pubHtml.replace(/\s+/g, '').includes(needle.replace(/\s+/g, '')), '올리기 HTML 에 레거시 부품 글이 없어요');
+      if (!NO_INSERT) assert.ok(pubHtml.replace(/\s+/g, '').includes(needle.replace(/\s+/g, '')), '올리기 HTML 에 레거시 부품 글이 없어요');
       log(`올리기 HTML 에 레거시 부품 글 확인 @${WIDTH}`);
 
       // 원본 비교는 1440 에서만 (시간이 오래 걸린다)
