@@ -162,8 +162,8 @@ try {
       };
 
       // 템플릿 카드: testid 우선, 없으면 지금 화면의 목록 순서로
-      const templateCard = (i, id) => page.locator(`${T('editor3-template-card')}[data-design="${id}"]`)
-        .or(page.locator('[aria-label="템플릿 고르기"] button').nth(i));
+      // 디자인 id 로만 찾는다 (두 후보를 .or 로 합치면 strict mode 에서 깨진다 — T-304 A묶음 시험 중 확인)
+      const templateCard = (i, id) => page.locator(`${T('editor3-template-card')}[data-design="${id}"]`).first();
       // 부품 카드: 종류(kind)와 글로 찾는다. 검색 칸이 있으면 먼저 검색한다.
       const partCard = (kind, label) => page.locator(`${T('editor3-part-card')}[data-kind="${kind}"]`, { hasText: label })
         .or(page.locator(`[aria-label="${kind} 부품"] button`, { hasText: label }));
