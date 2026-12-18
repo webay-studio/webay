@@ -13,6 +13,7 @@ import { PHONE_WIDTH } from './PreviewDialog';
 type Fc = { execute(cmd: string, params?: unknown): Promise<any> };
 
 const POLL_MS = 700;
+const EMPTY_DOC = '<!doctype html><meta charset="utf-8"><body></body>';
 const BUSY_REFRESH_MS = 1500;
 
 export default function PhonePreview({ getFigcraft, ready }: { getFigcraft: () => Fc | null; ready: boolean }) {
@@ -96,21 +97,21 @@ export default function PhonePreview({ getFigcraft, ready }: { getFigcraft: () =
         <small>390 폭 · 미리보기</small>
       </div>
       <div className="e3-phone-stage">
-        {srcDoc === null ? (
+        {srcDoc === null && (
           <p className="e3-phone-wait" role="status">
             {error || '휴대폰 화면을 만드는 중이에요…'}
           </p>
-        ) : (
-          <iframe
-            title="휴대폰 미리보기 화면"
-            data-testid="editor3-phone-frame"
-            srcDoc={srcDoc}
-            /* 스크립트는 막고(allow-scripts 없음), 같은 출처만 허용한다. 빈 sandbox 면 blob 사진을 못 읽는다. */
-            sandbox="allow-same-origin"
-            className="e3-phone-frame"
-            style={{ width: PHONE_WIDTH }}
-          />
         )}
+        {/* 틀은 처음부터 그려 둔다 (빈 편집 화면에서도 나란히 보인다). 내용은 만들어지면 채운다. */}
+        <iframe
+          title="휴대폰 미리보기 화면"
+          data-testid="editor3-phone-frame"
+          srcDoc={srcDoc ?? EMPTY_DOC}
+          /* 스크립트는 막고(allow-scripts 없음), 같은 출처만 허용한다. 빈 sandbox 면 blob 사진을 못 읽는다. */
+          sandbox="allow-same-origin"
+          className="e3-phone-frame"
+          style={{ width: PHONE_WIDTH }}
+        />
       </div>
     </aside>
   );
