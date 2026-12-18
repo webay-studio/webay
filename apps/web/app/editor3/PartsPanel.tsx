@@ -267,7 +267,6 @@ export default function PartsPanel({
                         </button>
                       </span>
                     </span>
-                    <span className="e3p-part-name">{itemName(it)}</span>
                   </div>
                 ))}
                 {items.length > limit && (

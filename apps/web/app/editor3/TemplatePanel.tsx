@@ -67,6 +67,7 @@ export default function TemplatePanel({ getFigcraft, onMessage }: { getFigcraft:
               disabled={busy}
               onClick={() => pick(d.id, d.name)}
               title={d.desc}
+              aria-label={d.name}
               aria-current={isUsed ? 'true' : undefined}
               data-testid="editor3-template-card"
               data-design={d.id}
@@ -76,8 +77,6 @@ export default function TemplatePanel({ getFigcraft, onMessage }: { getFigcraft:
                 <img className="e3p-tpl-img" src={`${DESIGN_IMG}/${d.id}.webp`} alt="" width={960} height={600} loading="lazy" decoding="async" draggable={false} />
               </span>
               {isUsed && <span className="e3p-badge">사용 중</span>}
-              <span className="e3p-tpl-name">{d.name}</span>
-              <span className="e3p-tpl-desc">{d.desc}</span>
             </button>
           );
         })}
