@@ -21,8 +21,9 @@
 .e3p-tpl-card:hover, .e3p-tpl-card:focus-visible { transform: translateY(-2px); box-shadow: var(--e3-shadow-2); border-color: var(--e3-line-strong); }
 .e3p-tpl-card[aria-current="true"] { border-color: var(--e3-accent); box-shadow: inset 0 0 0 1px var(--e3-accent); }
 .e3p-tpl-card:disabled { cursor: wait; }
-/* 칸을 그림 비율(960x600)에 맞춰 빈칸도, 잘리는 곳도 없게 한다. 마우스를 올리면 살짝 커진다. */
-.e3p-tpl-thumb { position: relative; aspect-ratio: 8 / 5; overflow: hidden; border-radius: var(--e3-r-sm); background: var(--e3-surface-2); }
+/* 칸 높이를 그림 비율(960x600)에 맞춰 빈칸도, 잘리는 곳도 없게 한다 (옆 패널 304px → 그림 폭 약 266px).
+ * aspect-ratio 로 두면 목록 스크롤이 되돌아가는 일이 있어 높이를 고정값으로 둔다. 마우스를 올리면 살짝 커진다. */
+.e3p-tpl-thumb { position: relative; height: 166px; overflow: hidden; border-radius: var(--e3-r-sm); background: var(--e3-surface-2); }
 .e3p-tpl-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0%; transform: scale(1); transition: object-position 4s linear, transform .6s var(--e3-ease); }
 .e3p-tpl-card:hover .e3p-tpl-img, .e3p-tpl-card:focus-visible .e3p-tpl-img { transform: scale(1.04); }
 .e3p-tpl-name { font-size: var(--e3-fs-sm); font-weight: var(--e3-fw-strong); }
