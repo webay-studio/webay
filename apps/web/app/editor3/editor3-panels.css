@@ -33,7 +33,7 @@
 .e3p-part { position: relative; display: grid; gap: 6px; padding: 6px; background: var(--e3-surface); border: 1px solid var(--e3-line); border-radius: var(--e3-r-md); cursor: grab; touch-action: none; user-select: none; content-visibility: auto; contain-intrinsic-size: auto 240px; transition: box-shadow .2s var(--e3-ease), border-color .2s; }
 .e3p-part:hover, .e3p-part:focus-within { border-color: var(--e3-line-strong); box-shadow: var(--e3-shadow-2); }
 .e3p-part:active { cursor: grabbing; }
-.e3p-part-thumb { position: relative; min-height: 96px; overflow: hidden; border-radius: var(--e3-r-sm); background: var(--e3-surface-2); }
+.e3p-part-thumb { position: relative; overflow: hidden; border-radius: var(--e3-r-sm); background: var(--e3-surface-2); }
 .e3p-part-img { display: block; width: 100%; height: auto; }
 .e3p-part-name { font-size: var(--e3-fs-xs); font-weight: var(--e3-fw-medium); color: var(--e3-ink-2); }
 /* 넣기 단추는 그림 위에 겹쳐 보인다 (마우스를 올리거나 포커스·터치 기기에서) */

@@ -257,7 +257,7 @@ export default function PartsPanel({
                     style={{ cursor: busy ? 'wait' : undefined }}
                   >
                     <span className="e3p-part-thumb" style={{ display: 'block' }}>
-                      <PartPreview src={`${BUILDER}/${it.preview}`} name={itemName(it)} />
+                      <PartPreview src={`${BUILDER}/${it.preview}`} name={it.type} />
                       <span className="e3p-part-actions">
                         <button type="button" disabled={busy} onClick={(e) => { e.stopPropagation(); void put(it, 0); }} className="e3p-btn">
                           맨 위에
