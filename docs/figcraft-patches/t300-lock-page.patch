@@ -1,0 +1,255 @@
+From d7033371ca6a17a4da2c9ce0be7f7051bff28a47 Mon Sep 17 00:00:00 2001
+From: PSEDU <jeontr@ps-e.co.kr>
+Date: Fri, 18 Dec 2026 13:51:56 +0900
+Subject: [PATCH] =?UTF-8?q?T-301:=20figcraft=20=EA=B0=84=ED=8E=B8=20?=
+ =?UTF-8?q?=EB=AA=A8=EB=93=9C=20=ED=8E=98=EC=9D=B4=EC=A7=80=20=ED=95=9C=20?=
+ =?UTF-8?q?=EC=9E=A5=20=EA=B3=A0=EC=A0=95?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+?simple 에서 페이지의 최상위 틀은 새로 만들거나 지우거나 옮길 수 없다
+(틀 도구·붙여넣기·복제·끌기 모두 막힘). 가로 이동은 틀이 화면 밖으로 나가지 않는 선까지만,
+위아래 스크롤·확대/축소는 그대로. 컨트롤 채널(window.figcraft)은 제한하지 않는다.
+틀 안의 편집·부품 넣기·file.exportSiteHtml 은 그대로.
+
+Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>
+---
+ apps/figcraft-web/src/web.rs           |  1 +
+ crates/engine/src/lib.rs               |  5 ++
+ crates/engine/src/session.rs           |  1 +
+ crates/engine/src/session/exec.rs      |  3 +-
+ crates/engine/src/session/new.rs       |  2 +
+ crates/engine/src/session/page_lock.rs | 84 ++++++++++++++++++++++++++
+ crates/ui-egui/src/canvas.rs           |  6 ++
+ crates/ui-egui/src/control.rs          |  3 +
+ crates/ui-egui/src/simple.rs           | 14 +++++
+ 9 files changed, 118 insertions(+), 1 deletion(-)
+ create mode 100644 crates/engine/src/session/page_lock.rs
+
+diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
+index a69ce58..0373f05 100644
+--- a/apps/figcraft-web/src/web.rs
++++ b/apps/figcraft-web/src/web.rs
+@@ -114,6 +114,7 @@ pub fn start() {
+                     if simple {
+                         session.prefs.language = "ko".into();
+                     }
++                    session.page_lock = simple;
+                     // The host names its own server: the default for sharing, codes and the team list.
+                     if let Some(server) = page_server {
+                         session.prefs.publish_server = server;
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 4e30b7a..ee6ab2b 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -160,6 +160,11 @@ pub struct Session {
+     /// dark page colour while it is dark (added pages take the current page's). Headless sessions (CLI, MCP, exports) have no
+     /// theme, so what scripts make is the same everywhere.
+     pub ui_dark: Option<bool>,
++    /// Simple mode (the web page's `?simple`): the page keeps the top-level frames it has, so the
++    /// editor may not add, delete or move one ([`session::page_lock`]).
++    pub page_lock: bool,
++    /// Set while the control channel runs a command: the host that owns the page may replace its frame.
++    pub page_lock_exempt: bool,
+     /// Command log (id + params) for actions/automation. File imports that carry the file bytes
+     /// (`file.import` with `data`) are not logged, so the log never holds a copy of a pasted file.
+     pub journal: Vec<(String, Value)>,
+diff --git a/crates/engine/src/session.rs b/crates/engine/src/session.rs
+index 41c6b11..ecad611 100644
+--- a/crates/engine/src/session.rs
++++ b/crates/engine/src/session.rs
+@@ -14,4 +14,5 @@ mod exec;
+ pub(crate) use exec::finite_check_candidates;
+ pub(crate) use exec::repeat_refusal;
+ mod new;
++mod page_lock;
+ pub(crate) mod undo;
+diff --git a/crates/engine/src/session/exec.rs b/crates/engine/src/session/exec.rs
+index b7d995c..942f93e 100644
+--- a/crates/engine/src/session/exec.rs
++++ b/crates/engine/src/session/exec.rs
+@@ -168,7 +168,7 @@ const LIVE_NO_REPEATS: &str = "this file's server is older than repeats and coul
+ /// Commands that put back a document the file had (or run steps checked on their own), which the
+ /// repeat checks don't refuse: a refusal would roll the document back, but not the history or
+ /// version state they moved.
+-const REINSTATES: &[&str] = &["edit.undo", "edit.redo", "command.batch", "version.preview", "version.exitPreview", "version.restore"];
++pub(super) const REINSTATES: &[&str] = &["edit.undo", "edit.redo", "command.batch", "version.preview", "version.exitPreview", "version.restore"];
+ 
+ /// Whether command `id` (`history`: it edits the document) keeps a waiting vector edit click's
+ /// point first (`Session::settle_click`): an edit, a file command, a version command (a preview
+@@ -342,6 +342,7 @@ impl Session {
+             .and_then(|v| self.check_preview(id, &before).map(|()| v))
+             .and_then(|v| self.check_live_access(id, &before).map(|()| v))
+             .and_then(|v| self.check_finite_geometry(id, &before).map(|()| v))
++            .and_then(|v| self.check_page_lock(id, &before).map(|()| v))
+             // Normalising is part of the command: a panic in it rolls the edit back too (#1085).
+             .and_then(|mut v| {
+                 guard::run(id, || {
+diff --git a/crates/engine/src/session/new.rs b/crates/engine/src/session/new.rs
+index 08babad..0feaf59 100644
+--- a/crates/engine/src/session/new.rs
++++ b/crates/engine/src/session/new.rs
+@@ -23,6 +23,8 @@ impl Session {
+             tool: tools::ToolState { scale_anchor: (1, 1), ..tools::ToolState::default() },
+             ui_requests: Vec::new(),
+             ui_dark: None,
++            page_lock: false,
++            page_lock_exempt: false,
+             journal: Vec::new(),
+             group_depth: 0,
+             exec_depth: 0,
+diff --git a/crates/engine/src/session/page_lock.rs b/crates/engine/src/session/page_lock.rs
+new file mode 100644
+index 0000000..91cad44
+--- /dev/null
++++ b/crates/engine/src/session/page_lock.rs
+@@ -0,0 +1,84 @@
++//! The page lock (simple mode, `?simple` in the web build): the page keeps the top-level frames it
++//! has. The editor's edits may not add one (the frame tool, paste, duplicate), delete one or move
++//! one; the frames and layers inside them are unchanged. The control channel (`window.figcraft`)
++//! is not limited: its host owns the page and may replace it ([`Session::page_lock_exempt`]).
++//! Off (`page_lock` false), nothing is refused.
++
++use std::sync::Arc;
++
++use figcraft_doc::{Document, NodeId};
++
++use super::exec::REINSTATES;
++use crate::{Result, Session, bad};
++
++/// The top-level frames of every page of `doc`, in page order.
++fn top_frames(doc: &Document) -> Vec<NodeId> {
++    doc.nodes().filter(|n| n.is_page()).flat_map(|p| doc.top_frames(p.id)).collect()
++}
++
++/// Refuses the change from `before` to `after` when it adds a top-level frame, deletes one or moves one.
++fn refuse_page_changes(id: &str, before: &Document, after: &Document) -> Result<()> {
++    let (old, new) = (top_frames(before), top_frames(after));
++    if new.iter().any(|f| !old.contains(f)) {
++        return Err(bad(id, "간편 모드에서는 페이지 틀을 새로 만들 수 없어요".to_string()));
++    }
++    for f in &old {
++        if !new.contains(f) {
++            return Err(bad(id, "간편 모드에서는 페이지 틀을 지울 수 없어요".to_string()));
++        }
++        if before.world_transform(*f) != after.world_transform(*f) {
++            return Err(bad(id, "간편 모드에서는 페이지 틀을 옮길 수 없어요".to_string()));
++        }
++    }
++    Ok(())
++}
++
++impl Session {
++    /// The page lock ([`Session::page_lock`]): refuses an edit of the open file that adds, deletes
++    /// or moves one of its top-level frames (it is rolled back). Undo, redo and the versions put
++    /// back a state the document had, so they are not refused.
++    pub(crate) fn check_page_lock(&self, id: &str, before: &Option<(Arc<Document>, Vec<NodeId>, NodeId, u64)>) -> Result<()> {
++        let Some((bdoc, _, _, uid)) = before else { return Ok(()) };
++        if !self.page_lock || self.page_lock_exempt || REINSTATES.contains(&id) {
++            return Ok(());
++        }
++        let Some(ds) = self.docs.iter().find(|d| d.uid == *uid) else { return Ok(()) };
++        if Arc::ptr_eq(&ds.doc, bdoc) {
++            return Ok(());
++        }
++        refuse_page_changes(id, bdoc, &ds.doc)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use serde_json::{Value, json};
++
++    use crate::Session;
++
++    /// A session whose page has one frame, made before the lock is on (the host makes the page frame).
++    fn page_with_frame() -> (Session, Value) {
++        let mut s = Session::new();
++        let made = s.execute("node.create", &json!({"type": "frame", "name": "Page"})).unwrap();
++        (s, made["id"].clone())
++    }
++
++    #[test]
++    fn a_locked_page_takes_no_second_top_frame_and_keeps_its_first() {
++        let (mut s, page) = page_with_frame();
++        s.page_lock = true;
++        let second = s.execute("node.create", &json!({"type": "frame", "name": "Second"})).unwrap_err().to_string();
++        assert!(second.contains("페이지 틀"), "{second}");
++        let gone = s.execute("edit.delete", &json!({"ids": [page]})).unwrap_err().to_string();
++        assert!(gone.contains("페이지 틀"), "{gone}");
++    }
++
++    #[test]
++    fn frames_inside_the_page_frame_are_still_made_and_the_host_may_replace_the_page() {
++        let (mut s, page) = page_with_frame();
++        s.page_lock = true;
++        s.execute("node.create", &json!({"type": "frame", "name": "Inside", "parent": page})).unwrap();
++        s.page_lock_exempt = true;
++        s.execute("node.create", &json!({"type": "frame", "name": "Host page"})).unwrap();
++    }
++}
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index 61172be..7a90d52 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -613,6 +613,12 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+             kept_in_place = Some((ds.uid, dx, dy));
+         }
+     }
++    // Simple mode: the page frame stays on screen sideways ([`crate::simple::keep_page_in_view`]).
++    if crate::simple::on()
++        && let Ok(ds) = app.session.ds_mut()
++    {
++        crate::simple::keep_page_in_view(&mut ds.view, &ds.doc, ds.page);
++    }
+     // Not a move of the user's: following a person or an agent goes on.
+     if let Some((uid, dx, dy)) = kept_in_place {
+         app.session.view_kept_in_place(uid, dx, dy);
+diff --git a/crates/ui-egui/src/control.rs b/crates/ui-egui/src/control.rs
+index aea17a7..d9bfe63 100644
+--- a/crates/ui-egui/src/control.rs
++++ b/crates/ui-egui/src/control.rs
+@@ -1721,7 +1721,10 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
+             let layers_generation = app.session.clipboard.layers_generation;
+             let agent = p.get("agent").and_then(Value::as_str);
+             let selection_before = app.session.document_selection_revision();
++            // The host that owns the page may replace its frame: the page lock does not hold this call.
++            app.session.page_lock_exempt = true;
+             let r = in_document(app, p, |s| s.execute_as(agent, cmd, &params).map_err(|e| e.to_string()));
++            app.session.page_lock_exempt = false;
+             // Like clicking a tab, explicitly selecting a file moves the presenter out of the foreground.
+             if r.is_ok() && app.session.document_selection_revision() != selection_before {
+                 crate::tabs::pause_present(app);
+diff --git a/crates/ui-egui/src/simple.rs b/crates/ui-egui/src/simple.rs
+index bdbd4d1..04dc9c5 100644
+--- a/crates/ui-egui/src/simple.rs
++++ b/crates/ui-egui/src/simple.rs
+@@ -7,6 +7,7 @@
+ 
+ use std::cell::Cell;
+ 
++use figcraft_engine::ViewState;
+ use figcraft_engine::catalog::{MENU, SEP};
+ 
+ /// The commands simple mode offers, by catalog id: the tools (Move, with Scale to resize; Frame;
+@@ -67,3 +68,16 @@ pub fn path_visible(path: &str) -> bool {
+             m.label != SEP && allows(m.id) && (m.menu == path || m.menu.strip_prefix(path).is_some_and(|rest| rest.starts_with('/')))
+         })
+ }
++
++/// Simple mode keeps the page's frames on screen across the width: the view moves up and down and
++/// zooms, but a sideways move stops where the page's side would leave the canvas. With no frame on
++/// the page, the view is left as it is. Called once a frame, after the view has moved.
++pub fn keep_page_in_view(view: &mut ViewState, doc: &figcraft_doc::Document, page: figcraft_doc::NodeId) {
++    let frames = doc.top_frames(page);
++    let Some(r) = doc.bounds_of(&frames) else { return };
++    // The centre `cx` keeps the frame inside the canvas when `cx - half <= r.x1` and `r.x0 <= cx + half`.
++    let half = view.vw / (2.0 * view.zoom.max(1e-9));
++    let (lo, hi) = (r.x1 - half, r.x0 + half);
++    // A frame wider than the canvas cannot fit: centre on it.
++    view.cx = if lo > hi { (r.x0 + r.x1) / 2.0 } else { view.cx.clamp(lo, hi) };
++}
+-- 
+2.43.0
+
