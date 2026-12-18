@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { designs } from '../_area/designs.data';
 import { applyTemplate, DESIGN_IMG, type Figcraft } from './parts-io';
-import { filterDesigns, HUE_CHIPS, TRADE_CHIPS, type HueKey, type TradeKey } from './template-meta';
+import { filterDesigns } from './template-meta';
 import { useDebounced } from './use-debounced';
 import './editor3-panels.css';
 
@@ -15,11 +15,9 @@ const USED_KEY = 'editor3-template-used';
 export default function TemplatePanel({ getFigcraft, onMessage }: { getFigcraft: () => Figcraft | null; onMessage: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [used, setUsed] = useState<string | null>(null);
-  const [trade, setTrade] = useState<TradeKey | null>(null);
-  const [hue, setHue] = useState<HueKey | null>(null);
   const [query, setQuery] = useState('');
   const q = useDebounced(query, 150);
-  const shown = useMemo(() => filterDesigns(designs, { trade, hue, query: q }), [trade, hue, q]);
+  const shown = useMemo(() => filterDesigns(designs, q), [q]);
 
   // 지금 쓰는 디자인은 저장해 둔 값에서 읽는다 (화면을 새로 열어도 표시가 남는다)
   useEffect(() => {
@@ -59,26 +57,6 @@ export default function TemplatePanel({ getFigcraft, onMessage }: { getFigcraft:
         data-testid="editor3-template-search"
         className="e3p-input"
       />
-      <div role="group" aria-label="업종 분류" className="e3p-chips">
-        <button type="button" className="e3p-chip" aria-pressed={trade === null} onClick={() => setTrade(null)}>
-          전체
-        </button>
-        {TRADE_CHIPS.map((c) => (
-          <button key={c.key} type="button" className="e3p-chip" aria-pressed={trade === c.key} onClick={() => setTrade(c.key)}>
-            {c.label}
-          </button>
-        ))}
-      </div>
-      <div role="group" aria-label="색 계열 분류" className="e3p-chips">
-        <button type="button" className="e3p-chip" aria-pressed={hue === null} onClick={() => setHue(null)}>
-          전체 색
-        </button>
-        {HUE_CHIPS.map((c) => (
-          <button key={c.key} type="button" className="e3p-chip" aria-pressed={hue === c.key} onClick={() => setHue(c.key)}>
-            {c.label}
-          </button>
-        ))}
-      </div>
       <div aria-label="템플릿 고르기" role="group" className="e3p-tpl-grid">
         {shown.map((d) => {
           const isUsed = used === d.id;
