@@ -20,4 +20,5 @@ e2e(`apps/web/e2e/editor3-full.mjs`)는 아래 testid 를 먼저 찾고, 없으�
 - testid 는 바꾸지 말고 추가만 한다. 이름을 바꾸면 이 표와 e2e 를 같이 고친다.
 - `data-kind`·`data-design` 은 사람이 아니라 데이터 값(종류 글, 디자인 id)을 그대로 쓴다.
 - 상태 글(`editor3-draft-status`, `editor3-panel-note`)은 `role="status"` 를 유지한다 (스크린 리더용).
-- 현재 상태: `editor3-*` 가 아직 없어서 e2e 는 aria-label 로 찾는다. 새 UI 가 들어오면 testid 를 우선 쓴다.
+- 현재 상태: 편집 화면(page.tsx)에 `editor3-draft-status`, `editor3-slug`, `editor3-upload`, `editor3-panel-note`, `editor3-empty`, `editor3-preview` 를 달았다. 기존 `panel-note`·`drop-line` 과 aria-label 은 그대로 둬서 e2e 가 둘 다 찾는다.
+- `editor3-empty`: 빈 문서(처음 들어옴) 가운데 안내. `editor3-preview`: 미리보기 창.
