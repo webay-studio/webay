@@ -58,6 +58,21 @@ function singleSiteFiles(base, academy, type, variant) {
   return renderSite(site, academy, { mark: true }).files;
 }
 
+/** 그림 자리: 섹션 칸들의 자리. 원자 블록(제목·본문·버튼 등)은 칸이 감싸지 않아 안의 모든 요소를 합친 자리로 찍는다 */
+async function clipFor(page) {
+  const clip = await sectionClip(page, 0);
+  if (clip) return clip;
+  return page.evaluate(() => {
+    const rs = [...document.querySelectorAll('div[data-sec="0"] *')].map((k) => k.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    if (!rs.length) return null;
+    const x0 = Math.min(...rs.map((r) => r.left));
+    const y0 = Math.min(...rs.map((r) => r.top));
+    const x1 = Math.max(...rs.map((r) => r.right));
+    const y1 = Math.max(...rs.map((r) => r.bottom));
+    return { x: x0 + window.scrollX, y: y0 + window.scrollY, width: x1 - x0, height: y1 - y0 };
+  });
+}
+
 async function toWebp(png, outFile, scratch) {
   const tmp = join(scratch, `${Math.random().toString(36).slice(2)}.png`);
   await writeFile(tmp, png);
@@ -120,7 +135,7 @@ async function main() {
           sections: [{ si: 0, type, label: type, counts: res.counts, domCount: res.domCount, root }],
         }));
 
-        const clip = await sectionClip(page, 0);
+        const clip = await clipFor(page);
         if (!clip) { fail('보이는 칸이 없음 (그림 못 찍음)'); continue; }
         const png = await page.screenshot({ type: 'png', fullPage: true, clip });
         await toWebp(png, join(PREVIEWS, previewFile), scratch);
