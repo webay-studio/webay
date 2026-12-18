@@ -1,0 +1,89 @@
+diff --git a/crates/ui-egui/locales/en.toml b/crates/ui-egui/locales/en.toml
+index 50dea75..1fff176 100644
+--- a/crates/ui-egui/locales/en.toml
++++ b/crates/ui-egui/locales/en.toml
+@@ -8,6 +8,9 @@
+ name = "English"
+ 
+ [ui]
++"Simple word: text" = "Text"
++"Simple word: shape" = "Shape"
++"Pick text, a picture or a shape to change it here." = "Pick text, a picture or a shape to change it here."
+ "% of all commits" = "% of all commits"
+ "(no longer published)" = "(no longer published)"
+ "({n} warnings: some entries were skipped)" = { one = "({n} warning: some entries were skipped)", other = "({n} warnings: some entries were skipped)" }
+diff --git a/crates/ui-egui/locales/ko.toml b/crates/ui-egui/locales/ko.toml
+index f57e722..ef2b0bc 100644
+--- a/crates/ui-egui/locales/ko.toml
++++ b/crates/ui-egui/locales/ko.toml
+@@ -10,6 +10,9 @@ name = "한국어"
+ status = "draft — needs native review"
+ 
+ [ui]
++"Simple word: text" = "글"
++"Simple word: shape" = "도형"
++"Pick text, a picture or a shape to change it here." = "글, 사진, 도형을 고르면 여기서 바꿀 수 있어요."
+ "% of all commits" = "전체 커밋 중 %"
+ "(no longer published)" = "(게시 중단됨)"
+ "({n} warnings: some entries were skipped)" = { other = "(경고 {n}개: 일부 항목을 건너뜀)" }
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 6c48745..bc39348 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -389,7 +389,9 @@ impl FigApp {
+         let embed_canvas = view_only && crate::view_only::canvas(self);
+         // A presentation in a window of its own plays on whatever this window shows.
+         present::show_window(self, &ctx);
+-        if !view_only {
++        // Simple mode has no file tabs, new-file button, notices bell or theme toggle: one file in
++        // the page (`crate::simple`), so the tab bar stays away.
++        if !view_only && !crate::simple::on() {
+             tabs::tab_bar(self, ui);
+         }
+         // Control/window work and this pass's physical tab click may have replaced the owner.
+diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
+index 0fa5bb4..6e4cbca 100644
+--- a/crates/ui-egui/src/panels/right.rs
++++ b/crates/ui-egui/src/panels/right.rs
+@@ -405,6 +405,13 @@ fn design(app: &mut FigApp, ui: &mut Ui) {
+ /// page export section.
+ fn page_section(app: &mut FigApp, ui: &mut Ui, doc: &Document) {
+     let Ok(page) = app.session.page() else { return };
++    // Simple mode has no page colour (#F5F5F5), colour profile or page export: with nothing
++    // picked, say what to pick (`crate::simple`).
++    if crate::simple::on() {
++        let t = Tokens::get(ui.ctx());
++        row(ui, 32.0, |ui| widgets::label(ui, tr("Pick text, a picture or a shape to change it here."), t.text_secondary));
++        return;
++    }
+     let bg = match doc.node(page).map(|n| &n.kind) {
+         Some(NodeKind::Page { background, .. }) => *background,
+         _ => figcraft_color::Color::DEFAULT_PAGE,
+@@ -534,13 +541,26 @@ fn label_hover(resp: egui::Response, named: Option<&Node>, shown: &str, label: &
+ }
+ 
+ /// The header's name: the named component or set, else the selection's type ("Frame", "Frames"),
++/// Simple mode names what you picked in everyday words (글, 도형) instead of the editor's terms.
++/// `None` when the mode is off or the kind keeps its name.
++fn simple_kind_name(kind: &str) -> Option<&'static str> {
++    if !crate::simple::on() {
++        return None;
++    }
++    match kind {
++        "Text" => Some(tr("Simple word: text")),
++        "Rectangle" | "Ellipse" | "Line" | "Polygon" | "Star" | "Arrow" => Some(tr("Simple word: shape")),
++        _ => None,
++    }
++}
++
+ /// else Mixed.
+ fn header_label(doc: &Document, sel: &[NodeId], named: Option<(&Node, Icon)>) -> String {
+     if let Some((n, _)) = named {
+         return n.name.clone();
+     }
+     match common(doc, sel, |n| n.kind.label()) {
+-        Some(l) if sel.len() == 1 => tr(l).to_string(),
++        Some(l) if sel.len() == 1 => simple_kind_name(l).unwrap_or_else(|| tr(l)).to_string(),
+         // The plural ("Frames") is a key of its own.
+         Some(l) => tr(&format!("{l}s")).to_string(),
+         None => tr("Mixed").into(),
