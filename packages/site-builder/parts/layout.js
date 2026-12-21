@@ -63,6 +63,8 @@ function cellWidths(children) {
   if (!children.every((c) => c.k === 'text' && !c.synthetic)) return false;
   const sorted = [...children].sort((a, b) => a.rect.x - b.rect.x);
   if (sorted.length < 2) return false;
+  // 같은 x 에서 시작하는 글이 있으면(위아래로 겹쳐 한 줄로 묶인 제목·설명) 다음 글까지의 거리가 0 이라 칸 폭이 0 이 된다 → 칸 폭 방식을 쓰지 않는다 (T-348: c16 상담 카드 글이 세로로 갈림)
+  if (sorted.some((c, i) => sorted[i + 1] && sorted[i + 1].rect.x - c.rect.x < 2)) return false;
   sorted.forEach((c, i) => {
     const next = sorted[i + 1];
     if (next) c.rect = { ...c.rect, w: next.rect.x - c.rect.x };
@@ -109,8 +111,11 @@ export function toPart(raw, opts = {}) {
 
 function frameNode(raw, opts) {
   // 칸 전체가 링크면(OpenUrl) 안의 같은 글 링크는 뺀다 (한 링크를 두 번 세지 않게)
+  // 안쪽 사진·아이콘·칸이 같은 링크를 또 갖고 있으면 그것도 뺀다: 올릴 때 링크 칸(<a>) 안에 링크 칸이 또 들어가면
+  // 브라우저가 바깥 <a> 를 일찍 닫아 칸 안 내용이 밖으로 흩어진다 (T-348: c02 머리글 알약 안 아이콘, mono 지도, c16 상담 카드 글자 세로)
   const dropSame = (node) => {
     if (raw.href && node.links) node.links = node.links.filter((l) => l.href !== raw.href);
+    if (raw.href && node.href === raw.href) node.href = null;
     (node.kids ?? []).forEach(dropSame);
     return node;
   };
@@ -209,7 +214,10 @@ export function alignOf(children, mode, inner, pad) {
     if (Math.abs(pad[0] - pad[2]) <= TOL && inner.h - ex.h > 2 * TOL) out.main = 'center';
   } else {
     const maxH = Math.max(...items.map((r) => r.h));
-    if (items.every((r) => Math.abs(r.y + r.h / 2 - cy) <= TOL) && inner.h > maxH + 2 * TOL) out.cross = 'center';
+    // 칸 높이가 가장 큰 자식과 같아도(바닥글 큰 연락처처럼 키 큰 칸이 줄 높이를 정함) 키가 다른 자식들이 줄 가운데에 모여 있으면 가운데 맞춤 (T-348)
+    // 좁은 범위만: 세 칸 이상이고 나머지가 가장 큰 칸의 절반 이하일 때 (칸 두 개짜리 줄은 휴대폰에서 세로로 바뀔 때 가운데로 몰려서 그대로 둔다)
+    const mixedH = items.length >= 3 && items.filter((r) => r.h >= maxH - 2 * TOL).length === 1 && items.every((r) => r.h >= maxH - 2 * TOL || r.h <= maxH * 0.5);
+    if (items.every((r) => Math.abs(r.y + r.h / 2 - cy) <= TOL) && (inner.h > maxH + 2 * TOL || mixedH)) out.cross = 'center';
     if (Math.abs(pad[3] - pad[1]) <= TOL && inner.w - ex.w > 2 * TOL) out.main = 'center';
   }
   return out;

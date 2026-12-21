@@ -31,7 +31,8 @@ export function shortLabelNeedsHug(node) {
     const oneLine = (node.h ?? 0) <= lh * 1.6;
     if (!(chars <= 16 && node.sizingH === 'fill' && oneLine)) return false;
   }
-  const est = [...t].reduce((s, c) => s + (/\s/.test(c) ? 0.3 : /[\x00-\x7f]/.test(c) ? 0.55 : 1), 0) * size;
+  // 가운뎃점(·)은 한 글자 폭이 아니라 반 글자도 안 된다 ('강사·커리큘럼' 이 칸보다 길다고 잘못 어림해 감싸기가 되지 않게)
+  const est = [...t].reduce((s, c) => s + (/\s/.test(c) ? 0.3 : c === '\u00b7' ? 0.4 : /[\x00-\x7f]/.test(c) ? 0.55 : 1), 0) * size;
   const w = node.w ?? 0;
   if (chars <= 14 && est > w && est <= w * 2.5) return true;
   if (node.sizingH === 'fill' && w > 0) {
@@ -67,7 +68,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
     if (r) stats.links += 1;
   };
 
-  const place = async (node, parentId, px, py) => {
+  const place = async (node, parentId, px, py, inCellRow = false) => {
     if (node.k === 'frame') {
       const props = { sizingH: node.sizingH ?? 'fixed', sizingV: node.sizingV ?? 'fixed' };
       // 배경이 없으면 채우기를 비운다 (frame.create 는 기본 흰 채우기를 준다)
@@ -85,7 +86,12 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       if (!made?.id) return;
       stats.frames += 1;
       await linkCmd(made.id, node.href, node.name);
-      for (const kid of node.kids ?? []) await place(kid, made.id, kid.x ?? 0, kid.y ?? 0);
+      // 글만 있는 가로 줄(간격 0, 글마다 칸 폭 고정 = 다음 글 자리까지)은 칸 폭이 곧 글 사이 간격이다.
+      // 여기 글을 '글 폭만큼(hug)'으로 바꾸면 간격이 사라져 글이 붙는다 → 칸 폭을 그대로 둔다 (T-348: c05 머리글 메뉴)
+      const kids = node.kids ?? [];
+      const cellRow = node.layout?.mode === 'horizontal' && !node.layout.gap && kids.length > 1
+        && kids.every((k) => k.k === 'text' && k.sizingH === 'fixed' && !k.noSlack);
+      for (const kid of kids) await place(kid, made.id, kid.x ?? 0, kid.y ?? 0, cellRow);
       return made.id;
     }
     if (node.k === 'rect') {
@@ -114,7 +120,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       stats.texts += 1;
       // 고정 폭: 줄이 바뀌는 높이는 글이 정한다 (390 으로 줄이면 자연스럽게 줄바꿈)
       // 한 줄 글은 글 폭만큼(줄 안 바뀜), 칸을 채우는 글은 칸 폭, 여러 줄 글은 줄 폭을 고정하고 높이는 글이 정한다
-      const sizing = node.sizingH === 'hug' || (!node.noSlack && shortLabelNeedsHug(node))
+      const sizing = node.sizingH === 'hug' || (!node.noSlack && !inCellRow && shortLabelNeedsHug(node))
         ? { sizingH: 'hug', textAutoResize: 'widthAndHeight' }
         : node.sizingH === 'fill'
           ? { sizingH: 'fill', textAutoResize: 'height' }

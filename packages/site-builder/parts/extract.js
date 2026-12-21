@@ -159,7 +159,7 @@ export function extractSection(arg) {
     return { fill, stroke, bw, bgImg };
   };
 
-  const build = (el) => {
+  const buildRaw = (el) => {
     // SVG 아이콘: 스크립트 없는 그림이라 파일로 찍어(make-parts 가 굽는다) 사진처럼 넣는다.
     // 웹 올리기는 svg 파일을 받지 않으므로 png 로 바꿔 쓴다.
     if (el.namespaceURI === 'http://www.w3.org/2000/svg' && el.tagName.toLowerCase() === 'svg') {
@@ -238,6 +238,22 @@ export function extractSection(arg) {
     if (!kids.length && !vb.fill && !vb.stroke) return null;
     if (!kids.length) return { k: 'rect', name, rect, fill: vb.fill, stroke: vb.stroke, radius, href: href || null };
     return { k: 'frame', name, rect, fill: vb.fill, stroke: vb.stroke, radius, kids, href: href || null };
+  };
+
+  // 위쪽 줄(border-top)만 있는 칸: 올릴 때 줄이 네 변 테두리로 바뀌어 © 줄·바닥글이 네모 틀에 갇히고 글이 아래로 쏠렸다 (T-348).
+  // 칸의 stroke 를 빼고, 그 줄 굵기만큼의 얇은 사각형을 칸 위에 따로 얹는다(세로로 쌓이는 한 칸 위·아래라 겹치지 않는다).
+  const build = (el) => {
+    const node = buildRaw(el);
+    if (!node || !node.stroke) return node;
+    const cs1 = getComputedStyle(el);
+    const side = (k) => parseFloat(cs1['border' + k + 'Width']) || 0;
+    const bw1 = side('Top');
+    if (!(bw1 > 0) || cs1.borderTopStyle === 'none' || side('Right') > 0 || side('Bottom') > 0 || side('Left') > 0) return node;
+    const r = node.rect;
+    const line = { k: 'rect', name: 'line', rect: { x: r.x, y: r.y, w: r.w, h: bw1 }, fill: node.stroke };
+    if (node.k === 'rect' && !node.fill) return { ...line, href: node.href ?? null };
+    const body = { ...node, stroke: null, rect: { x: r.x, y: r.y + bw1, w: r.w, h: Math.max(1, r.h - bw1) } };
+    return { k: 'frame', name: node.name, rect: r, kids: [line, body], href: null };
   };
 
   const rootRect = box(rootEl);
