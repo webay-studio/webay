@@ -109,8 +109,11 @@ export function toPart(raw, opts = {}) {
 
 function frameNode(raw, opts) {
   // 칸 전체가 링크면(OpenUrl) 안의 같은 글 링크는 뺀다 (한 링크를 두 번 세지 않게)
+  // 안쪽 사진·아이콘·칸이 같은 링크를 또 갖고 있으면 그것도 뺀다: 올릴 때 링크 칸(<a>) 안에 링크 칸이 또 들어가면
+  // 브라우저가 바깥 <a> 를 일찍 닫아 칸 안 내용이 밖으로 흩어진다 (T-348: c02 머리글 알약 안 아이콘, mono 지도, c16 상담 카드 글자 세로)
   const dropSame = (node) => {
     if (raw.href && node.links) node.links = node.links.filter((l) => l.href !== raw.href);
+    if (raw.href && node.href === raw.href) node.href = null;
     (node.kids ?? []).forEach(dropSame);
     return node;
   };
@@ -209,7 +212,9 @@ export function alignOf(children, mode, inner, pad) {
     if (Math.abs(pad[0] - pad[2]) <= TOL && inner.h - ex.h > 2 * TOL) out.main = 'center';
   } else {
     const maxH = Math.max(...items.map((r) => r.h));
-    if (items.every((r) => Math.abs(r.y + r.h / 2 - cy) <= TOL) && inner.h > maxH + 2 * TOL) out.cross = 'center';
+    // 칸 높이가 가장 큰 자식과 같아도(바닥글 큰 연락처처럼 키 큰 칸이 줄 높이를 정함) 키가 다른 자식들이 줄 가운데에 모여 있으면 가운데 맞춤 (T-348)
+    const mixedH = items.some((r) => r.h < maxH - 2 * TOL);
+    if (items.every((r) => Math.abs(r.y + r.h / 2 - cy) <= TOL) && (inner.h > maxH + 2 * TOL || mixedH)) out.cross = 'center';
     if (Math.abs(pad[3] - pad[1]) <= TOL && inner.w - ex.w > 2 * TOL) out.main = 'center';
   }
   return out;

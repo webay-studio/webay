@@ -98,7 +98,7 @@ function foot5(c) {
 const FOOT5_CSS = `/* 푸터 5 고침 (W9): 열제목[] 이 있을 때만. 바탕(대표색·어두움)은 공통 바탕 톤이 색 변수를 뒤집는다 */
 .sec-footer.v5.ft5-heads { padding: clamp(56px, 7vw, 88px) 20px clamp(24px, 3vw, 32px); font-size: .9rem; }
 .sec-footer.v5.ft5-heads:is(.tone-brand, .dark) { border-top: 0; }
-.sec-footer.v5 .ft5-grid { display: grid; grid-template-columns: minmax(0, 4fr) repeat(var(--ft5-n), minmax(0, 2.6fr)); gap: 32px clamp(24px, 4vw, 56px); align-items: start; }
+.sec-footer.v5 .ft5-grid { display: grid; grid-template-columns: minmax(0, 2.2fr) repeat(var(--ft5-n), minmax(0, 3fr)); gap: 32px clamp(24px, 4vw, 56px); align-items: start; } /* 운영시간 '월~금 14:00~22:00 / 토 10:00~18:00' 이 한 줄에 들어가게 정보 열을 넓힘 (T-348) */
 .sec-footer.v5 .ft5-h { margin: 0 0 18px; font-size: var(--label-size); font-weight: 700; letter-spacing: var(--label-tracking); line-height: 1.4; text-transform: uppercase; color: var(--text); }
 .sec-footer.v5 .ft5-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; line-height: 1.6; }
 .sec-footer.v5 .ft5-list a { color: var(--muted); text-decoration: none; transition: color .15s; }
