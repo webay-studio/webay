@@ -62,8 +62,10 @@ const hero19 = (c) => {
 const hero20 = (c) => {
   const ps = photos(c);
   const fs = feats(c, 2);
+  // 양옆 카드 사진: 메인 사진이 하나뿐이면 학원 사진 목록에서 채운다 (빈 어두운 칸이 남지 않게)
+  const spare = list(c.academy.사진).map((p) => ({ src: typeof p === 'string' ? p : p?.그림 ?? '' })).filter((p) => !isBlank(p.src) && p.src !== ps[0]?.src);
   const side = (i, cls) => {
-    const ph = ps[i + 1];
+    const ph = ps[i + 1] ?? spare[i];
     const f = fs[i];
     if (!ph && !f) return '';
     return `<div class="hb20-side ${cls}${ph ? '' : ' no-img'}" aria-hidden="true">${ph ? img({ src: ph.src, alt: '' }, 'hb20-simg') : ''}${f ? `<span>${esc(f.제목)}</span>` : ''}</div>`;

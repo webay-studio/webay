@@ -228,8 +228,8 @@ ${S}.v103 .k103-p p { margin: 0; color: var(--muted); line-height: 1.8; }
 /* 104 */
 ${S}.v104 .k104-top, ${S}.v106 .k106-top, ${S}.v119 .k119-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 ${S}.v104 .k104-top h2 { margin: 0; font-size: 1.5rem; }
-${S}.v104 .k104-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 18px; margin-top: 12px; }
-${S}.v104 .k104-pic { aspect-ratio: 1; margin: 0 0 12px; overflow: hidden; border-radius: calc(var(--radius) + 6px); background: var(--brand-soft); display: grid; place-items: center; }
+${S}.v104 .k104-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 18px; margin-top: 12px; }
+${S}.v104 .k104-pic { aspect-ratio: 4 / 3; margin: 0 0 12px; overflow: hidden; border-radius: calc(var(--radius) + 6px); background: var(--brand-soft); display: grid; place-items: center; }
 ${S}.v104 .k104-pic img { width: 100%; height: 100%; object-fit: cover; }
 ${S}.v104 .k104-pic span { font-size: 2.4rem; font-weight: 800; color: var(--brand-text); }
 ${S}.v104 .k104-chip { display: inline-block; margin-bottom: 6px; padding: 2px 10px; font-size: .72rem; font-weight: 700; color: var(--brand-contrast); background: var(--brand); border-radius: 999px; }
@@ -501,6 +501,8 @@ ${S}.v125 .k125-txt p:not(.k125-for) { margin: 0; color: var(--muted); }
   ${S}.v116 :is(.k116-lab, .k116-bar) { padding: 10px 4px; }
   ${S}.v117 .k117-grid, ${S}.v112 .k112-grid, ${S}.v119 .k119-row, ${S}.v102 .k102-grid, ${S}.v122 .k122-grid, ${S}.v110 .k110-grid { grid-template-columns: minmax(0, 1fr); }
   ${S}.v104 .k104-row, ${S}.v111 .k111-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  ${S}.v104 .k104-row article:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  ${S}.v104 .k104-row article:last-child:nth-child(odd) .k104-pic { aspect-ratio: 2 / 1; }
   ${S}.v119 .k119-arr { display: none; }
   ${S}.v119 .k119-top, ${S}.v104 .k104-top, ${S}.v106 .k106-top { flex-wrap: wrap; }
   ${S}.v121 .k121-board { min-height: 260px; }
