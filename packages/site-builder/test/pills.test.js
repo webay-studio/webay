@@ -1,7 +1,7 @@
 // 알약·뱃지·버튼 보정 (T-339)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fixPills, isChip, staticChip } from '../parts/pills.js';
+import { fixPills, isChip, staticChip, dropRightSpace } from '../parts/pills.js';
 
 const text = (t, extra = {}) => ({ k: 'text', name: t, text: t, w: 12, h: 24, sizingH: 'fill', font: { size: 14.4 }, ...extra });
 const chip = (t, extra = {}) => ({ k: 'frame', name: t, w: 34, h: 34, sizingH: 'fixed', layout: { mode: 'horizontal', gap: 0, pad: [5, 11, 5, 11] }, kids: [text(t)], ...extra });
@@ -71,4 +71,16 @@ test('가로 줄 안의 색 있는 작은 알약은 고정 칸으로 (폰에서 
   assert.equal(c.layout, null);
   assert.equal(c.w, 84);
   assert.equal(c.kids[0].font.align, 'center');
+});
+
+test('줄 오른쪽에 큰 빈 여백이 있는 가로 칸은 그 여백을 없앤다 (instagram.com 낱글자 꺾임)', () => {
+  const sns = { k: 'frame', name: 'cb-sns', w: 802, h: 23, sizingH: 'fill', layout: { mode: 'horizontal', gap: 0, pad: [0, 645, 0, 0] }, kids: [text('블로그', { sizingH: 'fixed', w: 55 }), text('instagram.com', { sizingH: 'fixed', w: 102 })] };
+  assert.equal(dropRightSpace(sns).layout.pad[1], 0);
+  assert.equal(sns.layout.pad[1], 645, '원본은 그대로');
+});
+test('여백이 작거나 가운데 맞춤 글을 채우는 칸은 그대로', () => {
+  const small = { k: 'frame', name: 'r', w: 300, h: 20, sizingH: 'fill', layout: { mode: 'horizontal', gap: 0, pad: [0, 20, 0, 0] }, kids: [text('a')] };
+  assert.equal(dropRightSpace(small), small);
+  const centered = { k: 'frame', name: 'r', w: 300, h: 20, sizingH: 'fill', layout: { mode: 'horizontal', gap: 0, pad: [0, 200, 0, 0] }, kids: [text('가운데', { font: { size: 14, align: 'center' } })] };
+  assert.equal(dropRightSpace(centered), centered);
 });

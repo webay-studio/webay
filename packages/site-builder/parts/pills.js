@@ -82,6 +82,22 @@ export function staticChip(chip) {
 }
 
 /**
+ * 가로 줄 오른쪽에 큰 빈 여백(칸 폭의 45% 이상)을 남겨 둔 칸은 그 여백을 0 으로 한다.
+ * 올리기 뒤 칸이 줄어들 때 줄어드는 건 글 자리뿐이라 'instagram.com'·'★★★★★' 이 낱글자로 꺾인다.
+ * 안의 칸이 줄을 채우는(fill) 가운데·오른쪽 맞춤 글이나 색 칸이면 위치가 바뀌므로 건드리지 않는다.
+ */
+export function dropRightSpace(node) {
+  const L = node.layout;
+  if (!L || L.mode !== 'horizontal' || node.sizingH === 'hug') return node;
+  if (L.align?.main && L.align.main !== 'min') return node;
+  const pr = L.pad?.[1] ?? 0;
+  if (pr < 60 || pr < (node.w ?? 0) * 0.45) return node;
+  const stays = (node.kids ?? []).every((k) => k.sizingH !== 'fill' || (k.k === 'text' && (k.font?.align ?? 'left') === 'left'));
+  if (!stays) return node;
+  return { ...node, layout: { ...L, pad: [L.pad[0], 0, L.pad[2], L.pad[3]] } };
+}
+
+/**
  * 부품 트리를 복사해 보정한다.
  *  - 사진 위처럼 레이아웃 없는 칸에 놓인(절대 배치) 알약·뱃지:
  *      · 오른쪽 끝에 붙어 있으면(폰에서 남는 폭이 모자라 글이 갈린다) 오른쪽 맞춤 줄 하나로 감싸고 알약은 고정 칸으로
@@ -107,6 +123,7 @@ export function fixPills(root) {
     }
     out.kids = (n.kids ?? []).map((k) => walk(k, out));
     shareRow(out);
+    out = dropRightSpace(out);
     // 가로 줄 안의 색·테두리 있는 작은 알약(영상 보기·고2~고3 칩): 폰에서 줄 폭 100% 로 늘어나지 않게 고정 칸으로
     if (out.layout?.mode === 'horizontal') {
       out.kids = out.kids.map((k) => (k.k === 'frame' && k.sizingH === 'fixed' && (k.fill || k.stroke) && (k.w ?? 0) <= 140 && (k.h ?? 0) <= 60 && isChip(k) ? staticChip(k) : k));
