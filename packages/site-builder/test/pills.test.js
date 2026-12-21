@@ -61,3 +61,14 @@ test('staticChip: 세로로 쌓인 두 줄 글은 위에서부터 차례로 놓�
   assert.equal(out.layout, null);
   assert.deepEqual(out.kids.map((k) => [k.x, k.y]), [[19, 15], [19, 43]]);
 });
+
+test('가로 줄 안의 색 있는 작은 알약은 고정 칸으로 (폰에서 줄 폭 100% 로 늘지 않게)', () => {
+  const play = chip('영상 보기', { w: 84, h: 36, fill: '#fff', layout: { mode: 'horizontal', gap: 0, pad: [6, 12, 6, 12], align: { main: 'center', cross: 'center' } } });
+  const rect = { k: 'rect', name: 'i', w: 56, h: 56, sizingH: 'fixed' };
+  const row = { k: 'frame', name: 'bx-play', w: 152, h: 56, sizingH: 'fixed', layout: { mode: 'horizontal', gap: 12, pad: [0, 0, 0, 0] }, kids: [rect, play] };
+  const out = fixPills({ k: 'frame', name: 'root', w: 700, h: 500, layout: { mode: 'vertical', gap: 0, pad: [0, 0, 0, 0] }, kids: [row] });
+  const c = out.kids[0].kids[1];
+  assert.equal(c.layout, null);
+  assert.equal(c.w, 84);
+  assert.equal(c.kids[0].font.align, 'center');
+});

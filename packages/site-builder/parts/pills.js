@@ -107,6 +107,10 @@ export function fixPills(root) {
     }
     out.kids = (n.kids ?? []).map((k) => walk(k, out));
     shareRow(out);
+    // 가로 줄 안의 색·테두리 있는 작은 알약(영상 보기·고2~고3 칩): 폰에서 줄 폭 100% 로 늘어나지 않게 고정 칸으로
+    if (out.layout?.mode === 'horizontal') {
+      out.kids = out.kids.map((k) => (k.k === 'frame' && k.sizingH === 'fixed' && (k.fill || k.stroke) && (k.w ?? 0) <= 140 && (k.h ?? 0) <= 60 && isChip(k) ? staticChip(k) : k));
+    }
     return out;
   };
   return walk(root, null);
