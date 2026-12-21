@@ -176,6 +176,9 @@ export function extractSection(arg) {
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') counts.skipped += 1;
       return null;
     }
+    // 닫힌 서랍(details) 안의 내용(전체 메뉴 패널 등)은 화면에 안 보이는데, 크롬은 레이아웃 박스를 남겨 둔다.
+    // 그대로 부품에 넣으면 데스크톱 머리글 안에 세로 기둥으로 찌그러져 나온다 (T-338). 세 줄 단추(summary)만 남긴다.
+    if (el.parentElement?.closest('details:not([open])') && !el.closest('summary')) return null;
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return null;
     const rect = box(el);
