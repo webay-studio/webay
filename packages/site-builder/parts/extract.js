@@ -193,7 +193,8 @@ export function extractSection(arg) {
     let bgPhoto = null;
     if (vb.bgImg && /url\(/.test(vb.bgImg)) {
       counts.images += 1;
-      const src = (vb.bgImg.match(/url\(["']?([^"')]+)/) || [])[1] || '';
+      const rawSrc = (vb.bgImg.match(/url\(["']?([^"')]+)/) || [])[1] || '';
+      const src = rawSrc.includes('/images/') ? 'images/' + rawSrc.split('/images/').pop() : rawSrc;
       bgPhoto = { k: 'image', name: 'background photo', rect, src, href, radius: parseFloat(cs.borderTopLeftRadius) || 0 };
       if (!el.textContent.trim() && !el.querySelector('img, svg')) return bgPhoto;
     }
