@@ -612,7 +612,7 @@ const bk102 = (c) => {
 
 const BK_CSS = `/* 교재 101~102 (T-139) */
 ${B}.v101 .p18-b101 { position: relative; padding-top: clamp(24px, 4vw, 48px); }
-${B}.v101 .p18-b101::before { content: ''; position: absolute; z-index: 0; left: 50%; top: 0; width: min(100%, 720px); aspect-ratio: 2 / 1; transform: translateX(-50%); border-radius: 0 0 999px 999px; background: var(--brand-soft); }
+${B}.v101 .p18-b101::before { content: ''; position: absolute; z-index: 0; left: 0; right: 0; margin: 0 auto; top: 0; width: min(100%, 720px); aspect-ratio: 2 / 1; border-radius: 0 0 999px 999px; background: var(--brand-soft); }
 ${B}.v101 .p18-b101 > * { position: relative; z-index: 1; }
 ${B}.v101 .sec-head { text-align: center; }
 ${B}.v101 .p18-b101-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; }

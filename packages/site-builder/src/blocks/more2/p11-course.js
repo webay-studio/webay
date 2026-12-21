@@ -122,7 +122,8 @@ const k114 = (c) => {
   const its = items(c);
   const n = Math.max(its.length, 1);
   const stops = its.map((_, i) => `color-mix(in srgb, var(--brand) ${100 - (i % 4) * 18}%, var(--brand-contrast)) ${(i * 100) / n}% ${((i + 1) * 100) / n}%`).join(', ');
-  const marks = its.map((s, i) => { const a = ((i + 0.5) / n) * 360; return `<span class="k114-mark" style="transform: rotate(${a.toFixed(1)}deg) translateY(-38cqi) rotate(${(-a).toFixed(1)}deg)">${esc(step(s, i))}</span>`; }).join('');
+  // 번호 자리는 원 둘레에 %로 놓는다 (T-327: cqi 변환은 일부 브라우저에서 안 먹혀 번호가 전부 가운데에 겹쳤다)
+  const marks = its.map((s, i) => { const r = ((((i + 0.5) / n) * 360) * Math.PI) / 180; return `<span class="k114-mark" style="left: ${(50 + 38 * Math.sin(r)).toFixed(2)}%; top: ${(50 - 38 * Math.cos(r)).toFixed(2)}%">${esc(step(s, i))}</span>`; }).join('');
   return c.wrap(`<div class="k114-band"><div class="sec-head k-center">${label(c)}${title(c)}${intro(c)}</div><div class="k114-wrap"><div class="k114-ring"><div class="k114-pie" style="background: conic-gradient(${stops})">${marks}</div><div class="k114-hole"><b>${its.length}단계</b>${span(its[0]?.대상 && its.at(-1)?.대상 ? `${its[0].대상} → ${its.at(-1).대상}` : '', 'k114-range')}</div></div><ol class="k114-legend">${its.map((s, i) => `<li><span class="k114-no">${esc(step(s, i))}</span><div><b>${esc(s.제목)}</b>${span(s.대상, 'k114-for')}${p_(s.글)}</div></li>`).join('')}</ol></div></div>`);
 };
 

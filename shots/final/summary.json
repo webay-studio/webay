@@ -1,0 +1,404 @@
+{
+ "widths": [
+  1440,
+  390
+ ],
+ "parts": 1115,
+ "kinds": [
+  {
+   "kind": "header",
+   "label": "머리글",
+   "total": 90,
+   "broken": {
+    "390": 2,
+    "1440": 2
+   },
+   "anyBroken": 2,
+   "problems": {
+    "no-photo": {
+     "390": 2,
+     "1440": 2
+    }
+   }
+  },
+  {
+   "kind": "hero",
+   "label": "첫 화면",
+   "total": 119,
+   "broken": {
+    "390": 10,
+    "1440": 7
+   },
+   "anyBroken": 10,
+   "problems": {
+    "overlap": {
+     "390": 0,
+     "1440": 1
+    },
+    "clip": {
+     "390": 3,
+     "1440": 3
+    },
+    "overflow-x": {
+     "390": 5,
+     "1440": 1
+    },
+    "out-of-frame": {
+     "390": 5,
+     "1440": 1
+    },
+    "no-photo": {
+     "390": 2,
+     "1440": 2
+    }
+   }
+  },
+  {
+   "kind": "intro",
+   "label": "소개",
+   "total": 97,
+   "broken": {
+    "390": 1,
+    "1440": 1
+   },
+   "anyBroken": 1,
+   "problems": {
+    "no-photo": {
+     "390": 1,
+     "1440": 1
+    }
+   }
+  },
+  {
+   "kind": "features",
+   "label": "특장점",
+   "total": 75,
+   "broken": {
+    "390": 0,
+    "1440": 0
+   },
+   "anyBroken": 0,
+   "problems": {}
+  },
+  {
+   "kind": "curriculum",
+   "label": "과정·안내",
+   "total": 148,
+   "broken": {
+    "390": 1,
+    "1440": 0
+   },
+   "anyBroken": 1,
+   "problems": {
+    "clip": {
+     "390": 1,
+     "1440": 0
+    }
+   }
+  },
+  {
+   "kind": "results",
+   "label": "합격 실적",
+   "total": 72,
+   "broken": {
+    "390": 1,
+    "1440": 0
+   },
+   "anyBroken": 1,
+   "problems": {
+    "clip": {
+     "390": 1,
+     "1440": 0
+    }
+   }
+  },
+  {
+   "kind": "reviews",
+   "label": "후기",
+   "total": 34,
+   "broken": {
+    "390": 1,
+    "1440": 0
+   },
+   "anyBroken": 1,
+   "problems": {
+    "overflow-x": {
+     "390": 1,
+     "1440": 0
+    },
+    "out-of-frame": {
+     "390": 1,
+     "1440": 0
+    }
+   }
+  },
+  {
+   "kind": "gallery",
+   "label": "갤러리·영상",
+   "total": 83,
+   "broken": {
+    "390": 0,
+    "1440": 0
+   },
+   "anyBroken": 0,
+   "problems": {}
+  },
+  {
+   "kind": "resources",
+   "label": "자료실",
+   "total": 21,
+   "broken": {
+    "390": 0,
+    "1440": 0
+   },
+   "anyBroken": 0,
+   "problems": {}
+  },
+  {
+   "kind": "notice",
+   "label": "공지",
+   "total": 83,
+   "broken": {
+    "390": 19,
+    "1440": 19
+   },
+   "anyBroken": 19,
+   "problems": {
+    "zero-height": {
+     "390": 19,
+     "1440": 19
+    },
+    "overflow-x": {
+     "390": 1,
+     "1440": 0
+    },
+    "out-of-frame": {
+     "390": 1,
+     "1440": 0
+    },
+    "no-photo": {
+     "390": 2,
+     "1440": 2
+    }
+   }
+  },
+  {
+   "kind": "contact",
+   "label": "문의",
+   "total": 114,
+   "broken": {
+    "390": 0,
+    "1440": 0
+   },
+   "anyBroken": 0,
+   "problems": {}
+  },
+  {
+   "kind": "location",
+   "label": "찾아오기",
+   "total": 38,
+   "broken": {
+    "390": 0,
+    "1440": 0
+   },
+   "anyBroken": 0,
+   "problems": {}
+  },
+  {
+   "kind": "faq",
+   "label": "자주 묻는 질문",
+   "total": 18,
+   "broken": {
+    "390": 0,
+    "1440": 0
+   },
+   "anyBroken": 0,
+   "problems": {}
+  },
+  {
+   "kind": "steps",
+   "label": "절차",
+   "total": 2,
+   "broken": {
+    "390": 0,
+    "1440": 0
+   },
+   "anyBroken": 0,
+   "problems": {}
+  },
+  {
+   "kind": "band",
+   "label": "띠",
+   "total": 46,
+   "broken": {
+    "390": 2,
+    "1440": 0
+   },
+   "anyBroken": 2,
+   "problems": {
+    "overflow-x": {
+     "390": 2,
+     "1440": 0
+    },
+    "out-of-frame": {
+     "390": 2,
+     "1440": 0
+    }
+   }
+  },
+  {
+   "kind": "shortcut",
+   "label": "바로가기",
+   "total": 5,
+   "broken": {
+    "390": 0,
+    "1440": 0
+   },
+   "anyBroken": 0,
+   "problems": {}
+  },
+  {
+   "kind": "footer",
+   "label": "바닥글",
+   "total": 50,
+   "broken": {
+    "390": 4,
+    "1440": 3
+   },
+   "anyBroken": 4,
+   "problems": {
+    "clip": {
+     "390": 2,
+     "1440": 1
+    },
+    "no-photo": {
+     "390": 2,
+     "1440": 2
+    }
+   }
+  },
+  {
+   "kind": "basic",
+   "label": "기본 요소",
+   "total": 20,
+   "broken": {
+    "390": 0,
+    "1440": 0
+   },
+   "anyBroken": 0,
+   "problems": {}
+  }
+ ],
+ "contact": [
+  "contact/header-1440-01.png",
+  "contact/header-1440-02.png",
+  "contact/header-1440-03.png",
+  "contact/header-1440-04.png",
+  "contact/hero-1440-01.png",
+  "contact/hero-1440-02.png",
+  "contact/hero-1440-03.png",
+  "contact/hero-1440-04.png",
+  "contact/hero-1440-05.png",
+  "contact/intro-1440-01.png",
+  "contact/intro-1440-02.png",
+  "contact/intro-1440-03.png",
+  "contact/intro-1440-04.png",
+  "contact/intro-1440-05.png",
+  "contact/features-1440-01.png",
+  "contact/features-1440-02.png",
+  "contact/features-1440-03.png",
+  "contact/features-1440-04.png",
+  "contact/curriculum-1440-01.png",
+  "contact/curriculum-1440-02.png",
+  "contact/curriculum-1440-03.png",
+  "contact/curriculum-1440-04.png",
+  "contact/curriculum-1440-05.png",
+  "contact/curriculum-1440-06.png",
+  "contact/curriculum-1440-07.png",
+  "contact/results-1440-01.png",
+  "contact/results-1440-02.png",
+  "contact/results-1440-03.png",
+  "contact/reviews-1440-01.png",
+  "contact/reviews-1440-02.png",
+  "contact/gallery-1440-01.png",
+  "contact/gallery-1440-02.png",
+  "contact/gallery-1440-03.png",
+  "contact/gallery-1440-04.png",
+  "contact/resources-1440-01.png",
+  "contact/notice-1440-01.png",
+  "contact/notice-1440-02.png",
+  "contact/notice-1440-03.png",
+  "contact/notice-1440-04.png",
+  "contact/contact-1440-01.png",
+  "contact/contact-1440-02.png",
+  "contact/contact-1440-03.png",
+  "contact/contact-1440-04.png",
+  "contact/contact-1440-05.png",
+  "contact/location-1440-01.png",
+  "contact/location-1440-02.png",
+  "contact/faq-1440-01.png",
+  "contact/steps-1440-01.png",
+  "contact/band-1440-01.png",
+  "contact/band-1440-02.png",
+  "contact/shortcut-1440-01.png",
+  "contact/footer-1440-01.png",
+  "contact/footer-1440-02.png",
+  "contact/footer-1440-03.png",
+  "contact/basic-1440-01.png",
+  "contact/header-390-01.png",
+  "contact/header-390-02.png",
+  "contact/header-390-03.png",
+  "contact/header-390-04.png",
+  "contact/hero-390-01.png",
+  "contact/hero-390-02.png",
+  "contact/hero-390-03.png",
+  "contact/hero-390-04.png",
+  "contact/hero-390-05.png",
+  "contact/intro-390-01.png",
+  "contact/intro-390-02.png",
+  "contact/intro-390-03.png",
+  "contact/intro-390-04.png",
+  "contact/intro-390-05.png",
+  "contact/features-390-01.png",
+  "contact/features-390-02.png",
+  "contact/features-390-03.png",
+  "contact/features-390-04.png",
+  "contact/curriculum-390-01.png",
+  "contact/curriculum-390-02.png",
+  "contact/curriculum-390-03.png",
+  "contact/curriculum-390-04.png",
+  "contact/curriculum-390-05.png",
+  "contact/curriculum-390-06.png",
+  "contact/curriculum-390-07.png",
+  "contact/results-390-01.png",
+  "contact/results-390-02.png",
+  "contact/results-390-03.png",
+  "contact/reviews-390-01.png",
+  "contact/reviews-390-02.png",
+  "contact/gallery-390-01.png",
+  "contact/gallery-390-02.png",
+  "contact/gallery-390-03.png",
+  "contact/gallery-390-04.png",
+  "contact/resources-390-01.png",
+  "contact/notice-390-01.png",
+  "contact/notice-390-02.png",
+  "contact/notice-390-03.png",
+  "contact/notice-390-04.png",
+  "contact/contact-390-01.png",
+  "contact/contact-390-02.png",
+  "contact/contact-390-03.png",
+  "contact/contact-390-04.png",
+  "contact/contact-390-05.png",
+  "contact/location-390-01.png",
+  "contact/location-390-02.png",
+  "contact/faq-390-01.png",
+  "contact/steps-390-01.png",
+  "contact/band-390-01.png",
+  "contact/band-390-02.png",
+  "contact/shortcut-390-01.png",
+  "contact/footer-390-01.png",
+  "contact/footer-390-02.png",
+  "contact/footer-390-03.png",
+  "contact/basic-390-01.png"
+ ]
+}

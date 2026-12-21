@@ -171,6 +171,8 @@ export const 자료실 = {
       params: { cols: 3, card: 'plain', align: 'left', bg: 'plain' }, body: (c) => `${head(c)}<div class="bd-grid">${posts(c.props).map((n) => `<article class="tc">${postLink(n, `<time>${esc(n.날짜 ?? '')}</time><h4>${esc(n.제목)}</h4>`)}</article>`).join('')}</div>` }),
   ],
   css: `.sec-board time { color: var(--muted); font-size: .88rem; white-space: nowrap; }
+.sec-board .pin-tag { display: inline-block; vertical-align: middle; }
+@media (max-width: 760px) { .sec-board .pin-tag, .sec-board .clip { display: inline-block; vertical-align: middle; white-space: nowrap; } .sec-board .clip { margin-left: 6px; } }
 .sec-board .bd-list { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--text); }
 .sec-board .bd-list li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
 .sec-board .bd-list a, .sec-board .bd-cards a { text-decoration: none; display: contents; }

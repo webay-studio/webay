@@ -44,8 +44,11 @@ async function designItems() {
 
 async function legacyItems() {
   const list = await readJson(join(BUILDER, 'parts/legacy-index.json'));
+  // T-305: 고칠 수 없어 뺀 부품(legacy-exclude.json)은 목록에 넣지 않는다
+  const excluded = new Set((await readJson(join(HERE, 'legacy-exclude.json')).catch(() => [])).map((x) => x.id));
   const out = [];
   for (const e of list) {
+    if (excluded.has(e.id)) continue;
     const preview = e.preview;
     out.push({
       id: e.id,

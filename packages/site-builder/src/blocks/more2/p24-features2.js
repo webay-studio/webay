@@ -123,14 +123,14 @@ const t419 = (c) => c.wrap(`<div class="p24-t419">${head(c)}<ol>${sItems(c).slic
 // ───────── CSS ─────────
 const F_CSS = `/* 특장점 401~410 (T-194) */
 ${fv(401)} .f24-401 ol { list-style: none; margin: 32px 0 0; padding: 0; max-width: 880px; }
-${fv(401)} .f24-401 li { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 16px; padding: 22px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+${fv(401)} .f24-401 li { display: grid; grid-template-columns: minmax(72px, max-content) minmax(0, 1fr); gap: 16px; padding: 22px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
 ${fv(401)} .f24-no { font-weight: 800; color: var(--accent-text, var(--brand-text, var(--brand))); font-size: 1.1rem; }
 ${fv(401)} .f24-401 h3 { font-size: 1.15rem; }
 ${fv(401)} .f24-401 p { margin: 6px 0 0; opacity: .85; }
 ${fv(401)} .f24-btn { display: inline-flex; margin-top: 24px; font-weight: 700; color: inherit; text-decoration: none; }
 ${fv(402)} .f24-402 ul { list-style: none; margin: 32px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 12px; }
 ${fv(402)} .f24-402 li { display: grid; justify-items: center; align-content: start; gap: 6px; padding: 20px 10px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); text-align: center; min-width: 0; }
-${fv(402)} .f24-402-ic { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--brand-soft); color: var(--brand-text); font-weight: 800; }
+${fv(402)} .f24-402-ic { display: grid; place-items: center; min-width: 48px; height: 48px; padding: 0 10px; box-sizing: border-box; white-space: nowrap; border-radius: 999px; background: var(--brand-soft); color: var(--brand-text); font-weight: 800; }
 ${fv(402)} .f24-402 b { font-size: .98rem; overflow-wrap: anywhere; }
 ${fv(402)} .f24-402 p { margin: 0; font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
 ${fv(403)} .f24-403 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 16px; margin-top: 32px; }

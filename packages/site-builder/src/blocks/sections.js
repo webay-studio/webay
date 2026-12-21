@@ -363,7 +363,8 @@ export const 상담신청 = {
       usage: 4, source: srcOf(186, 4),
     },
   ],
-  css: `.sec-consult.v1 { background: var(--brand-soft); padding-top: 28px; padding-bottom: 28px; }
+  css: `@media (max-width: 760px) { .sec-consult.v9 .cs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+.sec-consult.v1 { background: var(--brand-soft); padding-top: 28px; padding-bottom: 28px; }
 .sec-consult.v1 .sec-inner { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; justify-content: space-between; }
 .sec-consult.v1 .cs-copy strong { display: block; font-size: 1.3rem; }
 .sec-consult .cs-btns { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
@@ -461,7 +462,9 @@ export const 공지소식 = {
       html: (ctx) => ctx.wrap(`${noticeHead(ctx)}<div class="nt-five">${noticeItems(ctx.props).slice(0, 5).map((n) => `<div class="nt-tile">${noticeLink(n, `<time>${esc(n.날짜 ?? '')}</time>${noticeTag(n)}${noticeTitle(n)}`)}</div>`).join('')}</div>`),
     },
   ],
-  css: `.sec-notice .nt-list { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--text); }
+  css: `.sec-notice .pin-tag { display: inline-block; vertical-align: middle; }
+@media (max-width: 760px) { .sec-notice .gn-t { white-space: normal !important; overflow: visible !important; } }
+.sec-notice .nt-list { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--text); }
 .sec-notice .nt-list li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 4px; border-bottom: 1px solid var(--line); }
 .sec-notice .nt-list a, .sec-notice .nt-card a { text-decoration: none; display: contents; }
 .sec-notice time { color: var(--muted); font-size: .88rem; white-space: nowrap; }
