@@ -18,6 +18,7 @@ export default {
     { type: '상단메뉴', variant: 17, props: { 버튼글자: '상담 신청', 버튼링크: '#consult' } },
     { type: '메인배너', variant: 216 },
     { type: '갤러리', variant: 2 },
+    { type: '후기', variant: 2, props: { 제목: '수강생 이야기' } },
     { type: '푸터', variant: 20 },
   ],
 };
