@@ -200,7 +200,7 @@ export const 푸터 = {
 
 // ───────── 메인 배너 ─────────
 const bannerTexts = (ctx, big) => `${ctx.atom('제목', 1, { 글: ctx.props.제목 })}${isBlank(ctx.props.본문) ? '' : ctx.atom('본문', 1, { 글: ctx.props.본문 })}${isBlank(ctx.props.버튼글자) ? '' : ctx.atom('버튼', big ? 1 : 1, { 글자: ctx.props.버튼글자, 링크: ctx.props.버튼링크 })}`;
-const heroBgStyle = (img) => (img ? ` style="background-image:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)),url('${esc(safeUrl(img))}')"` : '');
+const heroBgStyle = (img) => (img ? ` style="background-image:linear-gradient(rgba(0,0,0,.62),rgba(0,0,0,.62)),url('${esc(safeUrl(img))}')"` : '');
 const heroTiles = (ctx, n) => asList(ctx.academy.특징).slice(0, n).map((f) => {
   const t = typeof f === 'string' ? { 제목: f } : f;
   return `<div class="hero-tile"><strong>${esc(t.제목 ?? '')}</strong>${isBlank(t.글) ? '' : `<span>${esc(t.글)}</span>`}</div>`;
@@ -219,7 +219,7 @@ export const 메인배너 = {
       id: 1, name: '큰 사진 배경',
       html: (ctx) => {
         const img = firstPhoto(ctx.props.사진);
-        const bg = img ? ` style="background-image:linear-gradient(rgba(0,0,0,.45),rgba(0,0,0,.45)),url('${esc(safeUrl(img))}')"` : '';
+        const bg = img ? ` style="background-image:linear-gradient(rgba(0,0,0,.62),rgba(0,0,0,.62)),url('${esc(safeUrl(img))}')"` : '';
         return ctx.wrap(`<div class="hero-copy">${bannerTexts(ctx, true)}</div>`, `${img ? 'has-img' : ''}`, bg);
       },
     },
@@ -302,6 +302,7 @@ export const 메인배너 = {
 .sec-hero.v8 { background: var(--brand) center/cover; background-size: cover; min-height: 380px; display: flex; align-items: center; }
 .sec-hero.v8 .hero-box { background: var(--surface); color: var(--text); max-width: 560px; margin: 0 auto; padding: 36px 40px; border-radius: var(--radius); box-shadow: var(--shadow); text-align: center; }
 .sec-hero.v8 .hero-box .a-title, .sec-hero.v8 .hero-box .a-text { color: var(--text); margin-left: auto; margin-right: auto; }
+@media (max-width: 560px) { .sec-hero.v8 .hero-box { padding: 28px 18px; } .sec-hero.v8 .hero-box .a-title { font-size: clamp(25px, 7.2vw, 34px); word-break: keep-all; overflow-wrap: normal; } }
 .sec-hero.v9, .sec-hero.v10 { position: relative; overflow: hidden; }
 .sec-hero.v9 .sec-inner, .sec-hero.v10 .sec-inner { position: relative; }`,
 };

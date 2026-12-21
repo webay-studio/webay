@@ -259,7 +259,7 @@ function map2(c) {
   const a = c.academy;
   const link = isBlank(p.지도링크) ? mapLink(a.주소) : p.지도링크;
   const map = isBlank(p.지도그림)
-    ? `<a class="mp2-map" href="${esc(safeUrl(link))}" rel="noopener" aria-label="지도에서 위치 보기"><span class="mp2-grid" aria-hidden="true"></span><span class="mp2-pin">${ICON.pin}</span></a>`
+    ? `<a class="mp2-map" href="${esc(safeUrl(link))}" rel="noopener" aria-label="지도에서 위치 보기"><span class="mp2-pin">${ICON.pin}</span></a>`
     : `<a class="mp2-map" href="${esc(safeUrl(link))}" rel="noopener"><img src="${esc(safeUrl(p.지도그림))}" alt="약도" loading="lazy"></a>`;
   const card = `<div class="mp2-card"><span class="mp2-ic">${ICON.pin}</span><div class="mp2-body">${isBlank(a.이름) ? '' : `<p class="mp2-name">${esc(a.이름)}</p>`}${isBlank(a.주소) ? '' : `<p class="mp2-addr">${esc(a.주소)}</p>`}${isBlank(p.교통) ? '' : `<p class="mp2-badge">${esc(p.교통)}</p>`}<p class="mp2-meta">${[isBlank(a.전화) ? '' : `<a href="${esc(telHref(a.전화))}">${esc(a.전화)}</a>`, isBlank(a.운영시간) ? '' : `<span>${esc(a.운영시간)}</span>`].filter(Boolean).join('')}</p><a class="mp2-link" href="${esc(safeUrl(link))}" rel="noopener">지도에서 보기${arrow(link)}</a></div></div>`;
   return c.wrap(`<div class="mp2-side">${w6Head(c)}<div class="mp2-right">${map}${card}</div></div>`, 'mp2-left');
@@ -268,10 +268,9 @@ const MAP2_CSS = `/* 지도 2 배치 제목왼쪽 (W6) */
 .sec-map .mp2-side { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 6vw, 96px); align-items: start; }
 .sec-map .mp2-side .sec-head { margin-bottom: 0; }
 .sec-map .mp2-right { display: grid; gap: 16px; }
-.sec-map .mp2-map { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); border: var(--card-line); background: var(--brand-soft); }
+.sec-map .mp2-map { display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius); border: var(--card-line); background: var(--brand-soft); }
 .sec-map .mp2-map img { width: 100%; height: 100%; object-fit: cover; }
-.sec-map .mp2-grid { position: absolute; inset: 0; opacity: .55; background-image: linear-gradient(var(--surface) 2px, transparent 2px), linear-gradient(90deg, var(--surface) 2px, transparent 2px), linear-gradient(35deg, transparent 46%, var(--surface) 46%, var(--surface) 54%, transparent 54%); background-size: 64px 64px, 64px 64px, 100% 100%; }
-.sec-map .mp2-pin { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -60%); display: inline-flex; padding: 10px; border-radius: 50%; background: var(--brand); color: var(--brand-contrast); font-size: 1.4rem; box-shadow: var(--shadow); }
+.sec-map .mp2-pin { display: inline-flex; padding: 10px; border-radius: 50%; background: var(--brand); color: var(--brand-contrast); font-size: 1.4rem; box-shadow: var(--shadow); }
 .sec-map .mp2-card { display: flex; gap: 14px; padding: 24px 26px; background: var(--surface); border: var(--card-line); border-radius: var(--radius); box-shadow: var(--shadow); }
 .sec-map .mp2-ic { display: inline-flex; color: var(--brand-text); font-size: 1.2rem; padding-top: 2px; }
 .sec-map .mp2-body { min-width: 0; }
