@@ -102,6 +102,62 @@ test('글 링크와 칸 링크를 부품에 남긴다', () => {
   assert.equal(c.links, 2);
 });
 
+test('링크 칸 안의 사진·아이콘이 같은 링크를 또 가지면 뺀다 (<a> 안의 <a> 가 올린 뒤 칸을 흩어 버린다, T-348)', () => {
+  const icon = { k: 'image', name: 'icon', rect: box(10, 10, 20, 20), src: 'images/icon-1.png', href: 'tel:021234567' };
+  const circle = { k: 'frame', name: 'qic', rect: box(0, 0, 44, 44), fill: '#E7EAF0', kids: [icon] };
+  const card = { k: 'frame', name: 'qi', rect: box(0, 0, 78, 65), href: 'tel:021234567', kids: [circle, text(0, 50, 51, 14, '전화 상담')] };
+  const part = sectionPart({ k: 'frame', name: 's', rect: box(0, 0, 200, 100), kids: [card] }, '링크', { width: 200 });
+  const qi = part.kids[0];
+  assert.equal(qi.href, 'tel:021234567');
+  const img = qi.kids[0].kids[0];
+  assert.equal(img.k, 'image');
+  assert.equal(img.href, null);
+  // 다른 링크는 그대로
+  const other = { ...icon, href: 'https://example.com' };
+  const card2 = { ...card, kids: [{ ...circle, kids: [other] }, text(0, 50, 51, 14, '전화 상담')] };
+  const part2 = sectionPart({ k: 'frame', name: 's', rect: box(0, 0, 200, 100), kids: [card2] }, '링크', { width: 200 });
+  assert.equal(part2.kids[0].kids[0].kids[0].href, 'https://example.com');
+});
+
+test('키가 다른 칸들이 줄 가운데에 모여 있으면, 가장 큰 칸이 줄 높이를 정해도 가운데 맞춤 (바닥글 큰 연락처)', () => {
+  const root = { k: 'frame', name: 'row', rect: box(0, 0, 900, 200), kids: [
+    { k: 'rect', name: 'logo', rect: box(0, 80, 100, 40), fill: '#111111' },
+    { k: 'rect', name: 'info', rect: box(300, 70, 200, 60), fill: '#222222' },
+    { k: 'rect', name: 'right', rect: box(700, 0, 200, 200), fill: '#333333' },
+  ] };
+  const part = sectionPart(root, '줄', { width: 900 });
+  assert.equal(part.layout.mode, 'horizontal');
+  assert.equal(part.layout.align.cross, 'center');
+  // 위쪽에 맞춘 줄은 그대로 min
+  const top = { k: 'frame', name: 'row', rect: box(0, 0, 900, 200), kids: [
+    { k: 'rect', name: 'a', rect: box(0, 0, 100, 40), fill: '#111111' },
+    { k: 'rect', name: 'b', rect: box(300, 0, 200, 200), fill: '#222222' },
+  ] };
+  assert.equal(sectionPart(top, '줄', { width: 900 }).layout.align.cross, 'min');
+  // 칸 두 개짜리(텍스트 칸 + 사진 같은)는 휴대폰에서 세로로 바뀌어도 왼쪽에 남도록 그대로 min
+  const two = { k: 'frame', name: 'row', rect: box(0, 0, 900, 200), kids: [
+    { k: 'rect', name: 'a', rect: box(0, 80, 100, 40), fill: '#111111' },
+    { k: 'rect', name: 'b', rect: box(300, 0, 200, 200), fill: '#222222' },
+  ] };
+  assert.equal(sectionPart(two, '줄', { width: 900 }).layout.align.cross, 'min');
+});
+
+test('insertPart: 글만 있는 가로 줄(간격 0, 칸 폭 고정)의 글은 글 폭(hug)으로 바꾸지 않는다 — 글 사이 간격이 사라진다 (T-348 c05 메뉴)', async () => {
+  const cell = (x, t, w) => ({ k: 'text', name: t, rect: box(x, 0, w, 27), text: t, font: { size: 16, weight: 600, color: '#111111', lh: 27, ls: 0, align: 'left' }, links: [] });
+  const root = { k: 'frame', name: 'menu', rect: box(0, 0, 600, 27), kids: [cell(0, '강사·커리큘럼', 108), cell(108, '시간표·수강료', 108), cell(216, '공지·자료실', 74)] };
+  const part = sectionPart(root, '메뉴', { width: 600 });
+  assert.equal(part.layout.gap, 0);
+  const sized = [];
+  let n = 0;
+  const exec = async (cmd, params) => {
+    if (cmd === 'node.set' && params.props?.sizingH) sized.push(params.props.sizingH);
+    return { id: ++n };
+  };
+  await insertPart(exec, part, { parent: 1 });
+  assert.deepEqual(sized.filter((x) => x === 'fixed' || x === 'hug').length, 3);
+  assert.ok(!sized.includes('hug'), `글이 hug 로 바뀌었다: ${sized}`);
+});
+
 test('insertPart: 명령 순서와 실패 기록 (가짜 figcraft)', async () => {
   const calls = [];
   let n = 0;
