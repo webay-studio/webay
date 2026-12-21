@@ -1,7 +1,7 @@
 // 머리글 휴대폰 보정 (T-346)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fixHeader, mergeMenuRow, freeze, isStaticable, isFold } from '../parts/header.js';
+import { fixHeader, mergeMenuRow, freeze, isStaticable, isFold, dedupeLinks } from '../parts/header.js';
 
 const text = (t, w, extra = {}) => ({ k: 'text', name: t, text: t, w, h: 21, sizingH: 'fixed', sizingV: 'hug', font: { size: 12.5, lh: 21.25, align: 'left' }, ...extra });
 const frame = (name, w, h, layout, kids, extra = {}) => ({ k: 'frame', name, w, h, sizingH: 'hug', sizingV: 'hug', layout, kids, ...extra });
@@ -132,4 +132,23 @@ test('이웃 칸 묶기: 폭 360 넘는 줄의 좁은 이웃끼리 한 묶음으
   assert.equal(b.kids[0].layout, null);
   assert.equal(b.kids[0].w, 209 + 16 + 89);
   assert.equal(b.layout.gap, 16);
+});
+
+test('링크 칸 안의 겹친 링크(칸·사진·글)는 뺀다 (<a> 안의 <a> 로 칸이 쏟아지는 것 방지)', () => {
+  const icon = { k: 'image', name: 'icon', w: 20, h: 20, sizingH: 'fixed', sizingV: 'fixed', href: 'tel:02' };
+  const tile = frame('n5-qi', 78, 65, col(6), [frame('n5-qic', 44, 44, row(), [icon], { href: 'tel:02' }), text('전화 상담', 51, { links: [{ start: 0, end: 5, href: 'tel:02' }] })], { href: 'tel:02' });
+  const out = dedupeLinks(tile);
+  assert.equal(out.href, 'tel:02', '바깥 링크는 그대로');
+  assert.equal(out.kids[0].href, null);
+  assert.equal(out.kids[0].kids[0].href, null);
+  assert.deepEqual(out.kids[1].links, []);
+  assert.equal(tile.kids[0].href, 'tel:02', '원본은 그대로');
+});
+
+test('freeze: 왼쪽 글은 15% 여유를 두되 옆 칸 자리(x)는 그대로', () => {
+  const small = frame('nx-end', 241, 33, row(22), [text('카카오톡 상담', 95, { sizingH: 'hug' }), frame('nx-tel', 124, 33, row(), [text('02-123-4567', 124, { h: 33, font: { size: 19.2, lh: 32.64, align: 'left' } })])]);
+  const f = freeze(small);
+  assert.equal(f.kids[1].x, 117);
+  assert.equal(f.kids[1].kids[0].w, Math.ceil(124 * 1.15));
+  assert.equal(f.kids[1].kids[0].noSlack, true);
 });

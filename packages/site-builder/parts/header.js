@@ -31,6 +31,22 @@ export function pathTo(node, pred) {
 }
 const has = (node, pred) => pathTo(node, pred) != null;
 
+// ───────── 0) 겹친 링크 빼기 ─────────
+const hasHref = (u) => typeof u === 'string' && u.trim() !== '';
+/**
+ * 링크 칸 안의 칸·사진·글 링크를 뺀다. 올리기는 링크를 <a> 로 쓰는데, <a> 안에 <a> 가 겹치면 브라우저가 바깥 <a> 를 일찍 닫아
+ * 안쪽 칸들이 밖으로 쏟아진다 (c02 아이콘 칸 셋이 한 자리에 겹침). 바깥 링크가 안쪽을 이미 덮으므로 눌러서 가는 곳은 같다.
+ */
+export function dedupeLinks(n, inLink = false) {
+  const linked = inLink || hasHref(n.href);
+  const kids = (n.kids ?? []).map((k) => dedupeLinks(k, linked));
+  let out = n;
+  if (inLink && hasHref(n.href)) out = { ...out, href: null };
+  if (inLink && n.k === 'text' && (n.links ?? []).length) out = { ...out, links: [] };
+  if (kids.some((k, i) => k !== (n.kids ?? [])[i])) out = { ...out, kids };
+  return out;
+}
+
 // ───────── 1) 장식 ☰ 단추 빼기 ─────────
 const onlyBurger = (n) => isBurger(n) || (n.k === 'frame' && (n.kids ?? []).length === 1 && onlyBurger(n.kids[0]));
 function dropBurgers(n) {
@@ -156,8 +172,12 @@ export function freeze(n) {
     at += mainOf(k) + gap;
     const body = k.k === 'frame' ? freeze(k) : k;
     const next = { ...body, x: Math.round(x), y: Math.round(y), sizingH: 'fixed', sizingV: k.k === 'text' ? (k.sizingV ?? 'hug') : 'fixed' };
-    // 가운데·오른쪽 맞춤 글은 칸 폭 그대로(여유 없이), 왼쪽 글은 기본 여유(6%)를 둔다
-    if (k.k === 'text' && (k.font?.align ?? 'left') !== 'left') next.noSlack = true;
+    if (k.k === 'text') {
+      // 가운데·오른쪽 맞춤 글은 칸 폭 그대로. 왼쪽 글은 15% 여유를 준다(올린 페이지 글꼴이 조금 넓어도 '02-123-/4567' 처럼 안 꺾이게).
+      // 옆 칸 자리는 굳힌 x 로 정해지므로 글 상자가 넓어져도 자리는 그대로다.
+      if ((k.font?.align ?? 'left') !== 'left') next.noSlack = true;
+      else { next.w = Math.ceil((k.w ?? 0) * 1.15); next.noSlack = true; }
+    }
     return next;
   });
   const { canHug, ...rest } = n;
@@ -224,7 +244,7 @@ function stabilize(root) {
  */
 export function fixHeader(root) {
   if (!root || root.k !== 'frame' || root.name !== '상단메뉴') return root;
-  let out = root;
+  let out = dedupeLinks(root);
   if (has(out, isFold)) {
     out = dropBurgers(out);
     out = mergeMenuRow(out);
