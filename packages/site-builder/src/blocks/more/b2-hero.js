@@ -255,6 +255,7 @@ const CSS = `/* B2 공용: 라벨·버튼 줄·배경 사진·어두운/대표�
 .sec-hero.v33 { min-height: 400px; display: flex; align-items: center; background-color: var(--dark-bg); }
 .sec-hero.v33 .sec-inner { width: 100%; }
 .sec-hero.v33::before { content: ''; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--dark-bg) 62%, transparent); }
+@media (max-width: 720px) { .sec-hero.v33::before { background: color-mix(in srgb, var(--dark-bg) 78%, transparent); } }
 .sec-hero.v33 .b33-in { text-align: center; }
 .sec-hero.v33 .bx-copy { max-width: 760px; margin: 0 auto; }
 .sec-hero.v33 .a-text { margin-left: auto; margin-right: auto; }

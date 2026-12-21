@@ -126,7 +126,7 @@ function hero12(ctx) {
   if (word) { const w = esc(word); const at = title.indexOf(w); if (at >= 0) title = `${title.slice(0, at)}<span class="hero-grad">${w}</span>${title.slice(at + w.length)}`; }
   const label = isBlank(p.라벨) ? '' : `<p class="hero-pill"><span class="dot" aria-hidden="true"></span>${esc(text(p.라벨).replace(/\s*\|\s*/g, ' · '))}</p>`;
   const link2 = isBlank(p.버튼2글자) ? '' : `<a class="hero-tlink" href="${esc(safeUrl(p.버튼2링크 || '#'))}">${esc(p.버튼2글자)}${arrowSpan(p.버튼2링크 || '#')}</a>`;
-  return ctx.wrap(`<span class="hero-glow" aria-hidden="true"></span><div class="hero-copy">${label}<h1 class="hero-h">${title}</h1>${isBlank(p.본문) ? '' : `<p class="hero-text">${esc(p.본문).replace(/\r?\n/g, '<br>')}</p>`}<div class="hero-btns">${btn('fill pill', p.버튼글자, p.버튼링크)}${link2}</div></div>`);
+  return ctx.wrap(`<div class="hero-copy">${label}<h1 class="hero-h">${title}</h1>${isBlank(p.본문) ? '' : `<p class="hero-text">${esc(p.본문).replace(/\r?\n/g, '<br>')}</p>`}<div class="hero-btns">${btn('fill pill', p.버튼글자, p.버튼링크)}${link2}</div></div>`);
 }
 
 // ───────── 메인배너 13: 왼쪽 큰 제목(사진 없음) + 알림 pill + 점 목록 ─────────
@@ -184,7 +184,7 @@ const HERO_CSS = `/* 메인배너 11·12·13 공통 (W1) */
 }
 /* 12: 가운데 1단, 위아래 여백 160, 제목 72, 강조 단어 그라데이션, 채운 pill + 글자 링크 */
 .sec-hero.v12 { position: relative; overflow: hidden; text-align: center; padding-top: clamp(96px, 12vw, 160px); padding-bottom: clamp(96px, 12vw, 160px); }
-.sec-hero.v12 .hero-glow { position: absolute; left: 50%; top: 42%; width: min(900px, 120vw); aspect-ratio: 2 / 1; transform: translate(-50%, -50%); background: radial-gradient(closest-side, color-mix(in srgb, var(--brand) 16%, transparent), transparent); pointer-events: none; }
+.sec-hero.v12::before { content: ''; position: absolute; left: 50%; top: 42%; width: min(900px, 120vw); aspect-ratio: 2 / 1; transform: translate(-50%, -50%); background: radial-gradient(closest-side, color-mix(in srgb, var(--brand) 16%, transparent), transparent); pointer-events: none; }
 .sec-hero.v12 .sec-inner { position: relative; }
 .sec-hero.v12 .hero-copy { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; }
 .sec-hero.v12 .hero-pill { display: inline-flex; align-items: center; gap: 10px; margin: 0 0 32px; padding: 7px 16px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--brand) 35%, transparent); background: color-mix(in srgb, var(--brand) 8%, transparent); font-size: 13px; font-weight: 600; letter-spacing: .06em; color: var(--text); }
@@ -206,6 +206,7 @@ const HERO_CSS = `/* 메인배너 11·12·13 공통 (W1) */
 .sec-hero.v13.huge .hero-copy { max-width: 1040px; }
 .sec-hero.v13.huge .hero-h { font-size: clamp(48px, 8.4vw, 80px); font-weight: 800; line-height: 1.12; letter-spacing: -0.04em; }
 .sec-hero.v13 .hero-dot { display: inline-block; width: .2em; height: .2em; margin-left: .06em; border-radius: 50%; background: var(--brand-2); vertical-align: baseline; }
+@media (max-width: 560px) { .sec-hero.v13.huge .hero-h { font-size: clamp(32px, 8.6vw, 44px); } }
 .sec-hero.v13.huge .a-btn.fill { box-shadow: 0 10px 24px color-mix(in srgb, var(--brand) 22%, transparent); }
 /* 13 색면(props.색면 = '보조색'): 첫 화면 전체를 밝은 보조색 면으로, 아래 가운데가 내려온 V 끝선(근거 캡처 b2f30bf8d675).
    글은 검정 계열(--face-ink), 흐린 글도 검정 78%. 채움 버튼은 검정 + 보조색 글, 테두리 버튼은 검정 선·글. 점은 검정으로 바꾼다. */

@@ -254,6 +254,7 @@ ${S(21)} .hb21-card:hover .hb21-img { filter: brightness(.95); }
 /* 22 사진 전면 + 아래 가운데 글 */
 ${S(22)} { display: flex; align-items: flex-end; min-height: 560px; text-align: center; background: var(--dark-bg); }
 ${S(22)}.hb-has-img { background: linear-gradient(0deg, color-mix(in srgb, var(--dark-bg) 82%, transparent) 0%, color-mix(in srgb, var(--dark-bg) 35%, transparent) 45%, transparent 75%), var(--hb-img) center / cover; }
+@media (max-width: 720px) { ${S(22)}.hb-has-img { background: linear-gradient(0deg, color-mix(in srgb, var(--dark-bg) 86%, transparent) 0%, color-mix(in srgb, var(--dark-bg) 74%, transparent) 55%, color-mix(in srgb, var(--dark-bg) 62%, transparent) 100%), var(--hb-img) center / cover; } }
 ${S(22)}.hb-no-img { min-height: 420px; background: linear-gradient(160deg, var(--brand), color-mix(in srgb, var(--brand) 60%, var(--dark-bg))); }
 ${S(22)} .sec-inner { width: 100%; }
 ${S(22)} .hb-copy { max-width: 760px; margin: 0 auto; }
