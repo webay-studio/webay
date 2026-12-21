@@ -238,5 +238,6 @@ export function sectionPart(raw, name, opts = {}) {
   // 세로 머리글의 로고 줄(a-logo 하나를 감싼 줄)도 여백 없이 가운데 맞춤으로 둔다: 같은 자리(줄 폭의 가운데)에 놓이고,
   // 휴대폰에서는 줄이 세로로 바뀌어 로고가 왼쪽 가장자리(원본 x)에 붙는다. 여백을 두면 휴대폰에서 20px 더 들어갔다 (T-283).
   if (opts.header) zeroLogoRowPad(root);
-  return { ...root, sizingH: 'fill', sizingV: 'hug', name };
+  // 겹친 자식을 절대 배치로 둔 섹션(사진 배경 위 글 등)은 자동 배치가 없어 감싸기(hug)가 안 된다 → 높이를 고정한다
+  return { ...root, sizingH: 'fill', sizingV: root.layout ? 'hug' : 'fixed', name };
 }
