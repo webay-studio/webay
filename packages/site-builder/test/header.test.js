@@ -66,15 +66,23 @@ test('로고 줄에 다른 칸(알약·링크)이 같이 있으면 합치지 않
   assert.equal(mergeMenuRow(root), root);
 });
 
-test('freeze: 가로 칸의 자식을 잰 크기·정렬대로 x/y 에 놓고 레이아웃을 없앤다', () => {
-  const tel = frame('nx-tel', 130, 21, row(0), [text('상담전화', 46, { h: 18 }), text('02-123-4567', 84)]);
+test('freeze: 가로 칸의 자식을 잰 크기·정렬대로 x/y 에 놓고 레이아웃을 없앤다 (모양 없는 묶음 칸은 풀어 바로 놓는다)', () => {
+  const tel = frame('nx-tel', 130, 21, row(0), [text('상담전화', 46, { h: 18 }), text('02-123-4567', 84)], { href: 'tel:02' });
   const small = frame('nx-small', 221, 21, row(16), [tel, text('카카오톡 상담', 75)]);
   const f = freeze(small);
   assert.equal(f.layout, null);
   assert.equal(f.sizingH, 'fixed');
-  assert.deepEqual(f.kids.map((k) => [k.x, k.y]), [[0, 0], [146, 0]]);
-  assert.deepEqual(f.kids[0].kids.map((k) => [k.x, k.y]), [[0, 0], [46, 0]]);
+  assert.deepEqual(f.kids.map((k) => [k.name, k.x, k.y]), [['상담전화', 0, 0], ['02-123-4567', 46, 0], ['카카오톡 상담', 146, 0]]);
+  assert.deepEqual(f.kids[1].links, [{ start: 0, end: 11, href: 'tel:02' }], '칸의 링크는 풀린 글로');
   assert.equal(small.layout.mode, 'horizontal', '원본은 그대로');
+});
+
+test('freeze: 배경·테두리가 있는 안쪽 칸은 칸으로 남긴다', () => {
+  const chip = frame('chip', 60, 30, row(0, [4, 8, 4, 8]), [text('블', 20)], { fill: '#eee' });
+  const f = freeze(frame('s', 100, 30, row(10), [chip, text('인', 20)]));
+  assert.equal(f.kids[0].name, 'chip');
+  assert.equal(f.kids[0].layout, null);
+  assert.deepEqual([f.kids[0].kids[0].x, f.kids[0].kids[0].y], [8, 4]);
 });
 
 test('freeze: 가운데 맞춤 칸은 가운데에 놓는다', () => {
@@ -149,6 +157,6 @@ test('freeze: 왼쪽 글은 15% 여유를 두되 옆 칸 자리(x)는 그대로'
   const small = frame('nx-end', 241, 33, row(22), [text('카카오톡 상담', 95, { sizingH: 'hug' }), frame('nx-tel', 124, 33, row(), [text('02-123-4567', 124, { h: 33, font: { size: 19.2, lh: 32.64, align: 'left' } })])]);
   const f = freeze(small);
   assert.equal(f.kids[1].x, 117);
-  assert.equal(f.kids[1].kids[0].w, Math.ceil(124 * 1.15));
-  assert.equal(f.kids[1].kids[0].noSlack, true);
+  assert.equal(f.kids[1].w, Math.ceil(124 * 1.15));
+  assert.equal(f.kids[1].noSlack, true);
 });

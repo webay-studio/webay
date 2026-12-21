@@ -163,7 +163,8 @@ export function freeze(n) {
   const mainAlign = L.align?.main ?? 'min';
   let at = (horizontal ? pl : pt) + (mainAlign === 'center' ? free / 2 : mainAlign === 'max' ? free : 0);
   const crossAlign = L.align?.cross ?? 'min';
-  const out = kids.map((k) => {
+  const out = [];
+  for (const k of kids) {
     const cs = (horizontal ? k.h : k.w) ?? 0;
     const cfree = Math.max(0, innerCross - cs);
     const cross = (horizontal ? pt : pl) + (crossAlign === 'center' ? cfree / 2 : crossAlign === 'max' ? cfree : 0);
@@ -171,6 +172,19 @@ export function freeze(n) {
     const y = horizontal ? cross : at;
     at += mainOf(k) + gap;
     const body = k.k === 'frame' ? freeze(k) : k;
+    // 모양(배경·테두리·모서리)이 없는 묶음 칸은 풀어서 자식을 바로 놓는다: 올린 페이지는 글 상자를 부모 칸 폭까지로 묶어(max-width:100%)
+    // 부모가 글 폭만큼 좁으면 글이 '02-123-/4567' 처럼 꺾인다. 칸의 링크는 풀린 자식에게 옮긴다.
+    if (k.k === 'frame' && !k.fill && !k.stroke && !k.radius && body.kids?.length) {
+      for (const c of body.kids) {
+        const moved = { ...c, x: c.x + Math.round(x), y: c.y + Math.round(y) };
+        if (hasHref(k.href)) {
+          if (c.k === 'text') moved.links = [{ start: 0, end: String(c.text ?? '').length, href: k.href }];
+          else if (!hasHref(c.href)) moved.href = k.href;
+        }
+        out.push(moved);
+      }
+      continue;
+    }
     const next = { ...body, x: Math.round(x), y: Math.round(y), sizingH: 'fixed', sizingV: k.k === 'text' ? (k.sizingV ?? 'hug') : 'fixed' };
     if (k.k === 'text') {
       // 가운데·오른쪽 맞춤 글은 칸 폭 그대로. 왼쪽 글은 15% 여유를 준다(올린 페이지 글꼴이 조금 넓어도 '02-123-/4567' 처럼 안 꺾이게).
@@ -178,8 +192,8 @@ export function freeze(n) {
       if ((k.font?.align ?? 'left') !== 'left') next.noSlack = true;
       else { next.w = Math.ceil((k.w ?? 0) * 1.15); next.noSlack = true; }
     }
-    return next;
-  });
+    out.push(next);
+  }
   const { canHug, ...rest } = n;
   return { ...rest, layout: null, sizingH: 'fixed', sizingV: 'fixed', kids: out };
 }
