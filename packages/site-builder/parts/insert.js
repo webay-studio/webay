@@ -106,12 +106,12 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       stats.texts += 1;
       // 고정 폭: 줄이 바뀌는 높이는 글이 정한다 (390 으로 줄이면 자연스럽게 줄바꿈)
       // 한 줄 글은 글 폭만큼(줄 안 바뀜), 칸을 채우는 글은 칸 폭, 여러 줄 글은 줄 폭을 고정하고 높이는 글이 정한다
-      const sizing = node.sizingH === 'hug' || shortLabelNeedsHug(node)
+      const sizing = node.sizingH === 'hug' || (!node.noSlack && shortLabelNeedsHug(node))
         ? { sizingH: 'hug', textAutoResize: 'widthAndHeight' }
         : node.sizingH === 'fill'
           ? { sizingH: 'fill', textAutoResize: 'height' }
           // 칸 폭에 살짝 여유(6%)를 둬서 브라우저 글꼴 폭 차이로 긴 글 단어가 줄 끝에서 쪼개지지 않게 한다
-          : { sizingH: 'fixed', width: Math.ceil(node.w * 1.06), textAutoResize: 'height' };
+          : { sizingH: 'fixed', width: node.noSlack ? node.w : Math.ceil(node.w * 1.06), textAutoResize: 'height' };
       await run('node.set', { id: made.id, props: sizing }, node.name);
       for (const l of node.links ?? []) {
         if (!hasHref(l.href)) continue;

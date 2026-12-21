@@ -1,7 +1,7 @@
 // 알약·뱃지·버튼 보정 (T-339)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fixPills, isChip } from '../parts/pills.js';
+import { fixPills, isChip, staticChip } from '../parts/pills.js';
 
 const text = (t, extra = {}) => ({ k: 'text', name: t, text: t, w: 12, h: 24, sizingH: 'fill', font: { size: 14.4 }, ...extra });
 const chip = (t, extra = {}) => ({ k: 'frame', name: t, w: 34, h: 34, sizingH: 'fixed', layout: { mode: 'horizontal', gap: 0, pad: [5, 11, 5, 11] }, kids: [text(t)], ...extra });
@@ -25,17 +25,39 @@ test('줄에 여유가 크면 알약 폭은 그대로', () => {
   assert.deepEqual(out.kids[0].kids.map((k) => k.sizingH), ['fixed', 'fixed']);
 });
 
-test('사진 위 절대 배치 뱃지는 글 폭에 맞춰 늘고 준다', () => {
-  const fig = { k: 'frame', name: 'figure', w: 670, h: 407, sizingH: 'fixed', layout: null, kids: [{ ...chip('1 / 5', { w: 46, h: 25, x: 600, y: 10 }) }] };
+test('사진 위 절대 배치 뱃지(왼쪽에 여유 있음)는 글 폭에 맞춰 늘고 준다', () => {
+  const fig = { k: 'frame', name: 'figure', w: 670, h: 407, sizingH: 'fixed', layout: null, kids: [{ ...chip('1 / 5', { w: 46, h: 25, x: 40, y: 10 }) }] };
   const out = fixPills({ k: 'frame', name: 'root', w: 700, h: 500, layout: { mode: 'vertical', gap: 0, pad: [0, 0, 0, 0] }, kids: [fig] });
   const c = out.kids[0].kids[0];
   assert.equal(c.sizingH, 'hug');
   assert.equal(c.kids[0].sizingH, 'hug');
-  assert.equal(c.x, 600);
+  assert.equal(c.x, 40);
+});
+
+test('오른쪽 끝에 붙은 뱃지는 오른쪽 맞춤 줄 + 레이아웃 없는 고정 알약으로 (폰에서 글 안 갈림)', () => {
+  const fig = { k: 'frame', name: 'figure', w: 670, h: 407, sizingH: 'fixed', layout: null, kids: [{ ...chip('1 / 5', { w: 46, h: 25, x: 612, y: 12, layout: { mode: 'horizontal', gap: 0, pad: [2, 10, 2, 10], align: { main: 'center', cross: 'center' } } }) }] };
+  const out = fixPills({ k: 'frame', name: 'root', w: 700, h: 500, layout: { mode: 'vertical', gap: 0, pad: [0, 0, 0, 0] }, kids: [fig] });
+  const row = out.kids[0].kids[0];
+  assert.equal(row.name, '뱃지 줄');
+  assert.equal(row.y, 12);
+  assert.equal(row.layout.pad[1], 12);
+  assert.equal(row.layout.align.main, 'max');
+  const c = row.kids[0];
+  assert.equal(c.layout, null);
+  assert.equal(c.w, 46);
+  assert.equal(c.kids[0].w, 46);
+  assert.equal(c.kids[0].font.align, 'center');
 });
 
 test('머리글 메뉴(fold-…) 안은 건드리지 않는다', () => {
   const dots = { k: 'frame', name: 'fold-x', w: 102, h: 42, sizingH: 'fixed', layout: { mode: 'horizontal', gap: 0, pad: [0, 0, 0, 0] }, kids: [chip('블'), chip('인'), chip('카')] };
   const out = fixPills({ k: 'frame', name: 'root', w: 500, h: 50, layout: { mode: 'vertical', gap: 0, pad: [0, 0, 0, 0] }, kids: [dots] });
   assert.equal(out.kids[0], dots);
+});
+
+test('staticChip: 세로로 쌓인 두 줄 글은 위에서부터 차례로 놓는다', () => {
+  const memo = { k: 'frame', name: 'memo', w: 132, h: 77, layout: { mode: 'vertical', gap: 2, pad: [15, 19, 15, 19] }, kids: [text('수업 방식', { w: 94, h: 26 }), text('소수 정원', { w: 80, h: 22 })] };
+  const out = staticChip(memo);
+  assert.equal(out.layout, null);
+  assert.deepEqual(out.kids.map((k) => [k.x, k.y]), [[19, 15], [19, 43]]);
 });

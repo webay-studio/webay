@@ -55,8 +55,37 @@ function shareRow(node) {
 const hugTexts = (n) => (n.k === 'text' ? { ...n, sizingH: 'hug' } : { ...n, kids: (n.kids ?? []).map(hugTexts) });
 
 /**
+ * 글만 있는 칸(알약)을 '레이아웃 없는 고정 칸'으로 바꾼다. 올리기는 레이아웃 없는 칸의 px 폭을 그대로 두므로
+ * (자동 배치 칸은 폰에서 폭이 100%·% 로 바뀐다) 폰에서도 알약 폭이 줄지 않는다.
+ * 글은 칸 안에 놓고(가운데 맞춤이면 칸 폭 전체, 아니면 왼쪽 여백부터), 높이는 칸 높이에서 가운데로 잡는다.
+ * 글 한 줄 또는 세로로 쌓인 여러 줄 글만 바꾼다. 그 밖의 칸은 그대로 돌려준다.
+ */
+export function staticChip(chip) {
+  const L = chip.layout;
+  const kids = chip.kids ?? [];
+  if (!L || !kids.length || !kids.every((k) => k.k === 'text')) return chip;
+  if (L.mode === 'horizontal' && kids.length > 1) return chip;
+  const [pt, pr, pb, pl] = L.pad ?? [0, 0, 0, 0];
+  const gap = L.gap ?? 0;
+  const stackH = kids.reduce((s, k) => s + (k.h ?? 0), 0) + gap * (kids.length - 1);
+  let y = L.mode === 'vertical' && L.align?.main !== 'center' ? pt : Math.max(0, (chip.h - stackH) / 2);
+  if (L.mode === 'horizontal') y = L.align?.cross === 'min' || !L.align?.cross ? pt : Math.max(0, (chip.h - (kids[0].h ?? 0)) / 2);
+  const out = [];
+  for (const k of kids) {
+    const center = (k.font?.align ?? 'left') === 'center' || L.align?.main === 'center' || L.align?.cross === 'center' && L.mode === 'vertical';
+    const left = center ? 0 : pl;
+    const width = center ? chip.w : Math.max(k.w ?? 0, chip.w - pl);
+    out.push({ ...k, x: left, y: Math.round(y), w: width, sizingH: 'fixed', sizingV: 'fixed', font: { ...k.font, align: center ? 'center' : (k.font?.align ?? 'left') }, noSlack: true });
+    y += (k.h ?? 0) + gap;
+  }
+  return { ...chip, layout: null, sizingH: 'fixed', sizingV: 'fixed', kids: out };
+}
+
+/**
  * 부품 트리를 복사해 보정한다.
- *  - 사진 위처럼 레이아웃 없는 칸에 놓인(절대 배치) 알약·뱃지는 글 폭에 맞춰 늘고 준다(hug)
+ *  - 사진 위처럼 레이아웃 없는 칸에 놓인(절대 배치) 알약·뱃지:
+ *      · 오른쪽 끝에 붙어 있으면(폰에서 남는 폭이 모자라 글이 갈린다) 오른쪽 맞춤 줄 하나로 감싸고 알약은 고정 칸으로
+ *      · 아니면 글 폭에 맞춰 늘고 준다(hug)
  *  - 같은 폭 알약 칸이 줄을 꽉 채운 가로 줄은 칸들이 줄을 나눠 갖는다(fill)
  */
 export function fixPills(root) {
@@ -64,8 +93,17 @@ export function fixPills(root) {
     if (n.k !== 'frame' || SKIP(n)) return n;
     let out = { ...n };
     if (n.layout && parent && !parent.layout && isChip(n)) {
-      out = { ...hugTexts(n), sizingH: 'hug', sizingV: 'hug' };
-      return out;
+      const room = (parent.w ?? 0) - (n.x ?? 0);
+      const st = room < (n.w ?? 0) * 2.2 && (parent.w ?? 0) > 0 ? staticChip(n) : n;
+      if (st !== n) {
+        const rightPad = Math.max(0, (parent.w ?? 0) - (n.x ?? 0) - (n.w ?? 0));
+        return {
+          k: 'frame', name: '뱃지 줄', x: 0, y: n.y ?? 0, w: parent.w, h: n.h, sizingH: 'fixed', sizingV: 'hug',
+          layout: { mode: 'horizontal', gap: 0, pad: [0, rightPad, 0, 0], align: { main: 'max', cross: 'max' } },
+          kids: [{ ...st, x: 0, y: 0 }],
+        };
+      }
+      return { ...hugTexts(n), sizingH: 'hug', sizingV: 'hug' };
     }
     out.kids = (n.kids ?? []).map((k) => walk(k, out));
     shareRow(out);
