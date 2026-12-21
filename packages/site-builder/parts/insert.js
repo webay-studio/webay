@@ -6,6 +6,7 @@
 // 명령 하나가 실패해도 나머지는 계속 넣고, 실패 목록을 돌려준다.
 
 import { fixPills } from './pills.js';
+import { fixHeader } from './header.js';
 
 const FONT = 'Pretendard';
 
@@ -135,7 +136,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
     }
   };
 
-  const rootId = await place(fixPills({ ...part, k: 'frame' }), parent, x, y);
+  const rootId = await place(fixPills(fixHeader({ ...part, k: 'frame' })), parent, x, y);
   // index 가 있으면 페이지 틀 안에서 그 자리로 옮긴다 (끌어 놓기: 놓은 높이에 맞는 섹션 사이). 없으면 맨 끝.
   if (index != null && rootId) await run('node.reparent', { ids: [rootId], parent, index }, part.name);
   return { stats, failures, id: rootId ?? null };
