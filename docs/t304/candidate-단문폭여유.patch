@@ -1,0 +1,16 @@
+diff --git a/packages/site-builder/parts/layout.js b/packages/site-builder/parts/layout.js
+index 9df0069b..c0392853 100644
+--- a/packages/site-builder/parts/layout.js
++++ b/packages/site-builder/parts/layout.js
+@@ -149,6 +149,11 @@ function frameNode(raw, opts) {
+     }
+     const part = toPart(c, opts);
+     part.sizingH = sizeH(c, part, mode, innerW);
++    // 한 줄 글 칸은 올리기 때 글꼴 폭이 조금 넓어져 줄이 바뀌곤 한다 ("전화 상담 02-123-|4567"). 칸 폭에 6% 여유를 둔다 (T-330 과 같은 규칙, T-339)
++    if (part.k === 'text' && isSingleLine(c) && part.sizingH !== 'hug') {
++      part.w = r1(Math.ceil(c.rect.w * 1.06));
++      part.sizingH = 'fixed';
++    }
+     delete part.canHug;
+     if (part.k === 'frame' && part.layout) part.sizingV = 'hug';
+     if (part.k === 'text') part.sizingV = 'hug';
