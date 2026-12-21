@@ -27,3 +27,14 @@ test('fill 짧은 글: 칸에 여유가 크면 그대로 (가운데 맞춤 제�
 test('고정(fixed) 폭 글은 글 폭에 가까워도 그대로 둔다 (머리글 메뉴 칸)', () => {
   assert.equal(shortLabelNeedsHug({ text: '학원 소개', w: 80, sizingH: 'fixed', font: { size: 16 } }), false);
 });
+
+// T-345: 바닥글 '전화 상담 02-123-4567' 버튼 글(15자)이 14자 한도에 걸려 칸에 갇혀 꺾였다
+test('fill 한 줄 버튼 글 15~16자: 칸이 글 폭과 거의 같으면 한 줄로 (전화 상담 02-123-4567)', () => {
+  assert.equal(shortLabelNeedsHug({ text: '전화 상담 02-123-4567', w: 150, h: 17, sizingH: 'fill', font: { size: 14.4 } }), true);
+});
+test('fill 15자 넘는 글·두 줄 글·넓은 글은 칸 폭을 지킨다', () => {
+  assert.equal(shortLabelNeedsHug({ text: '전화 상담 02-123-4567 (평일 오후)', w: 250, h: 17, sizingH: 'fill', font: { size: 14.4 } }), false);
+  assert.equal(shortLabelNeedsHug({ text: '전화 상담 02-123-4567', w: 150, h: 40, sizingH: 'fill', font: { size: 14.4 } }), false);
+  assert.equal(shortLabelNeedsHug({ text: '전화 상담 02-123-4567', w: 150, h: 17, sizingH: 'fixed', font: { size: 14.4 } }), false);
+  assert.equal(shortLabelNeedsHug({ text: '가나다라마바사아자차카타파하하', w: 300, h: 40, sizingH: 'fill', font: { size: 32 } }), false);
+});

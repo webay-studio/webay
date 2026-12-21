@@ -84,3 +84,38 @@ test('여백이 작거나 가운데 맞춤 글을 채우는 칸은 그대로', (
   const centered = { k: 'frame', name: 'r', w: 300, h: 20, sizingH: 'fill', layout: { mode: 'horizontal', gap: 0, pad: [0, 200, 0, 0] }, kids: [text('가운데', { font: { size: 14, align: 'center' } })] };
   assert.equal(dropRightSpace(centered), centered);
 });
+
+// T-345: 바닥글 정보줄 (상호·주소·전화·운영시간) — 글마다 6% 여유를 두면 줄 폭을 넘겨 운영시간이 꺾인다
+import { absorbTextSlack, slackWidth } from '../parts/pills.js';
+const cell = (t, w) => ({ k: 'text', name: t, text: t, w, h: 24, sizingH: 'fixed', font: { size: 14.4 } });
+const infoRow = (padR, kids) => ({ k: 'frame', name: 'cb-info', w: 860, h: 24, sizingH: 'fill', layout: { mode: 'horizontal', gap: 0, pad: [0, padR, 0, 0], align: { main: 'min', cross: 'min' } }, kids });
+
+test('정보줄: 오른쪽 여백을 비워 6% 여유가 줄 폭 안에 들게 한다', () => {
+  const kids = [cell('상호 새봄학원', 100), cell('주소 서울시 가나구 다라로 12, 3층', 222), cell('전화 02-123-4567', 130), cell('운영시간 월~금 14:00~22:00 / 토 10:00~18:00', 287)];
+  const row = infoRow(121, kids);
+  const out = fixPills({ k: 'frame', name: 'root', w: 1240, h: 60, layout: { mode: 'vertical', gap: 0, pad: [0, 0, 0, 0] }, kids: [row] }).kids[0];
+  assert.equal(out.layout.pad[1], 0);
+  assert.deepEqual(out.kids.map((k) => k.sizingH), ['fixed', 'fixed', 'fixed', 'fixed']);
+  assert.equal(row.layout.pad[1], 121, '원본 트리는 바꾸지 않는다');
+});
+
+test('정보줄: 그래도 줄 폭이 모자라면 마지막 글을 줄바꿈 없는 한 줄(hug)로 둔다', () => {
+  const kids = [cell('상호 새봄학원', 100), cell('주소 서울시 가나구 다라로 12, 3층', 222), cell('전화 02-123-4567', 130), cell('운영시간 월~금 14:00~22:00 / 토 10:00~18:00', 287)];
+  const row = { ...infoRow(8, kids), w: 760 };
+  const out = absorbTextSlack(row);
+  assert.deepEqual(out.kids.map((k) => k.sizingH), ['fixed', 'fixed', 'fixed', 'hug']);
+  assert.equal(out.layout.pad[1], 0);
+});
+
+test('정보줄: 가운데 맞춤 줄은 양쪽 여백을 비운다 (c48)', () => {
+  const kids = [cell('가', 100), cell('나', 100)];
+  const mid = infoRow(50, kids); mid.layout.align.main = 'center'; mid.layout.pad = [0, 50, 0, 50];
+  assert.deepEqual(absorbTextSlack(mid).layout.pad, [0, 0, 0, 0]);
+});
+
+test('정보줄: 오른쪽 여백이 없는 줄·글 아닌 칸이 섞인 줄은 그대로', () => {
+  const kids = [cell('가', 100), cell('나', 100)];
+  assert.equal(absorbTextSlack(infoRow(0, kids)).kids, kids);
+  const mixed = infoRow(50, [...kids, { k: 'rect', w: 10, h: 10 }]);
+  assert.equal(absorbTextSlack(mixed).layout.pad[1], 50);
+});

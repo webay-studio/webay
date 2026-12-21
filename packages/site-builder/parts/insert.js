@@ -5,7 +5,7 @@
 //   사진 → file.import(base64) + node.set(크기)
 // 명령 하나가 실패해도 나머지는 계속 넣고, 실패 목록을 돌려준다.
 
-import { fixPills } from './pills.js';
+import { fixPills, slackWidth } from './pills.js';
 
 const FONT = 'Pretendard';
 
@@ -22,15 +22,23 @@ const hasHref = (u) => typeof u === 'string' && u.trim() !== '';
 export function shortLabelNeedsHug(node) {
   const t = String(node.text ?? '');
   if (!t || t.includes('\n')) return false;
-  if ([...t.replace(/\s/g, '')].length > 14) return false;
+  const chars = [...t.replace(/\s/g, '')].length;
   const size = node.font?.size ?? 16;
+  // 칸을 채우는 한 줄 글은 16자('전화 상담 02-123-4567')까지 본다: 15~16자 버튼 글이 14자 한도에 걸려 칸 폭에 갇혀
+  // 올린 뒤 '02-123-|4567' 로 꺾였다 (T-345). 길어서 폰에서 줄이 바뀌어야 하는 글은 아래 폭 상한(260px)으로 거른다.
+  if (chars > 14) {
+    const lh = node.font?.lh || size * 1.4;
+    const oneLine = (node.h ?? 0) <= lh * 1.6;
+    if (!(chars <= 16 && node.sizingH === 'fill' && oneLine)) return false;
+  }
   const est = [...t].reduce((s, c) => s + (/\s/.test(c) ? 0.3 : /[\x00-\x7f]/.test(c) ? 0.55 : 1), 0) * size;
   const w = node.w ?? 0;
-  if (est > w && est <= w * 2.5) return true;
+  if (chars <= 14 && est > w && est <= w * 2.5) return true;
   if (node.sizingH === 'fill' && w > 0) {
     // 숫자·기호가 많은 글은 어림값이 낮게 나오므로 영문·숫자 폭을 조금 크게 본다
     const wide = [...t].reduce((s, c) => s + (/\s/.test(c) ? 0.3 : /[\x00-\x7f]/.test(c) ? 0.62 : 1), 0) * size;
     const edge = (node.font?.align ?? 'left') === 'left' ? 0.72 : 0.8;
+    if (chars > 14 && wide > 260) return false;
     return wide >= w * edge && wide <= w * 2.5;
   }
   return false;
@@ -111,7 +119,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
         : node.sizingH === 'fill'
           ? { sizingH: 'fill', textAutoResize: 'height' }
           // 칸 폭에 살짝 여유(6%)를 둬서 브라우저 글꼴 폭 차이로 긴 글 단어가 줄 끝에서 쪼개지지 않게 한다
-          : { sizingH: 'fixed', width: node.noSlack ? node.w : Math.ceil(node.w * 1.06), textAutoResize: 'height' };
+          : { sizingH: 'fixed', width: node.noSlack ? node.w : slackWidth(node.w), textAutoResize: 'height' };
       await run('node.set', { id: made.id, props: sizing }, node.name);
       for (const l of node.links ?? []) {
         if (!hasHref(l.href)) continue;

@@ -97,6 +97,38 @@ export function dropRightSpace(node) {
   return { ...node, layout: { ...L, pad: [L.pad[0], 0, L.pad[2], L.pad[3]] } };
 }
 
+/** 한 줄 글 칸 폭에 두는 6% 여유 (insert.js 가 글을 넣을 때 쓴다. 브라우저 글꼴이 조금 넓어도 줄이 안 바뀌게) */
+export const slackWidth = (w) => Math.ceil(w * 1.06);
+
+/**
+ * 가로 줄에 고정 폭 한 줄 글만 나란히 있는 정보줄(상호·주소·전화·운영시간)은, 글마다 두는 6% 여유 때문에 칸 폭 합이
+ * 줄 폭을 넘기 쉽다. 줄이 넘치면 올린 뒤 칸들이 줄어들어 마지막 글('운영시간 … / 토 / 10:00~18:00')이 꺾인다 (T-345).
+ * 이 줄의 좌우 여백은 글을 왼쪽·가운데에 모아 두려고 남은 빈칸일 뿐이라(맞춤은 그대로 둔다) 0 으로 비워 여유를 담는다.
+ * 그래도 모자라면 마지막 글을 줄바꿈 없는 한 줄(hug)로 둔다 (줄 오른쪽 끝이라 넘쳐도 다른 칸이 안 밀린다).
+ * 좌우 여백이 없는 줄(원래 꽉 찬 줄)·글 아닌 칸이 섞인 줄·왼쪽 여백만 있는 줄은 건드리지 않는다.
+ */
+export function absorbTextSlack(node) {
+  const L = node.layout;
+  const kids = node.kids ?? [];
+  if (!L || L.mode !== 'horizontal' || kids.length < 2) return node;
+  const [pt, pr, pb, pl] = L.pad ?? [0, 0, 0, 0];
+  const main = L.align?.main ?? 'min';
+  let pad;
+  if (main === 'min' && pr > 0) pad = [pt, 0, pb, pl];
+  else if (main === 'center' && pr > 0 && Math.abs(pl - pr) <= 4) pad = [pt, 0, pb, 0];
+  else return node;
+  const slackable = (k) => k.k === 'text' && k.sizingH === 'fixed' && !k.noSlack;
+  if (!kids.every(slackable) || kids.some((k) => String(k.text ?? '').includes('\n'))) return node;
+  const room = (node.w ?? 0) - pad[1] - pad[3];
+  let need = kids.reduce((s, k) => s + slackWidth(k.w ?? 0), 0) + (L.gap ?? 0) * (kids.length - 1);
+  let out = kids;
+  if (need > room) {
+    const last = kids.length - 1;
+    out = kids.map((k, i) => (i === last ? { ...k, sizingH: 'hug' } : k));
+  }
+  return { ...node, kids: out, layout: { ...L, pad } };
+}
+
 /**
  * 부품 트리를 복사해 보정한다.
  *  - 사진 위처럼 레이아웃 없는 칸에 놓인(절대 배치) 알약·뱃지:
@@ -124,6 +156,7 @@ export function fixPills(root) {
     out.kids = (n.kids ?? []).map((k) => walk(k, out));
     shareRow(out);
     out = dropRightSpace(out);
+    out = absorbTextSlack(out);
     // 가로 줄 안의 색·테두리 있는 작은 알약(영상 보기·고2~고3 칩): 폰에서 줄 폭 100% 로 늘어나지 않게 고정 칸으로
     if (out.layout?.mode === 'horizontal') {
       out.kids = out.kids.map((k) => (k.k === 'frame' && k.sizingH === 'fixed' && (k.fill || k.stroke) && (k.w ?? 0) <= 140 && (k.h ?? 0) <= 60 && isChip(k) ? staticChip(k) : k));
