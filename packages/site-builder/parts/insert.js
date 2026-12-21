@@ -5,6 +5,8 @@
 //   사진 → file.import(base64) + node.set(크기)
 // 명령 하나가 실패해도 나머지는 계속 넣고, 실패 목록을 돌려준다.
 
+import { fixPills } from './pills.js';
+
 const FONT = 'Pretendard';
 
 /** 가져온 사진 바이트를 base64 로 (loadImage 는 src → Uint8Array 또는 base64 문자열) */
@@ -13,6 +15,8 @@ const hasHref = (u) => typeof u === 'string' && u.trim() !== '';
 /**
  * 짧은 한 줄 글(글자 14자 이하, 줄바꿈 없음)이 칸보다 좁게 눌려 있으면 참 (칸 폭의 2.5배 안쪽).
  * 그런 글은 칸이 좁아 단어 중간에서 쪼개진 것이므로 글 폭만큼 넓힌다 ("신|청", "료|실" 방지).
+ * 칸을 채우는(fill) 글은 칸이 글 폭과 거의 같을 때도 참이다: 올린 뒤 브라우저 글꼴이 조금만 넓어도
+ * 칸 폭이 모자라 '0/3', '92/%' 처럼 낱글자로 꺾이기 때문이다 (T-339). 가운데·오른쪽 맞춤은 더 엄격하게 본다.
  * 긴 글·여러 줄 문단은 그대로 칸 폭을 지킨다.
  */
 export function shortLabelNeedsHug(node) {
@@ -22,7 +26,14 @@ export function shortLabelNeedsHug(node) {
   const size = node.font?.size ?? 16;
   const est = [...t].reduce((s, c) => s + (/\s/.test(c) ? 0.3 : /[\x00-\x7f]/.test(c) ? 0.55 : 1), 0) * size;
   const w = node.w ?? 0;
-  return est > w && est <= w * 2.5;
+  if (est > w && est <= w * 2.5) return true;
+  if (node.sizingH === 'fill' && w > 0) {
+    // 숫자·기호가 많은 글은 어림값이 낮게 나오므로 영문·숫자 폭을 조금 크게 본다
+    const wide = [...t].reduce((s, c) => s + (/\s/.test(c) ? 0.3 : /[\x00-\x7f]/.test(c) ? 0.62 : 1), 0) * size;
+    const edge = (node.font?.align ?? 'left') === 'left' ? 0.72 : 0.8;
+    return wide >= w * edge && wide <= w * 2.5;
+  }
+  return false;
 }
 
 /**
@@ -124,7 +135,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
     }
   };
 
-  const rootId = await place({ ...part, k: 'frame' }, parent, x, y);
+  const rootId = await place(fixPills({ ...part, k: 'frame' }), parent, x, y);
   // index 가 있으면 페이지 틀 안에서 그 자리로 옮긴다 (끌어 놓기: 놓은 높이에 맞는 섹션 사이). 없으면 맨 끝.
   if (index != null && rootId) await run('node.reparent', { ids: [rootId], parent, index }, part.name);
   return { stats, failures, id: rootId ?? null };

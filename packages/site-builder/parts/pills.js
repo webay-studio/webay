@@ -1,0 +1,75 @@
+// 알약·뱃지·버튼 보정 (T-339). 부품 트리를 올리기 전에 한 번 손본다. 순수 함수 — 시험은 test/pills.test.js.
+//
+// 왜 필요한가: 올리기(figcraft 의 file.exportSiteHtml)는 칸 폭을 `width:100%; max-width:Npx` 로 바꾸고,
+// 폰(600px 이하)에서는 `div, a, p { max-width:100% !important }` 로 px 상한을 없앤다. 그래서
+//  ① 가로 줄(알약) 안의 같은 폭 알약 칸들이 줄 폭 100% 가 되어 한 줄에 하나씩 쌓이고(블/인/카),
+//  ② 글 자리를 0 에 가깝게 남긴 큰 한쪽 여백(padding-right 315px 등) 때문에 짧은 글이 낱글자로 꺾이고,
+//  ③ 사진 위에 놓인(절대 배치) 번호 뱃지·칩은 폭이 부모 폭의 %로 줄어 글이 세로로 갈린다.
+// 여기서는 짧은 한 줄 글만 가진 칸을 대상으로 칸·글 크기 규칙만 바꾼다 (좌표·색·글은 그대로).
+
+/** 글자 14자(공백 제외) 이하의 한 줄 글인가 (알약·뱃지·버튼 글) */
+export function isLabelText(n) {
+  if (!n || n.k !== 'text') return false;
+  const t = String(n.text ?? '');
+  if (!t || t.includes('\n')) return false;
+  return [...t.replace(/\s/g, '')].length <= 16;
+}
+
+/** 칸 안(자손 포함)이 짧은 한 줄 글뿐인가 (사진·사각형·긴 글이 없다) */
+export function isChip(n, depth = 0) {
+  if (!n || n.k !== 'frame' || !n.layout || depth > 3) return false;
+  const kids = n.kids ?? [];
+  if (!kids.length) return false;
+  let texts = 0;
+  for (const k of kids) {
+    if (k.k === 'text') { if (!isLabelText(k)) return false; texts += 1; }
+    else if (k.k === 'frame') { if (!isChip(k, depth + 1)) return false; texts += 1; }
+    else return false;
+  }
+  return texts > 0 && (n.w ?? 0) <= 300;
+}
+
+/** 칸을 줄 폭만큼 나눠 갖게 하는 이름 (머리글 메뉴 접기 규칙을 건드리지 않는다) */
+const SKIP = (n) => /^fold-/.test(n.name ?? '') || n.name === '주 메뉴';
+
+const lineW = (n) => (n.layout?.pad?.[1] ?? 0) + (n.layout?.pad?.[3] ?? 0);
+
+/** 가로 줄 안에 같은 폭 알약 칸이 줄을 거의 꽉 채우면, 칸들이 줄을 나눠 갖도록(fill) 한다 */
+function shareRow(node) {
+  const L = node.layout;
+  if (!L || L.mode !== 'horizontal') return;
+  const kids = node.kids ?? [];
+  const chips = kids.filter((k) => k.k === 'frame' && k.layout && isChip(k) && k.sizingH === 'fixed' && k.w <= 140 && k.h <= 60);
+  if (chips.length < 2 || chips.length !== kids.length) return;
+  // 폭이 거의 같은 칸들만 (메뉴 글 칸처럼 폭이 제각각인 줄은 그대로)
+  const ws = kids.map((k) => k.w ?? 0);
+  if (Math.max(...ws) - Math.min(...ws) > 2) return;
+  const gap = L.gap ?? 0;
+  const total = kids.reduce((s, k) => s + (k.w ?? 0), 0) + gap * (kids.length - 1);
+  const inner = (node.w ?? 0) - lineW(node);
+  if (Math.abs(total - inner) > 6) return;
+  node.kids = kids.map((k) => ({ ...k, sizingH: 'fill' }));
+}
+
+/** 칸 안의 짧은 글을 모두 줄바꿈 없는 한 줄(hug)로 */
+const hugTexts = (n) => (n.k === 'text' ? { ...n, sizingH: 'hug' } : { ...n, kids: (n.kids ?? []).map(hugTexts) });
+
+/**
+ * 부품 트리를 복사해 보정한다.
+ *  - 사진 위처럼 레이아웃 없는 칸에 놓인(절대 배치) 알약·뱃지는 글 폭에 맞춰 늘고 준다(hug)
+ *  - 같은 폭 알약 칸이 줄을 꽉 채운 가로 줄은 칸들이 줄을 나눠 갖는다(fill)
+ */
+export function fixPills(root) {
+  const walk = (n, parent) => {
+    if (n.k !== 'frame' || SKIP(n)) return n;
+    let out = { ...n };
+    if (n.layout && parent && !parent.layout && isChip(n)) {
+      out = { ...hugTexts(n), sizingH: 'hug', sizingV: 'hug' };
+      return out;
+    }
+    out.kids = (n.kids ?? []).map((k) => walk(k, out));
+    shareRow(out);
+    return out;
+  };
+  return walk(root, null);
+}
