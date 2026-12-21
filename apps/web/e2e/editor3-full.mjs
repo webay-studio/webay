@@ -23,6 +23,7 @@ const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = path.resolve(WEB, '../../packages/site-builder');
 const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '../../shots/t294'));
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const NO_INSERT = process.env.NO_INSERT === '1';
 const DESIGNS = (process.env.DESIGN ?? 'c18').split(',').map((d) => d.trim()).filter(Boolean);
 const VIEWS = (process.env.VIEWS ?? '1440,1280').split(',').map((v) => Number(v.trim())).filter(Boolean);
 const LIBRARY_MIN = 1000; // 부품 목록은 1,000개를 넘는다 (넘치는 목록에서도 넣고 올릴 수 있어야 한다)
@@ -161,8 +162,8 @@ try {
       };
 
       // 템플릿 카드: testid 우선, 없으면 지금 화면의 목록 순서로
-      const templateCard = (i, id) => page.locator(`${T('editor3-template-card')}[data-design="${id}"]`)
-        .or(page.locator('[aria-label="템플릿 고르기"] button').nth(i));
+      // 디자인 id 로만 찾는다 (두 후보를 .or 로 합치면 strict mode 에서 깨진다 — T-304 A묶음 시험 중 확인)
+      const templateCard = (i, id) => page.locator(`${T('editor3-template-card')}[data-design="${id}"]`).first();
       // 부품 카드: 종류(kind)와 글로 찾는다. 검색 칸이 있으면 먼저 검색한다.
       const partCard = (kind, label) => page.locator(`${T('editor3-part-card')}[data-kind="${kind}"]`, { hasText: label })
         .or(page.locator(`[aria-label="${kind} 부품"] button`, { hasText: label }));
@@ -226,6 +227,9 @@ try {
       await page.keyboard.press('Escape');
       await page.locator('[data-testid="editor3-preview"]').waitFor({ state: 'detached', timeout: 5000 });
 
+      // 공용: NO_INSERT=1 이면 부품 넣기 시험(머리글·바닥글·끌어 놓기·레거시 글)을 건너뛰어, 디자인 검토 캡처에 시험용 부품이 섞이지 않게 한다.
+      let needle = '';
+      if (!NO_INSERT) {
       // 3) 부품 탭: 위·사이·아래에 넣는다 (종류별로 펼쳐서 고른다)
       const tab = page.getByRole('tab', { name: '부품' });
       if (await tab.count()) await tab.click();
@@ -271,7 +275,7 @@ try {
         for (const k of n.kids ?? []) { const t = firstText(k); if (t) return t; }
         return null;
       };
-      const needle = firstText(legacyFile.sections[legacy.partIndex].root);
+      needle = firstText(legacyFile.sections[legacy.partIndex].root);
       assert.ok(needle, '레거시 부품에 글이 있어야 해요');
       assert.equal(await page.locator('[aria-label="기본 요소 부품"] img').count(), 0, '접힌 종류는 그림을 받지 않아야 해요');
       await expand('기본 요소');
@@ -285,6 +289,7 @@ try {
       await sleep(2000);
       await shot('editor3-inserted');
 
+      }
       // 5) 올리기: 주소 이름을 넣고 누른다. 상태 글이 '저장 실패'로 남으면 안 된다.
       await page.locator(`${T('editor3-slug')}, input[aria-label="주소 이름"]`).first().fill(`${SLUG}${DESIGN}${WIDTH}`);
       await page.locator(`${T('editor3-upload')}`).or(page.getByRole('button', { name: '올리기' })).first().click();
@@ -316,9 +321,11 @@ try {
       const pubRes = await pubPage.goto(link, { waitUntil: 'load' });
       assert.ok(pubRes && pubRes.status() === 200, '올린 주소가 열려야 해요');
       const pubHtml = await pubPage.content();
+      // 올린 페이지 전체를 그림으로 남긴다 (HTML만 저장하면 사진 파일이 빠져 깨져 보임)
+      await pubPage.screenshot({ path: path.join(SHOTS, `published-shot-${DESIGN}-${WIDTH}.png`), fullPage: true });
       await pubPage.close();
       writeFileSync(path.join(SHOTS, `published-${DESIGN}-${WIDTH}.html`), pubHtml);
-      assert.ok(pubHtml.replace(/\s+/g, '').includes(needle.replace(/\s+/g, '')), '올리기 HTML 에 레거시 부품 글이 없어요');
+      if (!NO_INSERT) assert.ok(pubHtml.replace(/\s+/g, '').includes(needle.replace(/\s+/g, '')), '올리기 HTML 에 레거시 부품 글이 없어요');
       log(`올리기 HTML 에 레거시 부품 글 확인 @${WIDTH}`);
 
       // 원본 비교는 1440 에서만 (시간이 오래 걸린다)

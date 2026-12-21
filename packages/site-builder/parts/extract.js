@@ -176,6 +176,9 @@ export function extractSection(arg) {
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') counts.skipped += 1;
       return null;
     }
+    // 닫힌 서랍(details) 안의 내용(전체 메뉴 패널 등)은 화면에 안 보이는데, 크롬은 레이아웃 박스를 남겨 둔다.
+    // 그대로 부품에 넣으면 데스크톱 머리글 안에 세로 기둥으로 찌그러져 나온다 (T-338). 세 줄 단추(summary)만 남긴다.
+    if (el.parentElement?.closest('details:not([open])') && !el.closest('summary')) return null;
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return null;
     const rect = box(el);
@@ -188,20 +191,25 @@ export function extractSection(arg) {
       return { k: 'image', name: el.getAttribute('alt') || 'photo', rect, src: el.getAttribute('src') || '', href };
     }
     const vb = visualBox(cs, rect);
+    // 배경 사진(background-image: url) 칸: 안에 글·그림이 없으면 사진 한 장으로,
+    // 있으면(사진 위에 글이 얹힌 첫 화면 등) 사진을 맨 뒤에 깔고 안 내용을 그대로 담는다 (안 내용이 통째로 빠지지 않게).
+    let bgPhoto = null;
     if (vb.bgImg && /url\(/.test(vb.bgImg)) {
       counts.images += 1;
-      const src = (vb.bgImg.match(/url\(["']?([^"')]+)/) || [])[1] || '';
-      return { k: 'image', name: 'background photo', rect, src, href, radius: parseFloat(cs.borderTopLeftRadius) || 0 };
+      const rawSrc = (vb.bgImg.match(/url\(["']?([^"')]+)/) || [])[1] || '';
+      const src = rawSrc.includes('/images/') ? 'images/' + rawSrc.split('/images/').pop() : rawSrc;
+      bgPhoto = { k: 'image', name: 'background photo', rect, src, href, radius: parseFloat(cs.borderTopLeftRadius) || 0 };
+      if (!el.textContent.trim() && !el.querySelector('img, svg')) return bgPhoto;
     }
     if (vb.bgImg && /gradient/.test(vb.bgImg)) counts.gradients += 1;
     const radius = parseFloat(cs.borderTopLeftRadius) || 0;
     const pad = [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map((v) => parseFloat(v) || 0);
-    const kids = [];
+    const kids = bgPhoto ? [{ ...bgPhoto, href: null }] : [];
     // 줄 안 글(인라인만 있는 덩이) → 글 노드
     const flexy = /flex|grid/.test(cs.display);
     const inlineOnly = !flexy && [...el.children].every((c) => INLINE.has(c.tagName) && !SKIP.has(c.tagName) && getComputedStyle(c).display.startsWith('inline'));
     const hasText = el.textContent.trim().length > 0;
-    if (hasText && inlineOnly) {
+    if (hasText && inlineOnly && !bgPhoto) {
       const { text, links } = textOf(el, cs);
       if (text) {
         counts.texts += 1;

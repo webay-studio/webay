@@ -22,7 +22,7 @@ export default {
   근거: ['shots/56d7f4a19255/p0_s01.jpg', 'analysis2/quality/sheets/56d7f4a19255.jpg', 'shots/22d8daee4bd8/p0_s04.jpg'], // 근거 캡처 (.prism/crawler-data/design-assets/ 기준 경로)
   스타일: {
     대표색: '#777a5a',
-    글꼴: '고딕', // 본문 고딕
+    글꼴: '명조', 제목세리프: true, // 갤러리형: 세리프 제목 + 고딕 대신 명조 본문
     제목세리프: true, // 제목만 명조
     글자크기: '보통',
     모서리: '각지게', // 사진·카드·버튼 모서리 0
