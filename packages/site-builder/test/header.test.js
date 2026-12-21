@@ -160,3 +160,15 @@ test('freeze: 왼쪽 글은 15% 여유를 두되 옆 칸 자리(x)는 그대로'
   assert.equal(f.kids[1].w, Math.ceil(124 * 1.15));
   assert.equal(f.kids[1].noSlack, true);
 });
+
+test('장식 ☰ 를 뺀 가로 줄은 빠진 칸의 폭+간격을 그쪽 여백에 더해 남은 칸이 컴퓨터 자리에서 밀리지 않는다', () => {
+  const burger = frame('n5-burger', 40, 40, row(), [frame('전체 메뉴 열기', 40, 40, col(5), [{ k: 'rect', name: 'i', w: 24, h: 2 }])]);
+  const main = frame('n5-row', 1160, 92, row(953, [26, 20, 26, 20], { main: 'center', cross: 'center' }), [logo(), burger, menu()], { sizingH: 'fixed' });
+  const out = fixHeader(header([main]));
+  const r = out.kids[0];
+  assert.deepEqual(r.kids.map((k) => k.name), ['a-logo', '주 메뉴']);
+  const lead = frame('x', 1160, 92, row(10, [0, 20, 0, 20], { main: 'center', cross: 'center' }), [burger, logo(), menu()], { sizingH: 'fixed' });
+  const out2 = fixHeader(header([lead]));
+  assert.equal(out2.kids[0].layout.pad[3], 20 + 40 + 10, '앞에서 빠지면 왼쪽 여백');
+  assert.equal(out.kids[0].layout.pad[1], 20 + 0, '가운데(중간)에서 빠지면 여백을 건드리지 않는다');
+});

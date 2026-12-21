@@ -52,8 +52,21 @@ const onlyBurger = (n) => isBurger(n) || (n.k === 'frame' && (n.kids ?? []).leng
 function dropBurgers(n) {
   if (n.k !== 'frame') return n;
   const before = n.kids ?? [];
-  const kids = before.filter((k) => !onlyBurger(k)).map(dropBurgers).filter((k) => !(k.k === 'frame' && !k.fill && !k.stroke && (k.kids ?? []).length === 0 && k.layout));
-  return kids.length === before.length && kids.every((k, i) => k === before[i]) ? n : { ...n, kids };
+  const gone = before.map(onlyBurger);
+  let kids = before.filter((_, i) => !gone[i]).map(dropBurgers).filter((k) => !(k.k === 'frame' && !k.fill && !k.stroke && (k.kids ?? []).length === 0 && k.layout));
+  if (kids.length === before.length && kids.every((k, i) => k === before[i])) return n;
+  let layout = n.layout;
+  // 가로 줄 끝(또는 처음)에서 빠진 칸의 폭+간격은 그쪽 안쪽 여백에 더한다: 가운데 맞춤 줄에서 남은 칸이 컴퓨터 폭 자리에서 밀리지 않게 (폰은 여백이 20 으로 잘려 영향 없음)
+  if (layout?.mode === 'horizontal' && gone.some(Boolean) && !gone.every(Boolean)) {
+    const first = gone.indexOf(false);
+    const last = gone.lastIndexOf(false);
+    const size = (from, to) => before.slice(from, to).reduce((s, k) => s + (k.w ?? 0) + (layout.gap ?? 0), 0);
+    const pad = [...(layout.pad ?? [0, 0, 0, 0])];
+    if (first > 0 && gone.slice(0, first).every(Boolean)) pad[3] += size(0, first);
+    if (last < before.length - 1 && gone.slice(last + 1).every(Boolean)) pad[1] += size(last + 1, before.length);
+    layout = { ...layout, pad };
+  }
+  return { ...n, ...(layout ? { layout } : {}), kids };
 }
 
 // ───────── 2) 로고 줄 + 메뉴만 있는 줄 → ☰ 가 로고 옆에 ─────────
