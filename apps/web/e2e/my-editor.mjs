@@ -12,7 +12,8 @@
 //   ONLY=<정규식>          b 묶음에서 경로 id 가 맞는 것만 (다시 확인할 때)
 //   STRICT=1               실패가 있으면 종료 코드 1
 // f 는 my-switch.mjs 가 이미 보는 것(시작 화면의 학원 정보·더보기 메뉴·관리 덮어쓰기 확인·로그아웃)을 다시 만들지 않고, 그 시험(switch)을 그대로 돌린다.
-// 판정: 통과 / 실패 / 조작 안 됨(눌렀는데 아무것도 안 바뀜) / 시간 초과(서버가 바쁠 때 기다리다 멈춤. 다시 돌려도 같으면 실패로 본다) / 시험 오류
+// 최종 캡처: <SHOTS>/final/ 의 my-1440, my-1280, drag-guide, edge-stop, published-1440·768·390 (.png)
+// 판정: 통과 / 실패 / 조작 안 됨(눌렀는데 아무것도 안 바뀜) / 칸이 없음(간편 모드가 숨긴 숫자 칸) / 시간 초과(서버가 바쁠 때 기다리다 멈춤. 다시 돌려도 같으면 실패로 본다) / 시험 오류
 // 결과: <SHOTS>/result-<시나리오>-<폭>.json (항목마다 바로 저장), summary-<시각>.json·.md, 캡처 PNG
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -34,7 +35,9 @@ const unknown = NAMES.filter((n) => !CASES[n]);
 if (unknown.length) throw new Error(`없는 시나리오: ${unknown.join(', ')}`);
 const RUN = Date.now().toString(36).slice(-5);
 const SEED_USER = `seed${RUN}`;
-const WORD = { pass: '통과', fail: '실패', noop: '조작 안 됨', timeout: '시간 초과', error: '시험 오류' };
+const WORD = { pass: '통과', fail: '실패', noop: '조작 안 됨', nofield: '칸이 없음(나갈 길 없음)', timeout: '시간 초과', error: '시험 오류' };
+// 어느 편집기 빌드를 시험했는지 (wasm 파일 이름이 바뀌어야 새 빌드)
+const BUILD = readdirSync(path.join(WEB, 'public/figcraft')).find((f) => f.endsWith('_bg.wasm')) ?? '?';
 const log = (m) => console.log(`[my] ${m}`);
 
 /** 화면의 템플릿 카드를 눌러 내용을 넣는다 (빈 화면인 지금 /editor3 용) */
@@ -48,7 +51,7 @@ async function applyTemplate(ed) {
   await ed.stableView();
 }
 
-mkdirSync(SHOTS, { recursive: true });
+mkdirSync(path.join(SHOTS, 'final'), { recursive: true });
 const t0 = Date.now();
 const results = [];
 const times = [];
@@ -198,7 +201,7 @@ if (MERGE) {
 const count = (v) => results.filter((r) => r.verdict === v).length;
 const views = [...new Set([...VIEWS, ...results.map((r) => r.view)])];
 const summary = {
-  editorPath: EDITOR_PATH, views, cases: MERGE ? [...new Set(results.map((r) => r.case))] : ASKED, parallel: PARALLEL,
+  editorPath: EDITOR_PATH, build: BUILD, views, cases: MERGE ? [...new Set(results.map((r) => r.case))] : ASKED, parallel: PARALLEL,
   // 모아 만들 때는 묶음에 걸린 시간의 합 (잠금을 기다린 시간은 빼고)
   seconds: MERGE ? times.reduce((a, t) => a + t.seconds, 0) : Math.round((Date.now() - t0) / 1000),
   counts: Object.fromEntries(Object.keys(WORD).map((k) => [k, count(k)])),
@@ -216,6 +219,8 @@ const esc = (s) => String(s).replace(/\|/g, '/');
 const md = [
   `# ${EDITOR_PATH} 실제 누르기 시험 결과`,
   '',
+  `편집기 빌드: \`${BUILD}\``,
+  '',
   `${Object.entries(WORD).map(([k, w]) => `${w} ${count(k)}`).join(' · ')} (${MERGE ? '묶음 시간 합' : '전체'} ${summary.seconds}초)`,
   '',
   `| 묶음 | 확인한 것 | ${views.join(' | ')} | 자세히 (${views[0]}) |`,
@@ -232,4 +237,4 @@ const tag = MERGE ? 'all' : `${ASKED.join('')}-${VIEWS.join('_')}`;
 writeFileSync(path.join(SHOTS, `summary-${tag}.json`), JSON.stringify(summary, null, 1));
 writeFileSync(path.join(SHOTS, `summary-${tag}.md`), md);
 log(`${Object.entries(WORD).map(([k, w]) => `${w} ${count(k)}`).join(' · ')} · ${summary.seconds}초 → ${path.join(SHOTS, `summary-${tag}.md`)}`);
-if (process.env.STRICT === '1' && results.some((r) => r.verdict !== 'pass')) process.exitCode = 1;
+if (process.env.STRICT === '1' && results.some((r) => r.verdict !== 'pass' && r.verdict !== 'nofield')) process.exitCode = 1;

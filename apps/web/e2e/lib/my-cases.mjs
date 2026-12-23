@@ -52,7 +52,7 @@ export function within(promise, ms, what) {
 }
 
 /** 벗어남 판정 한 건: act() 앞뒤 문서를 견주고, 되돌려 놓는다 */
-async function leakPath(ctx, state, { id, name, expectChange = true, act, keep }) {
+async function leakPath(ctx, state, { id, name, expectChange = true, act, keep, judge }) {
   if (process.env.ONLY && !new RegExp(process.env.ONLY).test(id)) return;
   let { ed } = state;
   const started = Date.now();
@@ -83,7 +83,12 @@ async function leakPath(ctx, state, { id, name, expectChange = true, act, keep }
       else if (a?.parent != null && String(before.nodes.get(a.parent).children) !== String(after.nodes.get(a.parent)?.children)) parts.push('순서만/순서도 바뀜');
     }
     if (note) parts.push(note);
-    const verdict = L.list.length || L.frame.length || lost ? 'fail' : !changed && expectChange ? 'noop' : 'pass';
+    let verdict = L.list.length || L.frame.length || lost ? 'fail' : !changed && expectChange ? 'noop' : 'pass';
+    // 새지 않았을 때만, 동작마다의 판정(실제로 움직였는지 등)을 더 본다
+    if (judge && verdict !== 'fail') {
+      const j = await judge(before, after);
+      if (j) { verdict = j.verdict; parts.unshift(j.detail); }
+    }
     ctx.out({ id, name, verdict, leak: L.list.length + L.frame.length > 0, px: worst, ms: Date.now() - started, detail: parts.join(' · ') || (changed ? '안에 있음' : '안 바뀜') });
     if (verdict === 'fail' && ctx.shotLeaks) await ed.shot(`${ctx.case}-leak-${id}`);
     // 처음 상태와 이 경로를 시작한 상태가 다르면 결과를 믿을 수 없으니 적어 둔다
@@ -193,6 +198,42 @@ async function b1(ctx) {
   }
 }
 
+const EDGE_GAP = {
+  left: (b, f) => b.x - f.x,
+  right: (b, f) => right(f) - right(b),
+  up: (b, f) => b.y - f.y,
+  down: (b, f) => bottom(f) - bottom(b),
+};
+
+/** 요소가 자유롭게 움직이는 새 편집기: 그 방향으로 실제로 움직였고, 페이지 가장자리(2px 안)에서 멈췄는지 */
+function stoppedAtEdge(before, after, id, dir) {
+  const a = before.nodes.get(id)?.b;
+  const b = after.nodes.get(id)?.b;
+  if (!a || !b) return { verdict: 'fail', detail: '요소가 없어짐' };
+  const went = { left: a.x - b.x, right: b.x - a.x, up: a.y - b.y, down: b.y - a.y }[dir];
+  if (went <= 1) return { verdict: 'fail', detail: '방향키로 그쪽으로 안 움직임' };
+  const gap = Math.round(EDGE_GAP[dir](b, pageFrame(after).b));
+  const said = `${Math.round(went)}px 움직임, 그쪽 페이지 끝까지 ${gap}px`;
+  return { verdict: Math.abs(gap) <= 2 ? 'pass' : 'fail', detail: said };
+}
+
+/**
+ * 방향키를 자리가 더 안 바뀔 때까지 누른다. 편집기가 한 프레임에 한 번만 옮길 수도 있어 횟수를 정해 두지 않는다
+ * (20번씩 누르고 읽어서 두 번 연속 그대로면 끝, 상한 40번·30초)
+ */
+async function pushUntilStopped(ed, id, arrow) {
+  await ed.press(arrow, 5);
+  const end = Date.now() + 30000;
+  let prev = '';
+  let same = 0;
+  for (let i = 0; i < 40 && same < 2 && Date.now() < end; i++) {
+    await ed.press(`Shift+${arrow}`, 20);
+    const now = JSON.stringify((await ed.doc()).nodes.get(id)?.b);
+    same = now === prev ? same + 1 : 0;
+    prev = now;
+  }
+}
+
 // ── b2: 크기 손잡이, 방향키, 페이지 틀 ──
 const HANDLES = { right: [1, 0.5], left: [0, 0.5], bottom: [0.5, 1], br: [1, 1], tl: [0, 0] };
 
@@ -229,32 +270,34 @@ async function b2(ctx) {
         keep: of(s)?.id,
         act: async () => {
           await need(s.ed, of(s));
-          await s.ed.press(arrow, 5);
-          await s.ed.press(`Shift+${arrow}`, dir === 'down' ? 220 : 160);
+          await pushUntilStopped(s.ed, of(s).id, arrow);
         },
+        judge: (before, after) => stoppedAtEdge(before, after, of(s).id, dir),
       });
     }
   }
   // 페이지 틀 자체: 이름표를 눌러 고른 뒤 옮기기·크기 바꾸기 (바뀌지 않아야 한다)
   for (const [id, name, part] of [['page-resize', '페이지 틀 손잡이로 크기 바꾸기', 'corner'], ['page-move', '페이지 틀 이름표 끌어 옮기기', 'label']]) {
+    let picked = false;
     await leakPath(ctx, s, {
       id,
       name,
       expectChange: false,
+      judge: () => (picked ? null : { verdict: 'noop', detail: '이름표를 눌러도 페이지 틀이 안 골라져 확인 못 함' }),
       act: async () => {
+        await zoomOutWholePage(s.ed); // 페이지 위 여백이 좁아 이름표가 왼쪽 위 단추 밑에 깔리지 않게
         await s.ed.deselect();
         const f = pageFrame(await s.ed.doc()).b;
-        await s.ed.scrollTo({ x: f.x + f.width / 2, y: f.y }, { x: 0.5, y: 0.3 });
         const m = await s.ed.mapper();
         const a = m.screen({ x: f.x, y: f.y });
         // 옮길 때는 모서리 손잡이에서 떨어진 글자 쪽을 잡는다
         const label = { x: a.x + (part === 'label' ? 20 : 10), y: a.y - 11 };
         await s.ed.click(label);
-        const picked = (await s.ed.doc()).selection.includes(pageFrame(await s.ed.doc()).id);
+        await s.ed.breakDoubleClick();
+        picked = (await s.ed.doc()).selection.includes(pageFrame(await s.ed.doc()).id);
         const corner = m.screen({ x: right(f), y: f.y });
         const from = part === 'corner' ? corner : label;
         await s.ed.drag(from, { x: from.x - 250, y: from.y - 120 });
-        return picked ? '' : '이름표로 페이지 틀이 골라지지 않음';
       },
     });
   }
@@ -263,47 +306,135 @@ async function b2(ctx) {
 
 // ── b3: 붙여넣기·복제·오른쪽 칸·밖에 새로 만들기 ──
 
-/** 오른쪽 칸(figcraft 가 그려서 DOM 이 없다)이 닫혀 있으면 연다. 칸의 왼쪽 끝과 폭을 돌려준다. */
+// 오른쪽 칸('꾸미기')은 figcraft 가 그려서 DOM 이 없다. F6 으로 칸에 들어가 Tab 으로 돌면 ui.inspect 의
+// focus.control 에 지금 칸 이름이 나온다. 간편 모드는 X·Y·회전·너비·높이 칸을 숨긴다.
+const rightGap = (c) => c.frame.x + c.frame.width - (c.x + c.width);
+
 async function openPanel(ed) {
-  let c = await ed.canvas();
-  if (c.frame.width - c.width < 150) {
-    await ed.click({ x: c.x + 24, y: c.y + 77 });
+  // 새 편집기는 '꾸미기' 단추가 왼쪽 위 첫 자리, 예전 것은 '층' 단추 아래 둘째 자리
+  for (const y of [28, 77]) {
+    const c = await ed.canvas();
+    if (rightGap(c) >= 150) return;
+    await ed.click({ x: c.x + 24, y: c.y + y });
     await ed.frames(3);
-    c = await ed.canvas();
+    if (rightGap(await ed.canvas()) >= 150) { ed.panelY = y; return; }
   }
-  const left = c.x + c.width;
-  const width = c.frame.x + c.frame.width - left;
-  if (width < 150) throw new Error('오른쪽 칸을 열지 못했어요');
-  return { left, width, top: c.frame.y };
+  throw new Error('오른쪽 칸을 열지 못했어요');
 }
 async function closePanel(ed) {
   const c = await ed.canvas();
-  if (c.width < 200) { await ed.click({ x: c.x + 24, y: c.y + 77 }); await ed.frames(3); }
+  if (rightGap(c) >= 150 && ed.panelY) { await ed.click({ x: c.x + 24, y: c.y + ed.panelY }); await ed.frames(3); }
+}
+
+const focusNow = async (ed) => {
+  const f = (await ed.ui()).focus ?? {};
+  return { region: f.region, name: f.control ?? '' };
+};
+
+/**
+ * 칸 안을 Tab 으로 돌며 wanted 이름의 칸에서 멈춘다. seen: 지나온 칸 이름.
+ * Tab 이 칸 밖으로 나가면 위쪽 칸을 놓칠 수 있어, 다시 들어가 Shift+Tab 으로도 한 번 훑는다
+ */
+async function tabTo(ed, wanted, max = 60) {
+  const seen = [];
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let i = 0; i < 5 && (await focusNow(ed)).region !== 'properties'; i++) await ed.press('F6');
+    if ((await focusNow(ed)).region !== 'properties') throw new Error('키보드로 오른쪽 칸에 들어가지 못했어요');
+    for (let i = 0; i < max; i++) {
+      const f = await focusNow(ed);
+      if (f.region !== 'properties') break;
+      if (wanted.includes(f.name)) return { found: true, seen };
+      seen.push(f.name);
+      await ed.press(key);
+    }
+  }
+  return { found: false, seen };
 }
 
 const FIELDS = {
-  x: { col: 0.25, rows: [199, 207, 191] },
-  y: { col: 0.72, rows: [199, 207, 191] },
-  size: { col: 0.72, rows: [449, 457, 441] },
+  x: { names: ['X'], ko: 'X', prop: 'x' },
+  y: { names: ['Y'], ko: 'Y', prop: 'y' },
+  w: { names: ['너비', 'Width'], ko: '너비', prop: 'width' },
+  h: { names: ['높이', 'Height'], ko: '높이', prop: 'height' },
+  // 글자 크기 칸은 이름이 없어, 바로 옆 화살표 단추까지 가서 한 칸 뒤로 온다
+  size: { names: ['글꼴 크기', 'Font size'], ko: '글자 크기', prop: 'height', back: true },
 };
 
-/** 오른쪽 칸의 숫자 칸을 두 번 눌러 값을 넣는다. 문서가 바뀐 첫 줄에서 멈춘다. */
+/** 노드를 고르고 칸을 열어 이 칸에 값을 친다. 칸이 없으면 false */
 async function typeField(ed, node, field, value) {
-  const { col, rows } = FIELDS[field];
-  for (const row of rows) {
-    await closePanel(ed);
-    await need(ed, node);
-    const before = signature(await ed.doc());
-    const p = await openPanel(ed);
-    await ed.click({ x: p.left + p.width * col, y: p.top + row }, { count: 2 });
-    await ed.press('Control+a');
+  await closePanel(ed);
+  await need(ed, node);
+  await openPanel(ed);
+  const F = FIELDS[field];
+  const r = await tabTo(ed, F.names);
+  if (r.found) {
+    if (F.back) await ed.press('Shift+Tab');
     await ed.page.keyboard.type(String(value));
     await ed.press('Enter');
     await ed.frames(2);
-    if (signature(await ed.doc()) !== before) { await closePanel(ed); return ''; }
+    await ed.press('Escape'); // 키보드를 편집 영역으로
   }
   await closePanel(ed);
-  return `오른쪽 칸 ${field === 'size' ? '글자 크기' : field.toUpperCase()} 칸에 넣어도 안 바뀜`;
+  return r.found;
+}
+
+/** 이 노드를 골랐을 때 오른쪽 칸에 나오는 이름들 (한 바퀴) */
+async function panelNames(ed, node) {
+  await closePanel(ed);
+  await need(ed, node);
+  await openPanel(ed);
+  const { seen } = await tabTo(ed, []);
+  await ed.press('Escape');
+  await closePanel(ed);
+  const names = [...new Set(seen.filter(Boolean))];
+  if (names.length < 2) throw new Error(`오른쪽 칸을 못 읽음 (이름 ${JSON.stringify(names)})`);
+  return names;
+}
+
+/** 숫자 칸 벗어남: 칸이 없으면 '칸이 없음', 있으면 값을 넣고 그 값이 먹었는지와 페이지 안인지 */
+async function panelPaths(ctx, s) {
+  const cases = [
+    ['text', '글', (x) => x.headline, [['x', 99999], ['x', -99999], ['y', 99999], ['y', -99999], ['w', 99999], ['h', 99999], ['size', 900]]],
+    ['shape', '도형', (x) => x.shape, [['x', 99999], ['y', -99999], ['w', 99999], ['h', 99999]]],
+  ];
+  for (const [key, label, of, list] of cases) {
+    const paths = list.map(([field, value]) => ({
+      field, value,
+      id: `panel-${key}-${field}${value < 0 ? 'neg' : ''}`,
+      name: `${label} 오른쪽 칸 ${FIELDS[field].ko} = ${value}`,
+    })).filter((p) => !process.env.ONLY || new RegExp(process.env.ONLY).test(p.id));
+    if (!paths.length) continue;
+    let names;
+    try {
+      names = await within(panelNames(s.ed, of(s)), 90000, '90초 안에 안 끝남 (오른쪽 칸)');
+    } catch (e) {
+      const detail = String(e.message ?? e).split('\n')[0].slice(0, 200);
+      for (const p of paths) ctx.out({ id: p.id, name: p.name, verdict: 'error', ms: 0, detail });
+      await s.reset().catch(() => {});
+      continue;
+    }
+    for (const p of paths) {
+      const F = FIELDS[p.field];
+      if (!F.names.some((n) => names.includes(n))) {
+        const detail = `칸이 열렸지만 ${F.ko} 칸이 없음. 보인 칸: ${names.slice(0, 8).join(', ')}`;
+        // 글자 크기는 남아 있어야 하는 칸이라, 못 찾으면 시험 오류
+        ctx.out({ id: p.id, name: p.name, verdict: p.field === 'size' ? 'error' : 'nofield', ms: 0, detail });
+        continue;
+      }
+      const id = of(s)?.id;
+      await leakPath(ctx, s, {
+        id: p.id,
+        name: p.name,
+        keep: id,
+        act: async () => { if (!(await typeField(s.ed, of(s), p.field, p.value))) throw new Error(`${F.ko} 칸에 키보드로 못 감`); },
+        judge: (before, after) => {
+          const a = before.nodes.get(id)?.b?.[F.prop];
+          const b = after.nodes.get(id)?.b?.[F.prop];
+          return Math.abs(b - a) > 1 ? null : { verdict: 'noop', detail: `${F.ko} 칸은 있는데 값이 안 먹음` };
+        },
+      });
+    }
+  }
 }
 
 async function setClipboard(ed, { text, png }) {
@@ -403,20 +534,7 @@ async function b3(ctx) {
       await s.ed.frames(2);
     },
   });
-  const panel = [
-    ['text', '글', (x) => x.headline, 'x', 99999], ['text', '글', (x) => x.headline, 'x', -99999],
-    ['text', '글', (x) => x.headline, 'y', 99999], ['text', '글', (x) => x.headline, 'y', -99999],
-    ['text', '글', (x) => x.headline, 'size', 900],
-    ['shape', '도형', (x) => x.shape, 'x', 99999], ['shape', '도형', (x) => x.shape, 'y', -99999],
-  ];
-  for (const [key, label, of, field, value] of panel) {
-    await leakPath(ctx, s, {
-      id: `panel-${key}-${field}${value < 0 ? 'neg' : ''}`,
-      name: `${label} 오른쪽 칸 ${field === 'size' ? '글자 크기' : field.toUpperCase()} = ${value}`,
-      keep: of(s)?.id,
-      act: () => typeField(s.ed, of(s), field, value),
-    });
-  }
+  await panelPaths(ctx, s);
   await leakPath(ctx, s, {
     id: 'draw-outside',
     name: '페이지 밖 빈 자리에 도형 그리기',
@@ -469,6 +587,7 @@ async function a(ctx) {
   // 내용이 든 화면 (처음 온 사람은 템플릿을 눌러 넣은 것)
   const ed = await ctx.open();
   await ed.shot(`a-open`);
+  await ed.final(`my-${ctx.view}`);
   await ctx.check('page-shown', '편집 화면에 페이지(내용)가 떠 있음', async () => {
     const d = await ed.doc();
     const f = pageFrame(d);
@@ -609,11 +728,11 @@ async function d(ctx) {
   const { para } = pick(base);
   const move = { x: 120, y: 60 };
   let after;
-  await ctx.check('drop-where-released', '영역 안 글을 끌면 놓은 자리에 있음', async () => {
-    const n = await need(ed, para);
+  await ctx.check('drop-where-released', '영역 안 글을 고르지 않고 바로 끌면 놓은 자리에 있음', async () => {
+    const from = await ed.reveal(para.id);
+    const n = (await ed.doc()).nodes.get(para.id);
     const m = await ed.mapper();
-    const from = m.screen(center(n.b));
-    await ed.drag(from, { x: from.x + move.x * m.view.zoom, y: from.y + move.y * m.view.zoom }, { during: () => ed.shot('d-snapline') });
+    await ed.drag(from, { x: from.x + move.x * m.view.zoom, y: from.y + move.y * m.view.zoom });
     after = await ed.doc();
     const got = after.nodes.get(para.id)?.b;
     if (!got) throw new Error('글이 없어짐');
@@ -627,7 +746,10 @@ async function d(ctx) {
   });
   await ctx.check('others-stay', '다른 요소는 안 움직임', async () => {
     if (!after || signature(after) === signature(base)) throw new Error('끌기로 바뀐 것이 없음');
-    const list = moved(base, after, new Set(subtree(base, para.id).map((n) => n.id)));
+    // 글을 담은 상자들은 크기가 달라질 수 있어 뺀다 (그 뒤의 요소·영역이 밀리면 아래에서 걸린다)
+    const skip = new Set(subtree(base, para.id).map((n) => n.id));
+    for (let p = base.nodes.get(para.id).parent; p != null; p = base.nodes.get(p).parent) skip.add(p);
+    const list = moved(base, after, skip);
     if (list.length) throw new Error(`${list.length}개 움직임: ${list.slice(0, 5).map((x) => `${x.name}#${x.id}`).join(', ')}`);
     return '움직인 것 없음';
   });
@@ -643,18 +765,34 @@ async function d(ctx) {
     return used;
   });
   if (!(await ed.undoTo(base))) await ed.load();
-  await ctx.check('edge-stop', '페이지 가장자리에서 멈춤', async () => {
-    const n = await need(ed, para);
-    const before = await ed.doc();
+  await ctx.check('snap-center', '페이지 가운데 근처에 놓으면 가운데에 붙음 (끄는 중 맞춤선 캡처)', async () => {
+    await ed.deselect();
+    const from = await ed.reveal(para.id);
+    const n = (await ed.doc()).nodes.get(para.id);
     const m = await ed.mapper();
-    const from = m.screen(center(n.b));
+    const mid = center(pageFrame(await ed.doc()).b).x;
+    // 가운데에서 화면 3px 비켜서 놓는다
+    const to = { x: from.x + (mid - center(n.b).x) * m.view.zoom + 3, y: from.y + 30 };
+    await ed.drag(from, to, { during: async () => { await ed.shot('d-snapline'); if (ctx.view === 1440) await ed.final('drag-guide'); } });
+    const off = center((await ed.doc()).nodes.get(para.id).b).x - mid;
+    if (Math.abs(off) > 1.5) throw new Error(`가운데에서 ${off.toFixed(1)}px (화면 3px = ${(3 / m.view.zoom).toFixed(0)}px 비켜 놓음)`);
+    return `가운데에서 ${off.toFixed(1)}px`;
+  });
+  if (!(await ed.undoTo(base))) await ed.load();
+  await ctx.check('edge-stop', '페이지 가장자리에서 멈춤', async () => {
+    await ed.deselect();
+    const from = await ed.reveal(para.id);
+    const before = await ed.doc();
     await ed.drag(from, { x: from.x - 600, y: from.y }, { during: () => ed.shot('d-edge-stop') });
     const now = await ed.doc();
     const L = leaks(before, now);
     await ed.shot('d-edge-dropped');
+    if (ctx.view === 1440) await ed.final('edge-stop');
     if (L.list.length || L.frame.length) throw new Error(`밖으로 나감: ${L.list.map((o) => `${o.name} ${o.px}px`).join(', ')} ${L.frame.join(', ')}`);
     if (signature(before) === signature(now)) throw new Error('아무것도 안 움직임');
-    return `글 왼쪽 끝 x=${now.nodes.get(para.id).b.x}`;
+    const gap = Math.round(now.nodes.get(para.id).b.x - pageFrame(now).b.x);
+    if (Math.abs(gap) > 2) throw new Error(`페이지 왼쪽 끝까지 ${gap}px 남기고 멈춤`);
+    return `페이지 왼쪽 끝까지 ${gap}px`;
   });
   await ed.close();
 }
@@ -680,7 +818,19 @@ async function e(ctx) {
   await ed.deselect();
   const base = await ed.doc();
   const { headline, photo } = pick(base);
-  await ctx.check('edit-korean', '글 두 번 눌러 한글로 고치기', async () => {
+  await ctx.check('one-click', '영역 안 글·사진을 한 번 누르면 바로 골라짐', async () => {
+    for (const [label, node] of [['글', headline], ['사진', photo]]) {
+      if (!node) throw new Error(`시험할 ${label}이 없음`);
+      await ed.deselect();
+      await ed.click(await ed.reveal(node.id));
+      await ed.breakDoubleClick();
+      const sel = (await ed.doc()).selection;
+      if (sel.length !== 1 || sel[0] !== node.id) throw new Error(`${label}: 한 번 누르면 ${JSON.stringify(sel.map((id) => id))} 가 골라짐 (원하는 것 ${node.id})`);
+    }
+    await ed.deselect();
+    return '글·사진 모두 한 번에';
+  });
+  await ctx.check('edit-korean', '글을 두 번 누르면 바로 고쳐짐 (한글)', async () => {
     if (!headline) throw new Error('고칠 글이 없음');
     const n = await textDeep(ed, headline);
     await ed.press('Control+a');
@@ -690,7 +840,8 @@ async function e(ctx) {
     const got = (await ed.doc()).nodes.get(headline.id)?.chars;
     await ed.shot('e-korean');
     if (got !== '새봄 한글 고치기 시험') throw new Error(`글이 ${JSON.stringify(got)}`);
-    return `두 번 누르기 ${n}회`;
+    if (n > 1) throw new Error(`글은 고쳐지지만 두 번 누르기를 ${n}번 해야 열림`);
+    return '한 번의 두 번 누르기';
   });
   await ctx.check('photo-replace', '사진 바꾸기', async () => {
     await need(ed, photo);
@@ -718,8 +869,9 @@ async function e(ctx) {
     await ed.scrollTo(pt, { x: 0.5, y: 0.45 });
     const m = await ed.mapper();
     await ed.click({ x: m.screen(pt).x, y: m.screen(pt).y });
-    const sel = (await ed.doc()).selection;
-    if (sel[0] !== s.id) throw new Error(`영역이 안 골라짐 (고른 것 ${JSON.stringify(sel)}, 영역 ${s.id})`);
+    // 새 편집기는 그 자리의 글·사진이 바로 골라질 수 있다. 그 영역 안의 것이면 단추 줄은 영역을 안다
+    const now = await ed.doc();
+    if (!subtree(now, s.id).some((n) => n.id === now.selection[0])) throw new Error(`영역이 안 골라짐 (고른 것 ${JSON.stringify(now.selection)}, 영역 ${s.id})`);
     return s.id;
   };
   const bar = async (testid) => {
@@ -811,22 +963,99 @@ async function publish(ed, slug) {
   return link.getAttribute('href');
 }
 
-/** 공개 주소를 1440·390 으로 열어 내용·가로 넘침 확인 */
-async function openPublished(ctx, link, must, tag) {
-  const said = [];
-  for (const width of [1440, 390]) {
-    const context = await ctx.browser.newContext({ viewport: { width, height: 900 }, isMobile: width < 500 });
-    const page = await context.newPage();
-    const res = await page.goto(link, { waitUntil: 'load' });
-    const got = await page.evaluate(() => ({ text: document.body.innerText.replace(/\s+/g, ''), sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
-    await page.screenshot({ path: path.join(ctx.shots, `f-${tag}-${width}-from${ctx.view}.png`), fullPage: true });
-    await context.close();
-    if (res.status() !== 200) throw new Error(`${width}: ${res.status()}`);
-    if (got.sw > got.cw + 1) throw new Error(`${width}: 가로 넘침 ${got.sw} > ${got.cw}`);
-    if (must && !got.text.includes(must.replace(/\s+/g, ''))) throw new Error(`${width}: 새 내용 '${must}' 이 없음 (지금 ${got.text.slice(0, 60)})`);
-    said.push(`${width} 열림`);
+/** 공개 주소를 한 폭으로 열어 캡처하고 잰다. target: 그 글을 가진 가장 안쪽 요소의 자리와 겹친 글 */
+async function look(ctx, link, width, tag, target) {
+  const context = await ctx.browser.newContext({ viewport: { width, height: 900 }, isMobile: width < 500 });
+  const page = await context.newPage();
+  const res = await page.goto(link, { waitUntil: 'load' });
+  await page.evaluate(() => document.fonts.ready);
+  const got = await page.evaluate((want) => {
+    const flat = (s) => (s ?? '').replace(/\s+/g, '');
+    const all = [...document.body.querySelectorAll('*')];
+    const has = (el) => flat(el.textContent) === want;
+    const el = want ? all.find((e) => has(e) && ![...e.children].some(has)) : null;
+    const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height }; };
+    const over = [];
+    if (el) {
+      const a = box(el);
+      for (const e of all) {
+        if (e === el || el.contains(e) || e.contains(el)) continue;
+        const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || e.tagName === 'IMG';
+        if (!own || !e.getClientRects().length) continue;
+        const b = box(e);
+        const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        if (w > 2 && h > 2) over.push(flat(e.textContent).slice(0, 16) || e.tagName);
+      }
+    }
+    return { text: flat(document.body.innerText), sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, box: el ? box(el) : null, over };
+  }, target ?? null);
+  await page.screenshot({ path: path.join(ctx.shots, `f-${tag}-${width}-from${ctx.view}.png`), fullPage: true });
+  if (ctx.view === 1440 && tag === 'republish') await page.screenshot({ path: path.join(ctx.shots, 'final', `published-${width}.png`), fullPage: true });
+  await context.close();
+  return { width, status: res.status(), ...got };
+}
+
+/** 한 폭의 결과 판정: 열림·가로 넘침 없음·새 내용 */
+function judgeWidth(r, must) {
+  if (r.status !== 200) return `${r.width}: ${r.status}`;
+  if (r.sw > r.cw + 1) return `${r.width}: 가로 넘침 ${r.sw} > ${r.cw}`;
+  if (must && !r.text.includes(must.replace(/\s+/g, ''))) return `${r.width}: 새 내용 '${must}' 이 없음 (지금 ${r.text.slice(0, 60)})`;
+  return '';
+}
+
+/** 1440·390 으로 열어 잰다 (둘 다 캡처). bad: 열림·넘침·내용 문제. 던지는 것은 부른 쪽에서 (잰 값을 다른 확인도 쓴다) */
+async function openPublished(ctx, link, must, tag, target) {
+  const got = [];
+  for (const width of [1440, 390]) got.push(await look(ctx, link, width, tag, target));
+  const bad = got.map((r) => judgeWidth(r, must)).filter(Boolean).join(' · ');
+  return { said: got.map((r) => `${r.width} 열림`).join(', '), got, bad };
+}
+
+const hits = (a, b, m = 0) => a.x < right(b) + m && right(a) > b.x - m && a.y < bottom(b) + m && bottom(a) > b.y - m;
+
+/** 옮긴 뒤 겹치면 안 되는 것들: 글·사진·도형(맨 아래 노드)과 단추(낮은 색 상자). 자기와 자기를 담은 상자는 뺀다 */
+function obstacles(d, id) {
+  const skip = new Set(subtree(d, id).map((n) => n.id));
+  for (let p = d.nodes.get(id).parent; p != null; p = d.nodes.get(p).parent) skip.add(p);
+  return [...d.nodes.values()].filter((n) => n.b && !skip.has(n.id) && (!n.children.length || (n.fills && n.fills !== '[]' && n.b.height < 120)));
+}
+
+/** 같은 영역 안에서 원래 자리와 40px 넘게 떨어진, 비어 있는 가장 가까운 자리 */
+function freeSpot(d, id) {
+  const box = d.nodes.get(id).b;
+  const sec = sections(d).find((s) => subtree(d, s.id).some((n) => n.id === id));
+  if (!sec) return null;
+  const others = obstacles(d, id);
+  const spots = [];
+  for (let y = sec.b.y + 16; y + box.height <= bottom(sec.b) - 16; y += 12) {
+    for (let x = sec.b.x + 24; x + box.width <= right(sec.b) - 24; x += 24) {
+      const far = Math.hypot(x - box.x, y - box.y);
+      if (far >= 40) spots.push({ x, y, far });
+    }
   }
-  return said.join(', ');
+  return spots.sort((a, b) => a.far - b.far).find((p) => !others.some((o) => hits({ ...box, x: p.x, y: p.y }, o.b, 16))) ?? null;
+}
+
+/** 글 하나를 마우스로 빈 자리에 자유롭게 옮기고 저장까지. 옮긴 뒤의 노드를 돌려준다 */
+async function moveFreely(ed) {
+  const d = await ed.doc();
+  const { para } = pick(d);
+  if (!para) throw new Error('옮길 글이 없음');
+  const spot = freeSpot(d, para.id);
+  if (!spot) throw new Error('영역 안에 겹치지 않는 빈 자리가 없음');
+  await ed.deselect();
+  const from = await ed.reveal(para.id);
+  const m = await ed.mapper();
+  await ed.drag(from, { x: from.x + (spot.x - para.b.x) * m.view.zoom, y: from.y + (spot.y - para.b.y) * m.view.zoom });
+  const after = await ed.doc();
+  const now = after.nodes.get(para.id);
+  if (Math.abs(now.b.x - para.b.x) < 2 && Math.abs(now.b.y - para.b.y) < 2) throw new Error('끌어도 글이 안 옮겨짐');
+  const over = obstacles(after, para.id).filter((o) => hits(now.b, o.b));
+  if (over.length) throw new Error(`옮긴 자리가 겹침: ${over.slice(0, 4).map((o) => o.name).join(', ')}`);
+  await ed.deselect();
+  await ed.waitSaved();
+  return now;
 }
 
 async function editSomething(ed, words) {
@@ -870,17 +1099,51 @@ async function f(ctx) {
     const ed = await ctx.open({ user, seed: false });
     await ed.shot('f-old-open');
     const words = `새 화면에서 고친 글 ${ctx.view}`;
+    let free = null; // 자유롭게 옮긴 글
+    let link = null;
+    let shown = null; // 공개 화면에서 잰 것
     await ctx.check('autosave-keeps-old', '손으로 글 고치고 자동 저장한 뒤 예전 저장 내용·공개 파일이 그대로', async () => {
       await editSomething(ed, words);
       const changed = changedKeys(before, await hashes(dataDir, user, slug));
       if (changed.length) throw new Error(`바뀜: ${changed.join(', ')}`);
       return `${Object.keys(before).length}개 그대로`;
     });
+    await ctx.check('move-before-publish', '공개 전에 글 하나를 마우스로 자유롭게 옮기고 저장', async () => {
+      free = await moveFreely(ed);
+      return `(${Math.round(free.b.x)}, ${Math.round(free.b.y)})`;
+    });
     await ctx.check('publish-same-url', '공개하기 → 같은 주소에서 고친 글이 열림 (1440·390, 가로 넘침 없음)', async () => {
-      const link = await publish(ed, slug);
+      link = await publish(ed, slug);
       if (!link.includes(`//${slug}.`)) throw new Error(`주소가 다름: ${link}`);
       await ed.shot('f-published-editor');
-      return `${link.replace(/:\d+/, '')} ${await openPublished(ctx, link, words, 'republish')}`;
+      const r = await openPublished(ctx, link, words, 'republish', free?.chars.replace(/\s+/g, ''));
+      shown = r.got;
+      if (r.bad) throw new Error(r.bad);
+      return `${link.replace(/:\d+/, '')} ${r.said}`;
+    });
+    await ctx.check('publish-390-stack', '공개 화면 390(휴대폰): 옮긴 글이 다른 것과 안 겹침', async () => {
+      const r = shown?.find((x) => x.width === 390);
+      if (!free || !r) throw new Error('앞 단계(옮기기·공개)가 안 돼서 확인 못 함');
+      if (!r.box) throw new Error('공개 화면에서 옮긴 글을 못 찾음');
+      if (r.over.length) throw new Error(`옮긴 글이 겹침: ${r.over.slice(0, 4).join(', ')}`);
+      return '겹침 없음';
+    });
+    await ctx.check('publish-moved-same-spot', '공개 화면(1440)에서 옮긴 글이 편집 화면과 같은 자리', async () => {
+      if (!free || !shown) throw new Error('앞 단계(옮기기·공개)가 안 돼서 확인 못 함');
+      const box = shown.find((r) => r.width === 1440).box;
+      if (!box) throw new Error('공개 화면에서 옮긴 글을 못 찾음');
+      const said = `편집 (${Math.round(free.b.x)}, ${Math.round(free.b.y)}) / 공개 (${Math.round(box.x)}, ${Math.round(box.y)})`;
+      if (Math.abs(box.x - free.b.x) > 8 || Math.abs(box.y - free.b.y) > 8) throw new Error(said);
+      return said;
+    });
+    await ctx.check('publish-768', '공개 화면 768 폭: 가로 넘침 없음, 옮긴 글이 다른 것과 안 겹침', async () => {
+      if (!link) throw new Error('공개가 안 돼서 확인 못 함');
+      const r = await look(ctx, link, 768, 'republish', free?.chars.replace(/\s+/g, ''));
+      const bad = judgeWidth(r, words);
+      if (bad) throw new Error(bad);
+      if (free && !r.box) throw new Error('옮긴 글을 못 찾음');
+      if (r.over.length) throw new Error(`옮긴 글이 겹침: ${r.over.slice(0, 4).join(', ')}`);
+      return '넘침·겹침 없음';
     });
     await ctx.check('publish-keeps-old-docs', '공개 뒤에도 예전 저장 내용은 그대로', async () => {
       const keys = Object.keys(before).filter((k) => k.startsWith('sites/') && !k.endsWith('meta.json'));
@@ -910,7 +1173,9 @@ async function f(ctx) {
     await editSomething(ed, words);
     const link = await publish(ed, newSlug);
     if (!link.includes(`//${newSlug}.`)) throw new Error(`주소가 다름: ${link}`);
-    return openPublished(ctx, link, words, 'first');
+    const r = await openPublished(ctx, link, words, 'first');
+    if (r.bad) throw new Error(r.bad);
+    return r.said;
   });
   await ed.close();
 }

@@ -303,10 +303,12 @@ export class Editor {
       // 가로는 페이지가 화면에서 벗어나지 않게 막혀 있어, 보이기만 하면 된다
       const okX = Math.abs(dx) < 40 || (!centerX && s.x > c.x + 40 && s.x < c.x + c.width - 40);
       if (okX && Math.abs(dy) < 40) return m;
+      const was = JSON.stringify([m.view.cx, m.view.cy]);
       await this.page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
       await this.page.mouse.wheel(okX ? 0 : dx, Math.abs(dy) < 40 ? 0 : dy);
       await this.frames(2);
-      await this.settle();
+      const now = await this.settle();
+      if (JSON.stringify([now.cx, now.cy]) === was) break; // 새 편집기는 페이지 끝에서 더 안 밀린다
     }
     return this.mapper();
   }
@@ -322,7 +324,7 @@ export class Editor {
       await this.page.mouse.wheel(0, v.zoom > target ? 60 : -60);
       await this.page.keyboard.up('Control');
       await this.frames(2);
-      await this.settle();
+      if ((await this.settle()).zoom === v.zoom) break; // 확대 제한에 닿음
     }
     return this.view();
   }
@@ -377,30 +379,48 @@ export class Editor {
     await this.frames(2);
   }
 
-  /**
-   * 노드를 골라 낸다: Ctrl+누르기(안쪽까지 고르기). 고른 것이 그 노드가 아니면 false.
-   * at 은 노드 상자 안의 비율 자리.
-   */
-  async select(id, at = { x: 0.5, y: 0.5 }) {
-    await this.press('Escape');
-    await this.press('Escape');
-    const d = await this.doc();
-    const n = d.nodes.get(id);
-    if (!n?.b) return false;
+  /** 다음 누름이 두 번 누르기로 묶이지 않게 쉰다 (조건이 아니라 편집기의 두 번 누르기 시간) */
+  async breakDoubleClick() {
+    await this.page.waitForTimeout(400);
+  }
+
+  /** 노드의 자리(상자 안의 비율)를 화면에 보이게 하고 그 화면 좌표를 돌려준다. 없는 노드면 null */
+  async reveal(id, at = { x: 0.5, y: 0.5 }) {
+    const n = (await this.doc()).nodes.get(id);
+    if (!n?.b) return null;
     const pt = { x: n.b.x + n.b.width * at.x, y: n.b.y + n.b.height * at.y };
     let m = await this.mapper();
     const s = m.screen(pt);
     const c = m.canvas;
     // 아래쪽 110px 은 떠 있는 도구 줄이 가린다
     if (s.x < c.x + 24 || s.x > c.x + c.width - 24 || s.y < c.y + 60 || s.y > c.y + c.height - 140) m = await this.scrollTo(pt);
-    await this.click(m.screen(pt), { mods: ['Control'] });
-    const sel = (await this.doc()).selection;
-    return sel.length === 1 && sel[0] === id;
+    return m.screen(pt);
+  }
+
+  /**
+   * 노드를 골라 낸다: 사용자처럼 한 번 누르고, 안 되면 Ctrl+누르기(안쪽까지 고르기). 그래도 그 노드가 아니면 false.
+   * '한 번 눌러 골라짐' 자체는 e 의 one-click 이 따로 본다.
+   */
+  async select(id, at = { x: 0.5, y: 0.5 }) {
+    await this.deselect();
+    const to = await this.reveal(id, at);
+    if (!to) return false;
+    const picked = async () => {
+      const sel = (await this.doc()).selection;
+      return sel.length === 1 && sel[0] === id;
+    };
+    for (const mods of [[], ['Control']]) {
+      await this.click(to, { mods });
+      await this.breakDoubleClick();
+      if (await picked()) return true;
+      await this.deselect();
+    }
+    return false;
   }
 
   /** 고른 것이 없게 */
   async deselect() {
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 8; i++) {
       if (!(await this.doc()).selection.length) return;
       await this.press('Escape');
     }
@@ -425,6 +445,12 @@ export class Editor {
 
   shot(name) {
     return this.page.screenshot({ path: path.join(this.shots, `${name}-${this.width}.png`) });
+  }
+
+  /** 정해 둔 이름의 최종 캡처: <SHOTS>/final/<이름>.png */
+  final(name) {
+    // next dev 의 왼쪽 아래 표시(N)는 가린다
+    return this.page.screenshot({ path: path.join(this.shots, 'final', `${name}.png`), style: 'nextjs-portal{display:none}' });
   }
 
   /** 자동 저장이 끝날 때까지 (화면 글 '저장됨', 편집기 '바뀜' 꺼짐) */
