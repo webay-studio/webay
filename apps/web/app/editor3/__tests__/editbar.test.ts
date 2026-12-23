@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_PHOTO_BYTES, moveIndex, photoOf, replacePhotoCommands, revealCy, sectionOf, type PageNode } from '../editbar-logic';
+import { MAX_PHOTO_BYTES, moveIndex, photoIn, photoOf, replacePhotoCommands, revealCy, sectionOf, type PageNode } from '../editbar-logic';
 import { fitView } from '../fit';
 import { FIG_MAX_ASSET_BYTES } from '../../../lib/service/figcraft-upload';
 
@@ -41,6 +41,14 @@ describe('사진 바꾸기', () => {
     expect(photoOf({ id: 7, fills })?.index).toBe(1);
     expect(photoOf({ id: 7, fills: [{ type: 'solid' }] })).toBeNull();
     expect(photoOf(null)).toBeNull();
+  });
+  it('고른 것 안에 보이는 사진이 한 장뿐이면 그 사진, 여러 장이면 없음', () => {
+    const image = [{ type: 'image' }];
+    const one = { id: 1, children: [{ id: 2, children: [{ id: 3, fills: image }] }, { id: 4, visible: false, fills: image }] };
+    expect(photoIn(one)?.id).toBe(3);
+    expect(photoIn({ id: 1, children: [{ id: 2, fills: image }, { id: 3, fills: image }] })).toBeNull();
+    expect(photoIn({ id: 1, fills: image, children: [{ id: 2, fills: image }] })?.id).toBe(1);
+    expect(photoIn(null)).toBeNull();
   });
   it('채움 방식이면 사진만 바꾸고, 아니면 채움으로 함께 바꾼다', () => {
     const fill = replacePhotoCommands({ id: 7, index: 0, paint: { type: 'image', scale_mode: 'fill' } }, 'AAAA');

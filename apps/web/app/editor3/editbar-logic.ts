@@ -54,6 +54,25 @@ export function photoOf(node: { id: NodeId; fills?: ImagePaint[] } | null | unde
   return null;
 }
 
+export type PhotoNode = { id: NodeId; type?: string; visible?: boolean; fills?: ImagePaint[]; children?: PhotoNode[] };
+
+/** 고른 것 안에서 바꿀 사진: 고른 것이 사진이면 그것, 아니면 안에 보이는 사진이 딱 한 장일 때 그 사진 (깊이 든 사진까지 여러 번 누르지 않게) */
+export function photoIn(node: PhotoNode | null | undefined): Photo | null {
+  const own = photoOf(node);
+  if (own || !node) return own;
+  const found: Photo[] = [];
+  const walk = (n: PhotoNode) => {
+    for (const c of n.children ?? []) {
+      if (c.visible === false) continue;
+      const photo = photoOf(c);
+      if (photo) found.push(photo);
+      walk(c);
+    }
+  };
+  walk(node);
+  return found.length === 1 ? found[0] : null;
+}
+
 /** 공개 한도: 사진 한 장 3MB (서버 FIG_MAX_ASSET_BYTES 와 같은 값) */
 export const MAX_PHOTO_BYTES = 3_000_000;
 export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];

@@ -11,7 +11,7 @@ import {
   MAX_PHOTO_BYTES,
   PHOTO_TYPES,
   moveIndex,
-  photoOf,
+  photoIn,
   replacePhotoCommands,
   revealCy,
   sectionOf,
@@ -85,8 +85,13 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
     let section: Section | null = null;
     let photo: Photo | null = null;
     if (selection.length) {
-      section = sectionOf(await readPage(fc), selection);
-      if (selection.length === 1) photo = photoOf(await fc.execute('node.get', { id: selection[0], depth: 0, fields: ['fills'] }).catch(() => null));
+      const page = await readPage(fc);
+      section = sectionOf(page, selection);
+      if (selection.length === 1) {
+        // 페이지 틀 전체를 골랐을 때는 틀 자신의 사진만 본다
+        const depth = page && String(page.id) === String(selection[0]) ? 0 : 64;
+        photo = photoIn(await fc.execute('node.get', { id: selection[0], depth, fields: ['fills', 'visible'] }).catch(() => null));
+      }
     } else if (status.undo || status.redo) {
       await readPage(fc); // 되돌린 뒤 기억한 페이지 틀 id 를 바로잡는다
     }
@@ -274,7 +279,7 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
           </button>
         </>
       )}
-      {!section && !photo && <span className="e3-editbar-hint">영역이나 사진을 누르면 단추가 나와요</span>}
+      {!section && !photo && <span className="e3-editbar-hint">누르면 영역, 두 번 누르면 안쪽을 골라요</span>}
       <input
         ref={fileRef}
         type="file"
