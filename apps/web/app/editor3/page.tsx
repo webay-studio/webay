@@ -7,6 +7,7 @@
 // 화면 표시 testid: docs/editor3-testids.md
 import { useEffect, useRef, useState } from 'react';
 import './editor3.css';
+import EditBar from './EditBar';
 import PartsPanel from './PartsPanel';
 import PhonePreview from './PhonePreview';
 import PreviewDialog, { type PreviewMode } from './PreviewDialog';
@@ -276,7 +277,11 @@ export default function Editor3Page() {
           </div>
         </aside>
         <div className="e3-stage">
-          <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" data-testid="editor3-canvas" />
+          {/* T-354 시험용 연결: 공용 편집 부품으로 옮길 때 이 묶음째 옮긴다 (onMessage 는 다시 맞추지 않는 setPanelNote) */}
+          <div className="e3-editcol">
+            <EditBar getFigcraft={getFigcraft} ready={ready} onMessage={setPanelNote} onFit={() => refit(0)} />
+            <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" data-testid="editor3-canvas" />
+          </div>
           <PhonePreview getFigcraft={getFigcraft} ready={ready} />
           {showEmpty && (
             // 안내 자체는 클릭을 막지 않는다 (카드의 글은 통과, 단추만 누를 수 있다)
