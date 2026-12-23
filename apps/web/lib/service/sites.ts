@@ -66,7 +66,7 @@ function sampleDir(): string {
   throw new Error('첫 화면 예시 파일(samples/첫화면)을 찾지 못했어요.');
 }
 
-async function readSampleDocs(): Promise<{ site: Doc; academy: Doc; dir: string }> {
+export async function readSampleDocs(): Promise<{ site: Doc; academy: Doc; dir: string }> {
   const dir = sampleDir();
   const site = JSON.parse(await readFile(path.join(dir, '사이트.json'), 'utf8')) as Doc;
   const academy = JSON.parse(await readFile(path.join(dir, '학원.json'), 'utf8')) as Doc;

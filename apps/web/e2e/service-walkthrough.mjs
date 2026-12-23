@@ -98,8 +98,9 @@ try {
     if (shotFile) await shot(page, shotFile);
     const r = await page.request.get(`${BASE}/api/auth/fake-login?user=${encodeURIComponent(id)}`);
     assert.equal(r.status(), 200, '가짜 로그인 실패');
-    await page.goto(`${BASE}/my`);
-    await page.waitForURL('**/my');
+    // /my 는 새 편집 화면이 됐다. 이 시연은 예전 편집 화면을 본다.
+    await page.goto(`${BASE}/my/classic`);
+    await page.waitForURL('**/my/classic');
   };
 
   // 글 고치기: 미리보기에서 메인 배너 제목을 누르면 바로 고칠 수 있다 (Ctrl+Enter 로 끝냄)

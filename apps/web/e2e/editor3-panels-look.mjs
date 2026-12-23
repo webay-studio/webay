@@ -62,7 +62,7 @@ try {
     page.on('dialog', (d) => d.accept());
     const login = await ctx.request.get(`${BASE}/api/auth/fake-login?user=alice01`);
     assert.equal(login.status(), 200, '가짜 로그인 실패');
-    await page.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => Boolean(document.querySelector('iframe[title="figcraft 편집기"]')?.contentWindow?.figcraft), null, { timeout: 120000 });
     log(`@${WIDTH} 편집기 준비됨`);
 

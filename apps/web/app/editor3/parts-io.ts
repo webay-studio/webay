@@ -5,6 +5,8 @@
 import { insertPart } from '@webay/site-builder/parts/insert.js';
 import type { FigcraftLike } from './dropPlace';
 import { inPageStep } from './one-step';
+import { PROFILE_LOGO_SRC, personalizeNode } from './personalize';
+import { loadStart, resetStart } from './start-info';
 
 export type Exec = (cmd: string, params?: unknown) => Promise<any>;
 export type Figcraft = FigcraftLike & { execute: Exec };
@@ -27,6 +29,12 @@ export const setPageFrameId = (id: number | string | null): void => {
   pageFrameId = id;
 };
 const frameMemory = { get: getPageFrameId, set: setPageFrameId };
+
+/** 편집 화면을 새로 열 때: 앞 화면(다른 계정일 수 있다)에서 기억한 것을 비운다. */
+export function resetPartsSession(): void {
+  pageFrameId = null;
+  resetStart();
+}
 
 const fileCache = new Map<string, Promise<PartFile>>();
 
@@ -91,14 +99,16 @@ export async function insertFromFile(fc: Figcraft, part: string, section: number
   const file = await loadPartFile(part);
   const sec = file.sections[section] ?? file.sections.find((s) => s.si === section);
   if (!sec) throw new Error('이 부품을 찾지 못했어요');
+  // 보기 학원 값은 이 학원 값으로 바꿔 넣는다 (처음 온 사람은 보기 그대로)
+  const { fill } = await loadStart();
   let failures: { name: string; cmd: string; reason: string }[] = [];
   const failed = await inPageStep(fc, '부품 넣기', frameMemory, async (step) => {
     const parent = await ensurePageFrame(step);
-    ({ failures } = await insertPart((cmd: string, params?: unknown) => step.execute(cmd, params), sec.root, {
+    ({ failures } = await insertPart((cmd: string, params?: unknown) => step.execute(cmd, params), fill ? personalizeNode(sec.root, fill) : sec.root, {
       parent,
       x: 0,
       y: 0,
-      loadImage,
+      loadImage: (src: string) => (src === PROFILE_LOGO_SRC && fill?.logo ? Promise.resolve(fill.logo.data) : loadImage(src)),
       index: at,
     }));
   });
@@ -108,6 +118,8 @@ export async function insertFromFile(fc: Figcraft, part: string, section: number
 /** 템플릿 바꾸기: 페이지 전체를 지우고 그 디자인의 섹션을 위에서 아래로 차례로 넣는다. */
 export async function applyTemplate(fc: Figcraft, design: string): Promise<{ failures: number }> {
   const file = await loadDesign(design);
+  // 지우기 전에 학원 정보를 받아 둔다 (못 받으면 지금 내용은 그대로)
+  await loadStart();
   let failures = 0;
   const failed = await inPageStep(fc, '템플릿 바꾸기', frameMemory, async (step) => {
     await clearPageFrame(step);

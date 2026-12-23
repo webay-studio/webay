@@ -52,8 +52,9 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('dialog', (d) => d.accept());
   assert.equal((await ctx.request.get(`${BASE}/api/auth/fake-login?user=alice01`)).status(), 200, '가짜 로그인 실패');
-  await page.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => document.querySelector('[data-testid="editor3-canvas"]')?.contentWindow?.figcraft, null, { timeout: 180000 });
+  await page.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
+  // 초안 확인이 끝나 '공개하기'가 켜지면 편집할 수 있다
+  await page.waitForFunction(() => document.querySelector('[data-testid="editor3-upload"]')?.disabled === false, null, { timeout: 180000 });
   log('편집기 준비됨');
 
   const fc = (cmd, params) => page.evaluate(([c, p]) => document.querySelector('[data-testid="editor3-canvas"]').contentWindow.figcraft.execute(c, p), [cmd, params]);
@@ -159,6 +160,10 @@ try {
   log('템플릿 바꾸기: 되돌리기·다시 하기 한 번 통과');
 
   await page.getByRole('tab', { name: '부품' }).click();
+  // 종류가 접혀 있으면 첫 종류를 펼친다
+  const head = page.locator('[data-testid="editor3-parts-panel"] section button[aria-expanded]').first();
+  await head.waitFor({ state: 'attached', timeout: 60000 });
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
   await tid('editor3-part-card').first().waitFor({ timeout: 60000 });
   const putPart = async () => {
     await tid('editor3-panel-note').evaluate((el) => { el.textContent = ''; }).catch(() => {});
@@ -442,6 +447,37 @@ try {
     assert.equal(m.wrapped, 0, `${width}: 단추 글이 접힘`);
     await shot(`05-all-buttons-${width}`);
   }
+  // 6) 예전 내용이 있는 사람: 처음 열 때 자동으로 채운 화면은 되돌리기 목록에 남지 않는다 (되돌려 빈 화면이 되지 않게)
+  {
+    const ctx2 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const api = ctx2.request;
+    assert.equal((await api.get(`${BASE}/api/auth/fake-login?user=haesol01`)).status(), 200);
+    const state = await (await api.get(`${BASE}/api/editor/state`)).json();
+    const applied = await (await api.post(`${BASE}/api/editor/design-apply`, { data: { site: state.site, academy: state.academy, id: 'c18', 지워도됨: true } })).json();
+    const saved = await (await api.post(`${BASE}/api/editor/save`, { data: { site: applied.site, academy: { ...state.academy, 이름: '해솔수학학원' } } })).json();
+    assert.ok(saved.ok, `예전 저장 실패: ${JSON.stringify(saved)}`);
+    const p2 = await ctx2.newPage();
+    const run2 = (kind, a, b) => p2.evaluate(([k, x, y]) => document.querySelector('[data-testid="editor3-canvas"]').contentWindow.figcraft[k](x, y), [kind, a, b]);
+    const check = async (label) => {
+      await p2.waitForFunction(() => document.querySelector('[data-testid="editor3-upload"]')?.disabled === false, null, { timeout: 180000 });
+      await p2.waitForFunction(() => /저장됨/.test(document.querySelector('[data-testid="editor3-draft-status"]')?.textContent ?? ''), null, { timeout: 60000 });
+      await sleep(1500);
+      const st = (await run2('request', 'ui.inspect')).status;
+      assert.deepEqual([st.undo, st.redo], [0, 0], `${label}: 되돌릴 것이 없어야 해요`);
+      assert.ok(await p2.getByTestId('editor3-undo').isDisabled(), `${label}: 되돌리기가 흐려야 해요`);
+      assert.equal((await run2('execute', 'doc.list')).length, 1, `${label}: 문서는 하나`);
+      const html = (await run2('execute', 'file.exportSiteHtml')).html;
+      assert.ok(html.replace(/<[^>]+>|\s+/g, '').includes('해솔수학학원'), `${label}: 학원 이름이 들어가 있어요`);
+    };
+    await p2.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
+    await check('처음 열기');
+    await p2.screenshot({ path: path.join(SHOTS, '08-first-open.png') });
+    await p2.reload({ waitUntil: 'domcontentloaded' });
+    await check('다시 열기');
+    await ctx2.close();
+    log('처음 자동 채우기는 되돌리기 목록에 안 남음, 저장·다시 열기 통과');
+  }
+
   const mine = errors.filter((e) => /editor3|EditBar|Warning:/.test(e));
   if (mine.length) log(`콘솔 오류: ${mine.slice(0, 5).join(' | ')}`);
   log('모두 통과');

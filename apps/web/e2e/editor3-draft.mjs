@@ -55,17 +55,24 @@ async function waitDraft(ctx, pred, label) {
   }
   assert.fail(`${label}: 서버 초안에 반영되지 않았어요`);
 }
+// 공개 창의 주소 입력칸에 복원된 값 (열어 보고 닫는다)
+async function slugInDialog(page) {
+  await page.locator('[data-testid="editor3-upload"]:not([disabled])').click();
+  const value = await page.locator('[data-testid="editor3-slug"]').inputValue();
+  await page.locator('.service-icon-btn[aria-label="닫기"]').click();
+  return value;
+}
 async function openEditor(ctx, user) {
   assert.equal((await ctx.request.get(`${BASE}/api/auth/fake-login?user=${user}`)).status(), 200);
   const page = await ctx.newPage();
-  await page.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => !!document.querySelector('iframe')?.contentWindow?.figcraft, null, { timeout: 120000 });
   return page;
 }
 
 try {
   // 서버가 뜰 때까지 기다린다
-  for (let i = 0; i < 120; i++) { try { if ((await fetch(`${BASE}/editor3`)).ok) break; } catch {} await sleep(1000); }
+  for (let i = 0; i < 120; i++) { try { if ((await fetch(`${BASE}/my`)).ok) break; } catch {} await sleep(1000); }
   browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox'] });
 
   // 1) 앨리스: 사각형(이름 표시)과 사진을 넣고 저장
@@ -91,7 +98,10 @@ try {
   const rect2 = await fcEval(page, 'shape.rectangle', { width: 50, height: 50, x: 300, y: 300 });
   await fcEval(page, 'node.set', { ids: [rect2.id], props: { name: 'draftmark2' } });
   await waitSaved(page, '이어서 고친 저장');
-  await page.locator('input[aria-label="주소 이름"]').fill('alice-site');
+  // 주소 이름은 공개 창에 적는다 (초안이 함께 기억한다)
+  await page.locator('[data-testid="editor3-upload"]').click();
+  await page.locator('[data-testid="editor3-slug"]').fill('alice-site');
+  await page.locator('.service-icon-btn[aria-label="닫기"]').click();
   // 주소 이름은 다음 저장 때 올라간다: 서버 초안에 이름이 들어갈 때까지 기다린다
   await waitDraft(a1, (d) => d.slug === 'alice-site', '주소 이름 저장');
   await a1.close();
@@ -99,7 +109,7 @@ try {
   const a2 = await browser.newContext();
   page = await openEditor(a2, 'alice01');
   await page.waitForFunction(() => document.querySelector('header [role="status"]')?.textContent?.includes('저장됨'), null, { timeout: 60000 });
-  assert.equal(await page.locator('input[aria-label="주소 이름"]').inputValue(), 'alice-site', '주소 이름이 복원되지 않았어요');
+  assert.equal(await slugInDialog(page), 'alice-site', '주소 이름이 복원되지 않았어요');
   assert.equal(await findCount(page, 'draftmark2'), 1, '재로그인 뒤 이어서 고친 내용이 없어요');
   log('재로그인 뒤 복원: 주소 이름·이어서 고친 내용 확인');
   await a2.close();
@@ -108,7 +118,7 @@ try {
   const b = await browser.newContext();
   page = await openEditor(b, 'bob01');
   await sleep(3000);
-  assert.equal(await page.locator('input[aria-label="주소 이름"]').inputValue(), '', '다른 계정에 주소 이름이 보여요');
+  assert.equal(await slugInDialog(page), '', '다른 계정에 주소 이름이 보여요');
   assert.equal(await findCount(page, 'draftmark'), 0, '다른 계정 화면에 앨리스의 내용이 보여요');
   log('다른 계정(bob01): 앨리스 내용 없음');
   await b.close();

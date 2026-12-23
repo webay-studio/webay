@@ -82,3 +82,17 @@ export async function inPageStep(fc: Figcraft, label: string, frame: FrameMemory
   queue = run.catch(() => undefined);
   return run;
 }
+
+/**
+ * 지금 문서를 되돌리기 목록 없이 다시 연다 (처음 들어올 때 자동으로 채운 화면은 되돌리기로 비워지지 않게).
+ * figcraft 에 목록만 비우는 명령은 없어서: 파일로 받아 → 새로 열고 → 앞 문서를 닫는다. 새 페이지 틀 id 를 돌려준다.
+ */
+export async function forgetHistory(fc: Figcraft): Promise<FrameId | null> {
+  const list = async (): Promise<{ index: number; id: FrameId; active: boolean }[]> => (await fc.execute('doc.list')) ?? [];
+  const before = new Set((await list()).filter((d) => d.active).map((d) => String(d.id)));
+  const saved = await fc.execute('file.saveAs', { data: true });
+  await fc.execute('file.open', { data: saved.data, name: saved.name ?? 'draft.figcraft' });
+  const old = (await list()).filter((d) => before.has(String(d.id)) && !d.active).sort((a, b) => b.index - a.index);
+  for (const d of old) await fc.execute('file.close', { index: d.index, force: true });
+  return findPageFrame(fc, null);
+}

@@ -7,6 +7,7 @@ import { prepareForPublish } from './academy/publicize';
 import { attachSubdomain, type AttachResult } from './domains';
 import { ApiError } from './errors';
 import { mimeOf } from './files';
+import { clearPublishMode, NEW_EDITOR_CODE, NEW_EDITOR_MESSAGE, publishedByFigcraft } from './publish-mode';
 import type { Store } from './store/types';
 import { keys, loadState, readMeta, removeUnder, safeRender } from './sites';
 import { slugProblem } from './slug';
@@ -38,12 +39,18 @@ export interface PublishResult {
   mode: AttachResult['mode'];
 }
 
-/** 저장본을 공개한다. 그리기 → 주소 차지 → 파일 쓰기 → 도메인 연결 → 기록 순서. 중간에 실패해도 다시 누르면 된다. */
-export async function publishSite(store: Store, records: Records, u: string, slug: string, opts: { env?: Env; fetch?: FetchLike } = {}): Promise<PublishResult> {
+/**
+ * 저장본을 공개한다. 그리기 → 주소 차지 → 파일 쓰기 → 도메인 연결 → 기록 순서. 중간에 실패해도 다시 누르면 된다.
+ * 마지막 공개가 새 편집 화면이었으면 confirm 없이는 409 (예전 디자인으로 덮어쓰기 때문).
+ */
+export async function publishSite(store: Store, records: Records, u: string, slug: string, opts: { env?: Env; fetch?: FetchLike; confirm?: boolean } = {}): Promise<PublishResult> {
   const problem = slugProblem(slug);
   if (problem) throw new ApiError(400, problem);
   const meta: SiteMeta = await readMeta(records, u);
   if (meta.slug && meta.slug !== slug) throw new ApiError(400, OTHER_SLUG(meta.slug));
+
+  // loadState 는 저장본·사진을 고쳐 쓸 수 있으므로 확인은 그 앞에서 한다
+  if (!opts.confirm && (await publishedByFigcraft(store, u))) throw new ApiError(409, NEW_EDITOR_MESSAGE, NEW_EDITOR_CODE);
 
   const { site, academy } = await loadState(store, records, u);
   // 상담폼 접수 주소·공지 블록 등 공개용으로 다듬은 사본을 그린다 (저장본은 그대로)
@@ -71,6 +78,7 @@ export async function publishSite(store: Store, records: Records, u: string, slu
   const domain = await attachSubdomain(slug, opts);
   const publishedAt = new Date().toISOString();
   await records.putMeta(u, { slug, publishedAt });
+  await clearPublishMode(store, u);
   return { slug, publishedAt, domain: domain.domain, mode: domain.mode };
 }
 

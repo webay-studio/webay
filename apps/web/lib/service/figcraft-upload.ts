@@ -6,6 +6,7 @@ import { attachSubdomain, type AttachResult } from './domains';
 import { ApiError } from './errors';
 import { mimeOf, isSafeRelPath } from './files';
 import type { Records } from './db';
+import { markFigcraftPublish } from './publish-mode';
 import type { Store } from './store/types';
 import { keys, readMeta, removeUnder } from './sites';
 import { slugProblem } from './slug';
@@ -159,6 +160,8 @@ export async function finishUpload(
     throw new ApiError(409, '이미 다른 사람이 쓰는 주소예요.');
   }
 
+  // 공개 파일을 바꾸기 전에 표시부터 남긴다 (중간에 실패해도 예전 공개가 모르고 덮지 않게)
+  await markFigcraftPublish(store, u, slug);
   const keep = new Set<string>(['index.html']);
   await store.put(keys.published(slug, 'index.html'), prepareHtml(body.html), 'text/html; charset=utf-8');
   for (const rel of needed) {
