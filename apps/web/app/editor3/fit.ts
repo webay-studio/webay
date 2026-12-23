@@ -17,13 +17,13 @@ export type PageSpan = { left: number; width: number; top?: number; height?: num
 export type View = { vw: number; vh: number; cy: number };
 
 /** 맞춘 뒤의 확대 비율과 가운데 자리 */
-export function fitView(view: View, page: PageSpan): { zoom: number; cx: number; cy: number } {
+export function fitView(view: View, page: PageSpan, toTop = false): { zoom: number; cx: number; cy: number } {
   const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (view.vw - 2 * MARGIN) / page.width));
   let cy = view.cy;
   if (page.top !== undefined && page.height !== undefined && view.vh > 0) {
     const inside = view.cy > page.top && view.cy < page.top + page.height;
     // 밖이면: 페이지 맨 위가 화면 위에서 여백만큼 아래에 오게
-    if (!inside) cy = page.top + (view.vh / 2 - MARGIN) / zoom;
+    if (toTop || !inside) cy = page.top + (view.vh / 2 - MARGIN) / zoom;
   }
   return { zoom, cx: page.left + page.width / 2, cy };
 }
@@ -43,12 +43,25 @@ async function pageSpan(fc: Exec): Promise<PageSpan> {
   return { left: 0, width: 1440 };
 }
 
-/** 페이지 틀을 편집 영역에 맞춘다. 맞춘 확대 비율을 돌려준다 (못 맞추면 null). */
-export async function fitPageWidth(fc: Exec): Promise<number | null> {
+// 맞추기는 차례로 한다. 겹치면 늦게 읽은 쪽이 옛 자리를 다시 써서 '맨 위로'가 풀린다 (읽고 쓰는 사이가 벌어진다).
+// 줄은 편집기(fc)마다 따로 둔다 (사라진 앞 화면의 끝나지 않는 맞추기를 새 화면이 기다리지 않게).
+const queues = new WeakMap<Exec, Promise<unknown>>();
+
+/** 페이지 틀을 편집 영역에 맞춘다 (toTop 이면 맨 위로). 맞춘 확대 비율을 돌려준다 (못 맞추면 null). */
+export function fitPageWidth(fc: Exec, toTop = false): Promise<number | null> {
+  const run = (queues.get(fc) ?? Promise.resolve()).then(() => fitNow(fc, toTop));
+  queues.set(
+    fc,
+    run.catch(() => null),
+  );
+  return run;
+}
+
+async function fitNow(fc: Exec, toTop: boolean): Promise<number | null> {
   const view = await fc.execute('view.get');
   const vw = num(view?.vw);
   if (vw <= 0) return null;
-  const next = fitView({ vw, vh: num(view?.vh), cy: num(view?.cy) }, await pageSpan(fc));
+  const next = fitView({ vw, vh: num(view?.vh), cy: num(view?.cy) }, await pageSpan(fc), toTop);
   await fc.execute('view.set', next);
   return next.zoom;
 }

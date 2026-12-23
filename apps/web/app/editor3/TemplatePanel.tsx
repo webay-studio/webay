@@ -6,6 +6,7 @@
 import { useMemo, useState } from 'react';
 import { designs } from '../_area/designs.data';
 import { applyTemplate, DESIGN_IMG, type Figcraft } from './parts-io';
+import { fitPageWidth } from './fit';
 import { filterDesigns } from './template-meta';
 import { useDebounced } from './use-debounced';
 import './editor3-panels.css';
@@ -39,6 +40,7 @@ export default function TemplatePanel({
     onMessage(`'${name}' 디자인으로 바꾸는 중이에요`);
     try {
       const r = await applyTemplate(fc, id);
+      await fitPageWidth(fc, true).catch(() => null); // 새 디자인은 맨 위부터 보이게
       onUsed(id);
       onMessage(r.failures ? `'${name}' 디자인으로 바꿨어요. 일부는 빠졌어요 (${r.failures}곳)` : `'${name}' 디자인으로 바꿨어요`);
     } catch (e) {

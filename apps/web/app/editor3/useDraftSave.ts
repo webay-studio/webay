@@ -137,8 +137,8 @@ export function useDraftSave({
   ready: boolean;
   slug: string;
   setSlug: (s: string) => void;
-  /** 저장해 둔 초안이 없을 때 시작 화면을 채운다. 끝날 때까지 자동 저장하지 않는다 (반쯤 만든 화면이 초안이 되지 않게). */
-  seed?: () => Promise<void>;
+  /** 저장해 둔 초안이 없을 때 시작 화면을 채운다. 끝날 때까지 자동 저장하지 않는다 (반쯤 만든 화면이 초안이 되지 않게). 채웠으면 true. */
+  seed?: () => Promise<boolean | void>;
 }): {
   status: DraftStatus;
   message: string;
@@ -236,7 +236,8 @@ export function useDraftSave({
     try {
       const draft = await restoreDraft(fc, (s) => setSlugRef.current(s));
       slugSaved.current = draft?.slug ?? slugRef.current;
-      if (!draft) await seedRef.current?.();
+      // 채운 화면은 '바뀜' 표시가 없어도 한 번 저장한다 (되돌리기 목록을 비우느라 문서를 다시 열기 때문)
+      if (!draft && (await seedRef.current?.())) pending.current = true;
       restoredOk.current = true;
       setRestored(true);
       setRestoreFailed(false);
