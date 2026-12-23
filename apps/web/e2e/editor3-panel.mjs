@@ -52,7 +52,7 @@ try {
   const page = await ctx.newPage();
   const login = await ctx.request.get(`${BASE}/api/auth/fake-login?user=alice01`);
   assert.equal(login.status(), 200, '가짜 로그인 실패');
-  await page.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
 
   // 편집기가 뜰 때까지 기다린다
   const frameEl = await page.waitForSelector('iframe[title="figcraft 편집기"]');
@@ -211,7 +211,7 @@ try {
   const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mp = await mobile.newPage();
   await mobile.request.get(`${BASE}/api/auth/fake-login?user=alice01`);
-  await mp.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
+  await mp.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
   await mp.waitForSelector('iframe[title="figcraft 편집기"]');
   await mp.waitForFunction(() => Boolean(document.querySelector('iframe[title="figcraft 편집기"]')?.contentWindow?.figcraft), null, { timeout: 120000 });
   await mp.screenshot({ path: path.join(SHOTS, 'panel-390.png') });

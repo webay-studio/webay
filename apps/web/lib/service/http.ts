@@ -4,14 +4,14 @@ import { MAX_UPLOAD_BYTES } from './files';
 import { fakeUserFromCookieHeader } from './auth-fake';
 import { supabaseUserIdFromRequest } from './supabase/server';
 
-export const jsonError = (status: number, error: string): Response => Response.json({ error }, { status });
+export const jsonError = (status: number, error: string, code?: string): Response => Response.json(code ? { error, code } : { error }, { status });
 
 /** 오류를 {error:'한국어'} + 4xx 로 바꾼다. 예상 밖 오류는 기록만 하고 일반 문장을 보낸다. */
 export async function withApi(fn: () => Promise<Response>): Promise<Response> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof ApiError) return jsonError(e.status, e.message);
+    if (e instanceof ApiError) return jsonError(e.status, e.message, e.code);
     console.error('[webay]', e);
     return jsonError(500, '처리 중 문제가 생겼어요. 잠시 뒤 다시 해 주세요.');
   }

@@ -70,7 +70,9 @@ export function MyEditorArea() {
 
   // 툴바는 iframe 안에서 그리므로, 최신 값을 읽도록 ref 로 연결해 둔다
   const latest = useRef({ openPublish, onManage, onLogout, shownUrl });
-  latest.current = { openPublish, onManage, onLogout, shownUrl };
+  useEffect(() => {
+    latest.current = { openPublish, onManage, onLogout, shownUrl };
+  });
   useEffect(() => {
     const host: HostBridge = {
       publish: () => { void latest.current.openPublish(); },
