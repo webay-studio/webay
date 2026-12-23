@@ -2,7 +2,7 @@
 
 화면 코드는 `apps/web/app/_area/SiteEditor.area.tsx` 하나예요. `/editor3` 은 `/my` 로 보내요. 예전 편집 화면은 `/my/classic`.
 
-e2e(`apps/web/e2e/editor3-full.mjs`, `my-editor.mjs`)는 아래 testid 를 먼저 찾고, 없으면 지금 화면의 `aria-label` 로 찾는다.
+e2e(`apps/web/e2e/editor3-full.mjs`, `my-switch.mjs`)는 아래 testid 를 먼저 찾고, 없으면 지금 화면의 `aria-label` 로 찾는다.
 새 UI(큰 카드·검색·칩)를 만드는 작업자는 아래 testid 를 달아 주면 e2e 가 그대로 통과한다.
 
 | testid | 어디 | 필요한 속성 | 쓰는 곳 |

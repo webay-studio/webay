@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SAMPLE, PROFILE_LOGO_SRC, fillHref, fillText, personalizeNode, type Fill } from '../personalize';
+import { SAMPLE, PROFILE_LOGO_SRC, fillHref, fillText, isCellRow, personalizeNode, type Fill } from '../personalize';
 import type { PartFile, PartNode } from '../parts-io';
 
 const fill: Fill = {
@@ -49,6 +49,27 @@ describe('템플릿의 보기 학원 값 바꾸기', () => {
   it('로고 사진은 본인 로고로 바꾸고 높이는 그대로 둔다', () => {
     const out = personalizeNode({ k: 'image', name: '새봄학원 로고', w: 36, h: 36, src: SAMPLE.logo } as unknown as PartNode, fill) as any;
     expect([out.src, out.w, out.h, out.name]).toEqual([PROFILE_LOGO_SRC, 108, 36, '새봄수학학원 로고']);
+  });
+
+  it('글 사이 간격이 칸 폭인 가로 줄은 값이 길어져도 그대로 유지한다 (59개 디자인)', () => {
+    const long: Fill = { ...fill, name: '해솔수학과학전문학원', hours: '평일 오후 1시~10시, 토요일 오전 10시~오후 6시', logo: null };
+    let rows = 0;
+    const flipped: string[] = [];
+    const walk = (a: any, b: any, f: string) => {
+      if (isCellRow(a)) {
+        rows++;
+        if (!isCellRow(b)) flipped.push(`${f}: ${a.name}`);
+      }
+      (a.kids ?? []).forEach((k: any, i: number) => walk(k, b.kids[i], f));
+    };
+    for (const f of designFiles) for (const s of (JSON.parse(readFileSync(PARTS + f, 'utf8')) as PartFile).sections ?? []) walk(s.root, personalizeNode(s.root, long), f);
+    expect(rows).toBeGreaterThan(0);
+    expect(flipped).toEqual([]);
+  });
+
+  it('운영시간이 없으면 그 글 줄을 뺀다', () => {
+    const row = { k: 'frame', name: 'f', w: 100, h: 20, kids: [{ k: 'text', name: 't', w: 100, h: 20, text: `운영시간 ${SAMPLE.hours}` }] } as unknown as PartNode;
+    expect((personalizeNode(row, { ...fill, hours: '' }) as any).kids).toEqual([]);
   });
 
   it('모든 디자인 템플릿에 보기 이름·번호·주소가 남지 않는다', () => {

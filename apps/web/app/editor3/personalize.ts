@@ -39,7 +39,7 @@ function table(f: Fill): Map<string, string> {
     [SAMPLE.name, name],
     // '새봄에서 시작해요' 처럼 줄여 쓴 자리에도 학원 이름 전체를 넣는다 (뒤의 '학원'을 떼면 어색한 이름이 있다)
     [SAMPLE.shortName, name],
-    [SAMPLE.hours, f.hours || '운영시간을 적어 주세요'],
+    [SAMPLE.hours, f.hours],
     ...SAMPLE.phones.map((p): [string, string] => [p, f.phone || '전화번호를 적어 주세요']),
     ...SAMPLE.addresses.map((a): [string, string] => [a, f.address || '주소를 적어 주세요']),
   ]);
@@ -91,7 +91,13 @@ const widthOf = (text: string, size: number) => [...text].reduce((s, c) => s + (
 /** 이보다 긴 한 줄 글은 폭을 늘리지 않고 줄을 바꾼다 */
 const HUG_MAX = 560;
 
-export function personalizeNode(node: PartNode, fill: Fill): PartNode {
+/** insert.js 의 cellRow 와 같은 조건: 칸 폭이 곧 글 사이 간격인 줄. 한 칸이라도 hug 가 되면 글이 서로 붙는다. */
+export function isCellRow(n: any): boolean {
+  const kids = n.kids ?? [];
+  return n.layout?.mode === 'horizontal' && !n.layout.gap && kids.length > 1 && kids.every((k: any) => k.k === 'text' && k.sizingH === 'fixed' && !k.noSlack);
+}
+
+export function personalizeNode(node: PartNode, fill: Fill, inCellRow = false): PartNode {
   const out: any = { ...(node as any) };
   const n = node as any;
   if (typeof out.name === 'string') out.name = fillText(out.name, fill).text;
@@ -106,8 +112,11 @@ export function personalizeNode(node: PartNode, fill: Fill): PartNode {
     const after = widthOf(r.text, size);
     // 칸 폭이 고정된 한 줄 글은 이름·주소가 길어지면 글 폭만큼 넓힌다 (낱말 중간에서 꺾이지 않게)
     if (n.sizingH === 'fixed' && oneLine && after > before && after <= HUG_MAX) {
-      out.sizingH = 'hug';
-      out.w = Math.ceil((n.w * after) / before);
+      if (inCellRow) out.w = n.w + Math.ceil(after - before);
+      else {
+        out.sizingH = 'hug';
+        out.w = Math.ceil((n.w * after) / before);
+      }
     }
   }
   if (n.k === 'image' && n.src === SAMPLE.logo && fill.logo) {
@@ -115,6 +124,12 @@ export function personalizeNode(node: PartNode, fill: Fill): PartNode {
     // 높이는 그대로, 폭은 로고 비율대로 (너무 긴 로고는 높이의 5배까지)
     out.w = Math.round(n.h * Math.min(5, Math.max(0.5, fill.logo.aspect)));
   }
-  if (n.kids) out.kids = n.kids.map((k: PartNode) => personalizeNode(k, fill));
+  if (n.kids) {
+    const cells = isCellRow(n);
+    // 운영시간을 적지 않은 학원: 안내 글을 손님에게 내보내지 않고 그 줄을 뺀다
+    out.kids = n.kids
+      .filter((k: any) => !(!fill.hours && k.k === 'text' && k.text.includes(SAMPLE.hours)))
+      .map((k: PartNode) => personalizeNode(k, fill, cells));
+  }
   return out as PartNode;
 }

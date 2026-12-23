@@ -162,11 +162,14 @@ export function useDraftSave({
   });
 
   const getRef = useRef(getFigcraft);
-  getRef.current = getFigcraft;
   const slugRef = useRef(slug);
-  slugRef.current = slug;
   const setSlugRef = useRef(setSlug);
-  setSlugRef.current = setSlug;
+  // 최신 값을 들고 있는다 (아래 효과들보다 먼저 돌아야 한다)
+  useEffect(() => {
+    getRef.current = getFigcraft;
+    slugRef.current = slug;
+    setSlugRef.current = setSlug;
+  });
 
   const restoredOk = useRef(false); // 복원이 끝났고 자동 저장해도 되는지
   const busy = useRef(false); // 지금 저장·복원 중

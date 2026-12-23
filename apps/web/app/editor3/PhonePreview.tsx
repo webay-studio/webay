@@ -21,7 +21,9 @@ export default function PhonePreview({ getFigcraft, ready }: { getFigcraft: () =
   const [error, setError] = useState('');
   // 편집기 조회 함수는 매 그림마다 새로 만들어진다. 최신 것을 ref 로 들고, 효과는 준비 상태가 바뀔 때만 다시 건다.
   const getRef = useRef(getFigcraft);
-  getRef.current = getFigcraft;
+  useEffect(() => {
+    getRef.current = getFigcraft;
+  });
 
   useEffect(() => {
     if (!ready) return;
