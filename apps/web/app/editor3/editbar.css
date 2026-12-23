@@ -1,0 +1,71 @@
+/* 편집 영역 바로 위 단추 줄. 색·모서리는 editor3.css 변수만 쓴다.
+ * 높이는 늘 같다 (고른 것에 따라 늘었다 줄면 편집 영역 크기가 바뀌어 화면이 다시 맞춰진다). 한 줄만 쓴다. */
+.e3-editcol {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.e3-editbar {
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: var(--e3-s2);
+  height: 56px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--e3-s2);
+  border-bottom: 1px solid var(--e3-line);
+  background: var(--e3-surface);
+}
+.e3-editbar-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.e3-editbar-sep {
+  flex: none;
+  width: 1px;
+  height: 28px;
+  background: var(--e3-line);
+}
+.e3-editbar-section {
+  min-width: 0;
+  flex: 0 1 auto;
+  gap: var(--e3-s1);
+}
+.e3-editbar-name {
+  min-width: 0;
+  max-width: 120px;
+  margin-right: var(--e3-s1);
+  padding: var(--e3-s1) var(--e3-s2);
+  overflow: hidden;
+  border-radius: var(--e3-r-sm);
+  background: var(--e3-accent-soft);
+  color: var(--e3-accent);
+  font-size: var(--e3-fs-xs);
+  font-weight: var(--e3-fw-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 그림 위, 글 아래의 큰 단추 */
+.e3-btn.e3-editbar-big {
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  height: 46px;
+  min-width: 46px;
+  padding: 0 var(--e3-s1);
+  font-size: var(--e3-fs-xs);
+}
+.e3-editbar-hint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--e3-ink-3);
+  font-size: var(--e3-fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

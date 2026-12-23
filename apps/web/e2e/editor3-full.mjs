@@ -117,7 +117,7 @@ try {
       const errors = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
-      await page.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
+      await page.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => document.querySelector('iframe')?.contentWindow?.figcraft, null, { timeout: 120000 });
       await sleep(3000);
 
@@ -290,23 +290,19 @@ try {
       await shot('editor3-inserted');
 
       }
-      // 5) 올리기: 주소 이름을 넣고 누른다. 상태 글이 '저장 실패'로 남으면 안 된다.
-      await page.locator(`${T('editor3-slug')}, input[aria-label="주소 이름"]`).first().fill(`${SLUG}${DESIGN}${WIDTH}`);
-      await page.locator(`${T('editor3-upload')}`).or(page.getByRole('button', { name: '올리기' })).first().click();
-      const noteText = () => page.locator(`header [role="status"]`).last().textContent();
-      // 주소가 나오거나 실패 문장이 나올 때까지 기다린다 (실패하면 바로 멈춘다)
-      await page.waitForFunction(() => {
-        if (document.querySelector('header a[href^="http"]')) return true;
-        const last = [...document.querySelectorAll('header [role="status"]')].pop();
-        return /못했|문제/.test(last?.textContent ?? '');
-      }, null, { timeout: 120000 });
-      if (!(await page.locator('header a[href^="http"]').count())) {
-        log(`올리기 실패: ${await noteText()}`);
+      // 5) 공개하기: 창에서 주소 이름을 넣고 누른다. 실패 이유는 창 안에 보인다.
+      await page.locator(T('editor3-upload')).click();
+      await page.locator(T('editor3-slug')).fill(`${SLUG}${DESIGN}${WIDTH}`);
+      await page.locator(`${T('publish-submit')}:not([disabled])`).click();
+      await page.locator(`${T('publish-link')}, .service-error`).first().waitFor({ timeout: 120000 });
+      if (!(await page.locator(T('publish-link')).count())) {
+        log(`공개 실패: ${await page.locator('.service-error').textContent()}`);
         if (errors.length) log(`브라우저 오류: ${errors.join(' | ')}`);
-        throw new Error('올리기 실패');
+        throw new Error('공개 실패');
       }
-      const link = await page.getAttribute('header a[href^="http"]', 'href');
+      const link = await page.getAttribute(T('publish-link'), 'href');
       log(`주소 @${WIDTH}: ${link}`);
+      await page.locator('.service-icon-btn[aria-label="닫기"]').click();
       // 저장 상태는 정상이어야 한다 (저장 실패·새로고침 문구 없음)
       await sleep(4000);
       const status = await draftStatus().textContent();

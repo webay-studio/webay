@@ -1,0 +1,45 @@
+// 새 편집 화면의 공개: 편집기가 내보낸 HTML·사진을 이 사용자의 주소에 올린다 (/api/figcraft/upload).
+import { batchAssets, type Asset } from './batch';
+import { errorText } from './useDraftSave';
+
+type Figcraft = { execute(cmd: string, params?: unknown): Promise<any> };
+
+const FAILED = '공개하지 못했어요. 잠시 뒤 다시 해 주세요.';
+
+async function post(body: Record<string, unknown>): Promise<any> {
+  const res = await fetch('/api/figcraft/upload', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error('연결이 잠시 끊겼어요. 잠시 뒤 다시 해 주세요.');
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error ?? FAILED);
+  return json;
+}
+
+export async function publishFigcraft(
+  fc: Figcraft | null,
+  slug: string,
+  onProgress: (text: string) => void,
+): Promise<{ ok: true; data: { url: string } } | { ok: false; error: string }> {
+  if (!fc) return { ok: false, error: '편집 화면이 아직 준비되지 않았어요. 잠시 뒤 다시 눌러 주세요.' };
+  try {
+    onProgress('페이지를 만드는 중이에요…');
+    const out = (await fc.execute('file.exportSiteHtml')) as { html: string; assets: Asset[] };
+    const uploadId = crypto.randomUUID();
+    const batches = batchAssets(out.assets ?? []);
+    for (let i = 0; i < batches.length; i++) {
+      onProgress(`사진을 올리는 중이에요 (${i + 1}/${batches.length})`);
+      await post({ step: 'assets', uploadId, assets: batches[i] });
+    }
+    onProgress('주소에 올리는 중이에요…');
+    const r = await post({ step: 'finish', uploadId, html: out.html, slug });
+    return { ok: true, data: { url: r.url } };
+  } catch (e) {
+    // 원인을 콘솔에 남긴다 (화면 문장은 일반 문장일 수 있다)
+    console.error('[editor] 공개 실패', e);
+    return { ok: false, error: errorText(e, FAILED) };
+  }
+}

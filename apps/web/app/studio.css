@@ -139,6 +139,8 @@
 .service-error{margin:0;color:#b4132b;font-size:12px;line-height:1.6;background:#fff1f2;border-radius:8px;padding:9px 12px}
 .service-submit{width:100%;margin-top:6px;padding:15px 24px;border:0;font:inherit;font-size:13px;letter-spacing:0}
 .service-submit:disabled{opacity:.55;cursor:default;transform:none}
+.service-plain{display:block;width:100%;margin-top:10px;padding:12px;border:1px solid #d9dfea;border-radius:40px;background:#fff;font:inherit;font-size:13px;color:#555c6b;cursor:pointer}
+.service-plain:disabled{opacity:.55;cursor:default}
 .service-switch{margin:22px 0 0;font-size:12px;color:#777e8d;text-align:center}
 .service-switch a{color:var(--brand);font-weight:700;margin-left:4px}
 .service-shade{position:fixed;inset:0;background:#0b163099;display:flex;align-items:center;justify-content:center;padding:20px;z-index:100;letter-spacing:-.02em}
