@@ -55,25 +55,23 @@ try {
   const login = await ctx.request.get(`${BASE}/api/auth/fake-login?user=alice01`);
   assert.equal(login.status(), 200, '가짜 로그인 실패');
 
-  await page.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
   const frameEl = await page.waitForSelector('iframe[title="figcraft 편집기"]');
   const frame = await frameEl.contentFrame();
   await frame.waitForLoadState('domcontentloaded');
   // 가짜 편집기: 같은 모양의 명령 실행기
   const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>가짜 학원</title><script>document.title='x';alert('bad')</script></head><body><h1>시험 학원</h1><img alt="사진" src="${PHOTO}" width="40" height="40"></body></html>`;
   await frame.evaluate(({ html, assets }) => {
-    window.figcraft = { execute: async (cmd) => (cmd === 'file.exportSiteHtml' ? { html, assets } : {}) };
+    window.figcraft = { execute: async (cmd) => (cmd === 'file.exportSiteHtml' ? { html, assets } : cmd === 'doc.list' ? [] : {}) };
   }, { html, assets: [{ path: PHOTO, data: PNG_B64 }] });
 
-  await page.waitForFunction(() => {
-    const b = document.querySelector('header button');
-    return b && !b.disabled;
-  }, null, { timeout: 15000 });
-  await page.fill('input[aria-label="주소 이름"]', SLUG);
+  await page.waitForSelector('[data-testid="editor3-upload"]:not([disabled])', { timeout: 30000 });
+  await page.click('[data-testid="editor3-upload"]');
+  await page.fill('[data-testid="editor3-slug"]', SLUG);
   await page.screenshot({ path: path.join(SHOTS, 'editor3-1440-before.png') });
-  await page.click('header button');
-  await page.waitForSelector('header a[href^="http"]', { timeout: 20000 });
-  const link = await page.getAttribute('header a[href^="http"]', 'href');
+  await page.click('[data-testid="publish-submit"]');
+  await page.waitForSelector('[data-testid="publish-link"]', { timeout: 20000 });
+  const link = await page.getAttribute('[data-testid="publish-link"]', 'href');
   log(`주소: ${link}`);
   assert.equal(new URL(link).hostname, `${SLUG}.localhost`);
   await page.screenshot({ path: path.join(SHOTS, 'editor3-1440.png') });
@@ -100,7 +98,7 @@ try {
   const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
   await mctx.request.get(`${BASE}/api/auth/fake-login?user=alice01`);
   const mp = await mctx.newPage();
-  await mp.goto(`${BASE}/editor3`, { waitUntil: 'domcontentloaded' });
+  await mp.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
   await mp.waitForSelector('header button');
   await mp.screenshot({ path: path.join(SHOTS, 'editor3-390.png') });
   await mctx.close();

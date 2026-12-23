@@ -1,38 +1,31 @@
 'use client';
 
-// figcraft 편집 화면 (로그인 사용자용). 편집기는 같은 출처의 /figcraft/index.html 을 iframe 으로 띄워 조작한다.
-// '올리기': 편집기가 내보낸 HTML·사진을 이 사용자의 사이트 주소에 공개한다 (/api/figcraft/upload).
+// /my 의 편집 화면 (figcraft). 편집기는 같은 출처의 /figcraft/index.html 을 iframe 으로 띄워 조작한다.
+// '공개하기': 편집기가 내보낸 HTML·사진을 이 사용자의 사이트 주소에 공개한다 (/api/figcraft/upload, 창은 PublishDialog).
 // '미리보기': 같은 내보내기 결과를 브라우저 안에서만 묶어 큰 창에 보여 준다 (서버에 올리지 않는다).
-// 디자인 토큰·공용 클래스: ./editor3.css (방향 근거: docs/editor3-ui-design.md)
+// 초안이 없고 예전 내용이 있는 사람은 고른 디자인의 템플릿이 학원 정보까지 채워진 채 열린다. 예전 저장 내용은 읽기만 한다.
+// 디자인 토큰·공용 클래스: ../editor3/editor3.css (방향 근거: docs/editor3-ui-design.md)
 // 화면 표시 testid: docs/editor3-testids.md
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { getMe, logout, type Me } from '../_api/service.api';
+import { PublishDialogAction } from '../_action/PublishDialog.action';
+import { designs } from './designs.data';
 import '../editor3/editor3.css';
 import PartsPanel from '../editor3/PartsPanel';
 import PhonePreview from '../editor3/PhonePreview';
 import PreviewDialog, { type PreviewMode } from '../editor3/PreviewDialog';
 import TemplatePanel from '../editor3/TemplatePanel';
-import { batchAssets, type Asset } from '../editor3/batch';
+import { applyTemplate, resetPartsSession } from '../editor3/parts-io';
+import { publishFigcraft } from '../editor3/publish';
+import { loadStart, usedKey } from '../editor3/start-info';
 import { useDraftSave } from '../editor3/useDraftSave';
 import { fitPageWidth } from '../editor3/fit';
 
 type Figcraft = { execute(cmd: string, params?: unknown): Promise<any>; request(method: string, params?: unknown): Promise<any> };
 type FrameWindow = Window & { figcraft?: Figcraft };
 
-async function post(body: Record<string, unknown>): Promise<any> {
-  const res = await fetch('/api/figcraft/upload', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error ?? '올리지 못했어요. 잠시 뒤 다시 해 주세요.');
-  return json;
-}
-
 const FRAME_SRC = '/figcraft/index.html?simple&control';
-// 주소 꼬리 힌트 (서버 기본 루트 도메인과 같은 값)
-const SITE_SUFFIX = '.webay.art';
-
 function Icon() {
   return (
     <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -60,20 +53,87 @@ function statusView(status: string, savedAt: string, message: string, restoreFai
 }
 
 export function SiteEditorArea() {
+  const router = useRouter();
   const frameRef = useRef<HTMLIFrameElement>(null);
+  // 앞서 열었던 편집 화면(다른 계정일 수 있다)에서 기억한 것을 비운다
+  useState(resetPartsSession);
+  const [me, setMe] = useState<Me | null>(null);
   const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [slug, setSlug] = useState('');
-  const [note, setNote] = useState('');
-  const [url, setUrl] = useState('');
+  const [dialog, setDialog] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  // 지금 쓰는 디자인 (계정별로 브라우저에 기억)
+  const [used, setUsed] = useState<string | null>(null);
   // 옆 패널(템플릿·부품)의 상태 글과 고르고 있는 탭
   const [panelNote, setPanelNote] = useState('');
   const [tab, setTab] = useState<'template' | 'parts'>('template');
   // 미리보기 창 (창 안에서 컴퓨터·휴대폰을 고른다). 옆 휴대폰 화면은 늘 떠 있다 (PhonePreview).
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('computer');
+
+  const rememberUsed = (id: string) => {
+    setUsed(id);
+    loadStart()
+      .then((st) => window.localStorage.setItem(usedKey(st.userId), id))
+      .catch(() => {});
+  };
+
+  // 초안이 없을 때: 예전 내용이 있으면 고른 디자인(못 찾으면 기본)을 학원 정보로 채워 깐다
+  const seed = async () => {
+    const fc = getFigcraft();
+    if (!fc) throw new Error('편집기가 아직 준비되지 않았어요');
+    const st = await loadStart();
+    if (!st.fill) return;
+    const design = designs.find((d) => d.id === st.design) ?? designs[0];
+    setPanelNote('내 학원 정보로 시작 화면을 만드는 중이에요…');
+    await applyTemplate(fc, design.id);
+    rememberUsed(design.id);
+    setPanelNote(`'${design.name}' 디자인에 내 학원 정보를 넣었어요. 글과 사진은 눌러서 고치세요.`);
+  };
+
   // 편집 내용 자동 저장 (계정별 초안). 다시 열면 같은 내용으로 복원한다.
-  const draft = useDraftSave({ getFigcraft: () => getFigcraft(), ready, slug, setSlug });
+  const draft = useDraftSave({ getFigcraft: () => getFigcraft(), ready, slug, setSlug, seed });
+
+  // 로그인 확인 (로그인 안 했으면 로그인 화면으로)
+  useEffect(() => {
+    getMe().then((r) => {
+      if (!r.ok) return;
+      if (!r.data.user) return router.replace('/login');
+      setMe(r.data);
+      const id = r.data.user.id;
+      setUsed((u) => u ?? window.localStorage.getItem(usedKey(id)));
+    });
+  }, [router]);
+
+  // '예전 편집 화면'·'내 학원 관리'에서 '새 편집 화면에서 공개하기'로 온 경우 공개 창을 바로 연다
+  useEffect(() => {
+    if (!me || !draft.restored) return;
+    if (new URLSearchParams(window.location.search).get('publish') !== '1') return;
+    // 주소 끝의 표시는 한 번만 쓴다
+    const timer = window.setTimeout(() => {
+      window.history.replaceState(null, '', '/my');
+      setDialog(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [me, draft.restored]);
+
+  // 더보기 메뉴는 바깥을 누르거나 Esc, 편집 화면(iframe)을 누르면 닫는다
+  useEffect(() => {
+    if (!moreOpen) return;
+    const down = (e: Event) => {
+      if (!(e.target as HTMLElement | null)?.closest?.('.e3-more')) setMoreOpen(false);
+    };
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setMoreOpen(false);
+    const blur = () => setMoreOpen(false);
+    document.addEventListener('pointerdown', down);
+    document.addEventListener('keydown', key);
+    window.addEventListener('blur', blur);
+    return () => {
+      document.removeEventListener('pointerdown', down);
+      document.removeEventListener('keydown', key);
+      window.removeEventListener('blur', blur);
+    };
+  }, [moreOpen]);
 
   const getFigcraft = (): Figcraft | null => (frameRef.current?.contentWindow as FrameWindow | null)?.figcraft ?? null;
 
@@ -131,34 +191,17 @@ export function SiteEditorArea() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft.status]);
 
-  async function upload() {
-    const fc = getFigcraft();
-    if (!fc) {
-      setNote('편집 화면이 아직 준비되지 않았어요. 잠시 뒤 다시 눌러 주세요.');
-      return;
-    }
-    setBusy(true);
-    setNote('페이지를 만드는 중이에요…');
-    setUrl('');
-    try {
-      const out = (await fc.execute('file.exportSiteHtml')) as { html: string; assets: Asset[] };
-      const uploadId = crypto.randomUUID();
-      const batches = batchAssets(out.assets ?? []);
-      for (let i = 0; i < batches.length; i++) {
-        setNote(`사진을 올리는 중이에요 (${i + 1}/${batches.length})`);
-        await post({ step: 'assets', uploadId, assets: batches[i] });
-      }
-      setNote('주소에 올리는 중이에요…');
-      const r = await post({ step: 'finish', uploadId, html: out.html, slug: slug.trim() || undefined });
-      setUrl(r.url);
-      setNote('올렸어요. 아래 주소에서 볼 수 있어요.');
-    } catch (e) {
-      // 원인을 콘솔에 남긴다 (화면 문장은 일반 문장일 수 있다)
-      console.error('[editor3] 올리기 실패', e);
-      setNote(e instanceof Error ? e.message : '올리지 못했어요. 잠시 뒤 다시 해 주세요.');
-    } finally {
-      setBusy(false);
-    }
+  // 다른 화면으로 가기 전에 편집 내용을 저장한다
+  async function leave(go: () => void | Promise<void>) {
+    setMoreOpen(false);
+    const saved = await draft.flush();
+    if (!saved && !window.confirm('지금 내용을 저장하지 못했어요. 그래도 나갈까요? 방금 고친 내용이 사라질 수 있어요.')) return;
+    await go();
+  }
+
+  function openPublish() {
+    void draft.flush();
+    setDialog(true);
   }
 
   function pickTemplate() {
@@ -170,6 +213,7 @@ export function SiteEditorArea() {
   // 빈 문서(처음 들어옴)일 때만 안내를 보인다. 템플릿을 고르거나 저장된 내용이 복원되면 사라진다.
   const showEmpty = draft.status === 'idle' && !draft.restoreFailed && !panelNote;
   const st = statusView(draft.status, draft.savedAt, draft.message, draft.restoreFailed);
+  const siteUrl = me?.site.url ?? null;
 
   return (
     <div className="e3-root">
@@ -179,22 +223,6 @@ export function SiteEditorArea() {
           편집
         </span>
         <span className="e3-topbar-sep" aria-hidden="true" />
-        <label className="e3-site">
-          <span className="e3-site-label">내 홈페이지 주소</span>
-          <span className="e3-site-field">
-            <input
-              value={slug}
-              onChange={(e) => setSlug(e.target.value)}
-              placeholder="주소 이름"
-              aria-label="주소 이름"
-              data-testid="editor3-slug"
-              className="e3-input e3-input--site"
-            />
-            <span className="e3-site-suffix" aria-hidden="true">
-              {SITE_SUFFIX}
-            </span>
-          </span>
-        </label>
         <span role="status" data-testid="editor3-draft-status" className="e3-status" title={draft.message}>
           <span className="e3-dot" data-tone={st.tone} aria-hidden="true" />
           {st.text}
@@ -219,33 +247,52 @@ export function SiteEditorArea() {
           <Icon />
           <span className="e3-label">미리보기</span>
         </button>
-        <button type="button" onClick={upload} disabled={!ready || busy} className="e3-btn e3-btn--primary" data-testid="editor3-upload">
-          {busy ? '올리는 중…' : '올리기'}
+        <button type="button" onClick={openPublish} disabled={!ready || !me || !draft.restored} className="e3-btn e3-btn--primary" data-testid="editor3-upload">
+          공개하기
         </button>
-        {(note || url) && (
-          <div role="status" className="e3-toast">
-            {note && <span>{note}</span>}
-            {url && (
-              <a href={url} target="_blank" rel="noreferrer" className="e3-link">
-                {url}
-              </a>
-            )}
-            <button
-              type="button"
-              className="e3-toast-close"
-              aria-label="알림 닫기"
-              onClick={() => {
-                setNote('');
-                setUrl('');
-              }}
-            >
-              ×
-            </button>
-          </div>
-        )}
+        <div className="e3-more">
+          <button type="button" className="e3-btn e3-btn--outline" aria-haspopup="true" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)} data-testid="my-more">
+            더보기
+          </button>
+          {moreOpen && (
+            <div className="e3-menu">
+              <button type="button" className="e3-menu-item" data-testid="my-manage" onClick={() => leave(() => router.push('/my/manage'))}>
+                내 학원 관리
+              </button>
+              {siteUrl ? (
+                <a className="e3-menu-item" data-testid="my-url" href={siteUrl} target="_blank" rel="noopener noreferrer" onClick={() => setMoreOpen(false)}>
+                  내 주소 보기
+                  <small>{siteUrl.replace(/^https?:\/\//, '')}</small>
+                </a>
+              ) : (
+                <span className="e3-menu-item" data-testid="my-url" aria-disabled="true">
+                  내 주소 보기
+                  <small>아직 공개 전이에요</small>
+                </span>
+              )}
+              <button type="button" className="e3-menu-item" data-testid="my-classic" onClick={() => leave(() => router.push('/my/classic'))}>
+                예전 편집 화면
+              </button>
+              <button
+                type="button"
+                className="e3-menu-item"
+                data-testid="my-logout"
+                onClick={() =>
+                  leave(async () => {
+                    await logout();
+                    router.push('/login');
+                  })
+                }
+              >
+                로그아웃
+              </button>
+            </div>
+          )}
+        </div>
       </header>
       <div className="e3-body">
-        <aside className="e3-side">
+        {/* 초안을 불러오고 시작 화면을 채우는 동안에는 템플릿·부품을 누를 수 없다 */}
+        <aside className="e3-side" inert={draft.status === 'restoring'}>
           <div role="tablist" aria-label="옆 패널" className="e3-tabs">
             {(
               [
@@ -266,7 +313,7 @@ export function SiteEditorArea() {
               </p>
             )}
             {tab === 'template' ? (
-              <TemplatePanel getFigcraft={getFigcraft} onMessage={onPanelMessage} />
+              <TemplatePanel getFigcraft={getFigcraft} onMessage={onPanelMessage} used={used} onUsed={rememberUsed} />
             ) : (
               <PartsPanel getFigcraft={getFigcraft} getFrame={() => frameRef.current} onMessage={onPanelMessage} />
             )}
@@ -296,6 +343,18 @@ export function SiteEditorArea() {
         </div>
       </div>
       {previewOpen && <PreviewDialog getFigcraft={getFigcraft} mode={previewMode} onMode={setPreviewMode} onClose={() => setPreviewOpen(false)} />}
+      {dialog && me && (
+        <div className="studio-site" style={{ display: 'contents' }}>
+          <PublishDialogAction
+            existingSlug={me.site.slug}
+            initialSlug={slug}
+            onSlugChange={setSlug}
+            publishWith={(target, onProgress) => publishFigcraft(getFigcraft(), target, onProgress)}
+            onClose={() => setDialog(false)}
+            onPublished={(newSlug, url) => setMe((m) => (m ? { ...m, site: { slug: newSlug, url, publishedAt: new Date().toISOString() } } : m))}
+          />
+        </div>
+      )}
     </div>
   );
 }

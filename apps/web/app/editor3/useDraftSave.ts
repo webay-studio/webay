@@ -131,17 +131,35 @@ export function useDraftSave({
   ready,
   slug,
   setSlug,
+  seed,
 }: {
   getFigcraft: () => Figcraft | null;
   ready: boolean;
   slug: string;
   setSlug: (s: string) => void;
-}): { status: DraftStatus; message: string; savedAt: string; restoreFailed: boolean; retryRestore: () => void } {
+  /** 저장해 둔 초안이 없을 때 시작 화면을 채운다. 끝날 때까지 자동 저장하지 않는다 (반쯤 만든 화면이 초안이 되지 않게). */
+  seed?: () => Promise<void>;
+}): {
+  status: DraftStatus;
+  message: string;
+  savedAt: string;
+  restoreFailed: boolean;
+  /** 초안 복원(과 시작 화면 채우기)이 끝나 저장·공개해도 되는지 */
+  restored: boolean;
+  retryRestore: () => void;
+  /** 지금 고친 것을 바로 저장한다. 저장하지 못했으면 false. */
+  flush: () => Promise<boolean>;
+} {
   const [status, setStatus] = useState<DraftStatus>('restoring');
   const [message, setMessage] = useState('');
   const [savedAt, setSavedAt] = useState('');
   // 이전 내용을 불러오지 못했는지 (화면에서는 '저장 실패'가 아니라 '불러오지 못했어요' + 다시 시도로 보인다)
   const [restoreFailed, setRestoreFailed] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const seedRef = useRef(seed);
+  useEffect(() => {
+    seedRef.current = seed;
+  });
 
   const getRef = useRef(getFigcraft);
   getRef.current = getFigcraft;
@@ -215,7 +233,9 @@ export function useDraftSave({
     try {
       const draft = await restoreDraft(fc, (s) => setSlugRef.current(s));
       slugSaved.current = draft?.slug ?? slugRef.current;
+      if (!draft) await seedRef.current?.();
       restoredOk.current = true;
+      setRestored(true);
       setRestoreFailed(false);
       if (draft) setSavedAt(new Date(draft.savedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }));
       setMessage(draft ? '이전 편집 내용을 불러왔어요' : '');
@@ -267,6 +287,29 @@ export function useDraftSave({
     };
   }, [ready]);
 
+  // 다른 화면으로 가거나 로그아웃하기 전에: 저장 중이면 기다리고, 남은 것이 있으면 바로 저장한다.
+  // 복원이 안 끝났거나 실패했으면 아무것도 쓰지 않는다 (이전 초안을 덮지 않게).
+  const flush = async (): Promise<boolean> => {
+    if (!restoredOk.current) return true;
+    for (let i = 0; i < 3; i++) {
+      for (let waited = 0; busy.current && waited < 30_000; waited += 100) await wait(100);
+      if (busy.current) return false;
+      const fc = getRef.current();
+      if (!fc) return false;
+      let dirty = pending.current;
+      try {
+        dirty = !!(await listDocs(fc)).find((d) => d.active)?.dirty || dirty;
+      } catch {
+        return false;
+      }
+      if (!dirty) return true;
+      pending.current = true;
+      await save(fc, true);
+      if ((statusRef.current as DraftStatus) === 'error') return false;
+    }
+    return true;
+  };
+
   // 저장되지 않은 내용이 있으면 탭을 닫기 전에 확인한다
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => {
@@ -278,5 +321,5 @@ export function useDraftSave({
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
 
-  return { status, message, savedAt, restoreFailed, retryRestore: () => void runRestore() };
+  return { status, message, savedAt, restoreFailed, restored, retryRestore: () => void runRestore(), flush };
 }

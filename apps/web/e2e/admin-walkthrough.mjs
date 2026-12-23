@@ -134,8 +134,8 @@ try {
     await expectGoogleOnlyLogin(page);
     const r = await page.request.get(`${BASE}/api/auth/fake-login?user=${encodeURIComponent(id)}`);
     assert.equal(r.status(), 200, '가짜 로그인 실패');
-    await page.goto(`${BASE}/my`);
-    await page.waitForURL('**/my');
+    await page.goto(`${BASE}/my/classic`);
+    await page.waitForURL('**/my/classic');
   };
 
   const gotoManage = async (page, menu = 'profile') => {
