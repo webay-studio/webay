@@ -12,7 +12,7 @@
 //   ONLY=<정규식>          b 묶음에서 경로 id 가 맞는 것만 (다시 확인할 때)
 //   STRICT=1               실패가 있으면 종료 코드 1
 // f 는 my-switch.mjs 가 이미 보는 것(시작 화면의 학원 정보·더보기 메뉴·관리 덮어쓰기 확인·로그아웃)을 다시 만들지 않고, 그 시험(switch)을 그대로 돌린다.
-// 판정: 통과 / 실패 / 조작 안 됨(눌렀는데 아무것도 안 바뀜) / 시간 초과(서버가 느려서일 수 있음, 다시 돌려 확인) / 시험 오류
+// 판정: 통과 / 실패 / 조작 안 됨(눌렀는데 아무것도 안 바뀜) / 시간 초과(서버가 바쁠 때 기다리다 멈춤. 다시 돌려도 같으면 실패로 본다) / 시험 오류
 // 결과: <SHOTS>/result-<시나리오>-<폭>.json (항목마다 바로 저장), summary-<시각>.json·.md, 캡처 PNG
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -221,7 +221,7 @@ const md = [
   `| 묶음 | 확인한 것 | ${views.join(' | ')} | 자세히 (${views[0]}) |`,
   `|---|---|${views.map(() => '---').join('|')}|---|`,
   ...[...rows.values()].sort((x, y) => x.case.localeCompare(y.case)).map((row) =>
-    `| ${row.case} | ${esc(row.name)} | ${views.map((v) => (row.by[v] ? WORD[row.by[v].verdict] : '-')).join(' | ')} | ${esc(row.by[views[0]]?.detail ?? Object.values(row.by)[0].detail)} |`),
+    `| ${row.case} | ${esc(row.name)} | ${views.map((v) => (row.by[v] ? WORD[row.by[v].verdict] + (row.by[v].verdict === 'timeout' ? ` (부하 ${row.by[v].load})` : '') : '-')).join(' | ')} | ${esc(row.by[views[0]]?.detail ?? Object.values(row.by)[0].detail)} |`),
   '',
   '| 묶음 | 폭 | 걸린 초 | 그중 화면 열기 |',
   '|---|---|---|---|',

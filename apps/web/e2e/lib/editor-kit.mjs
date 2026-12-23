@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync } from 'node:fs';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { cpus, loadavg, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -14,8 +14,9 @@ export const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 export const T = (id) => `[data-testid="${id}"]`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** 오류 글 → 판정. 기다리다 시간이 다 된 것은 서버가 느려서일 수 있어 '시간 초과'로 따로 센다 */
-export const verdictOf = (message) => (/기다리다 멈춤|초 안에 안 끝남|넘김|Timeout \d+ms exceeded/.test(message) ? 'timeout' : 'fail');
+/** 오류 글 → 판정. 서버가 바쁠 때(부하가 CPU 수 이상) 기다리다 시간이 다 된 것만 '시간 초과'로 따로 센다. 한가할 때는 실패 */
+export const verdictOf = (message) =>
+  /기다리다 멈춤|초 안에 안 끝남|넘김|Timeout \d+ms exceeded/.test(message) && loadavg()[0] >= cpus().length ? 'timeout' : 'fail';
 
 /** 조건이 참이 될 때까지 기다린다 (고정 sleep 대신). 참이 된 값을 돌려준다. */
 export async function until(fn, { timeout = 15000, every = 60, what = '조건' } = {}) {
