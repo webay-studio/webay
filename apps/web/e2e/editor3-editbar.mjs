@@ -72,6 +72,7 @@ try {
   await page.locator(`[data-testid="editor3-template-card"][data-design="${DESIGN}"]`).click();
   await page.waitForFunction(() => /디자인으로 바꿨어요/.test(document.querySelector('[data-testid="editor3-panel-note"]')?.textContent ?? ''), null, { timeout: 180000 });
   await sleep(1500);
+  log(`템플릿 넣은 직후 되돌리기 칸 수 ${(await status()).undo}`);
 
   const pageNode = async () => {
     const doc = await req('document.inspect', { depth: 1, fields: ['name', 'type'] });
@@ -233,6 +234,14 @@ try {
     return c.toDataURL('image/png').split(',')[1];
   });
   const paintOf = async () => (await fc('node.get', { id: photo.id, depth: 0, fields: ['fills', 'absoluteBounds', 'cornerRadius'] }));
+  const img = (n) => n.fills.filter((f) => f.type === 'image').at(-1);
+  // 자르기 방식 사진 + 링크가 있는 사진으로 만들어 두고 바꾼다
+  log(`사진 채우기 방식(처음) ${img(await paintOf()).scale_mode}`);
+  const link = 'https://example.com/t354-link';
+  await fc('proto.interaction.add', { id: photo.id, action: { type: 'openUrl', url: link, openInNewTab: true } });
+  await fc('fill.set', { ids: [photo.id], index: 0, paint: { ...img(await paintOf()), scale_mode: 'crop' } });
+  assert.equal(img(await paintOf()).scale_mode, 'crop');
+  assert.ok((await fc('file.exportSiteHtml')).html.includes(link), '링크가 걸려 있어야 해요');
   const before = await paintOf();
   const undo0 = (await status()).undo;
   const note = () => tid('editor3-panel-note').textContent();
@@ -250,18 +259,59 @@ try {
   await sleep(900);
   await assertOneUndo(undo0, '사진 바꾸기');
   const after = await paintOf();
-  const img = (n) => n.fills.filter((f) => f.type === 'image').at(-1);
   assert.notEqual(img(after).image, img(before).image, '사진이 바뀌어야 해요');
   assert.equal(img(after).scale_mode, 'fill');
   assert.deepEqual(after.absoluteBounds, before.absoluteBounds, '자리·크기 그대로');
   assert.deepEqual(after.cornerRadius, before.cornerRadius, '모서리 그대로');
+  // 휴대폰 화면이 다시 만들어지고 사진까지 뜬 뒤에 찍는다
+  await sleep(5000);
+  await page.waitForFunction(() => {
+    const d = document.querySelector('[data-testid="editor3-phone-frame"]')?.contentDocument;
+    const imgs = [...(d?.images ?? [])];
+    return (d?.body?.innerText.trim().length ?? 0) > 0 && imgs.some((i) => i.complete && i.naturalWidth > 0);
+  }, null, { timeout: 30000 });
+  await sleep(500);
   await shot('04-photo-replaced-1440');
   const out = await fc('file.exportSiteHtml');
+  assert.ok(out.html.includes(link), '링크는 그대로');
   const sizes = out.assets.map((a) => Math.floor((a.data.length * 3) / 4));
   assert.ok(Math.max(...sizes) <= 3_000_000, '공개 한도 안');
   await click('editor3-undo');
   assert.equal(img(await paintOf()).image, img(before).image, '사진: 되돌리기 한 번');
+  assert.equal(img(await paintOf()).scale_mode, 'crop', '되돌리면 채우기 방식도 그대로');
   log(`사진 바꾸기 통과 (사진 ${sizes.length}장, 가장 큰 것 ${Math.max(...sizes)} 바이트)`);
+
+  // 4-2) 글을 직접 고친 뒤 되돌리기 단추
+  const findText = (n) => {
+    if (n.type === 'TEXT') return n;
+    for (const c of n.children ?? []) { const hit = findText(c); if (hit) return hit; }
+    return null;
+  };
+  const text = findText((await tree()).children[1]);
+  const chars = async () => (await fc('node.get', { id: text.id, depth: 0, fields: ['characters'] })).characters;
+  const orig = await chars();
+  await fc('select.set', { ids: [] });
+  const tb = text.absoluteBounds;
+  await fc('view.set', { zoom: 0.5, cx: 720, cy: tb.y + tb.height / 2 });
+  await sleep(600);
+  await canvasClick(tb.x + 40, tb.y + tb.height / 2);
+  for (let i = 0; i < 5 && (await chars()) === orig; i++) {
+    await sleep(800);
+    await canvasClick(tb.x + 40, tb.y + tb.height / 2, { clickCount: 2 });
+    if (String((await status()).selection[0]) === String(text.id)) await page.keyboard.type('qq', { delay: 80 });
+    await sleep(500);
+  }
+  const typed = await chars();
+  assert.notEqual(typed, orig, '글이 입력돼야 해요');
+  log(`글 고침: ${JSON.stringify(orig)} → ${JSON.stringify(typed)}, 고치는 중 되돌리기 칸 ${(await status()).undo}, 단추 ${(await btn('editor3-undo').isDisabled()) ? '흐림' : '켜짐'}`);
+  let presses = 0;
+  while ((await chars()) !== orig && presses < 6) {
+    await click('editor3-undo');
+    presses++;
+    log(`되돌리기 ${presses} → ${JSON.stringify(await chars())}`);
+  }
+  assert.equal(await chars(), orig, '되돌리기로 글이 돌아와야 해요');
+  log(`글 되돌리기 통과 (누른 수 ${presses}), 알림: ${await note()}`);
 
   // 5) 1440·1280 한 줄, 휴대폰 칸과 안 겹침 (단추가 가장 많은 때: 사진을 고른 채)
   for (const width of [1440, 1280]) {
