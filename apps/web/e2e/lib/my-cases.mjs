@@ -217,6 +217,23 @@ function stoppedAtEdge(before, after, id, dir) {
   return { verdict: Math.abs(gap) <= 2 ? 'pass' : 'fail', detail: said };
 }
 
+/**
+ * 방향키를 자리가 더 안 바뀔 때까지 누른다. 편집기가 한 프레임에 한 번만 옮길 수도 있어 횟수를 정해 두지 않는다
+ * (20번씩 누르고 읽어서 두 번 연속 그대로면 끝, 상한 40번·30초)
+ */
+async function pushUntilStopped(ed, id, arrow) {
+  await ed.press(arrow, 5);
+  const end = Date.now() + 30000;
+  let prev = '';
+  let same = 0;
+  for (let i = 0; i < 40 && same < 2 && Date.now() < end; i++) {
+    await ed.press(`Shift+${arrow}`, 20);
+    const now = JSON.stringify((await ed.doc()).nodes.get(id)?.b);
+    same = now === prev ? same + 1 : 0;
+    prev = now;
+  }
+}
+
 // ── b2: 크기 손잡이, 방향키, 페이지 틀 ──
 const HANDLES = { right: [1, 0.5], left: [0, 0.5], bottom: [0.5, 1], br: [1, 1], tl: [0, 0] };
 
@@ -253,8 +270,7 @@ async function b2(ctx) {
         keep: of(s)?.id,
         act: async () => {
           await need(s.ed, of(s));
-          await s.ed.press(arrow, 5);
-          await s.ed.press(`Shift+${arrow}`, dir === 'down' ? 220 : 160);
+          await pushUntilStopped(s.ed, of(s).id, arrow);
         },
         judge: (before, after) => stoppedAtEdge(before, after, of(s).id, dir),
       });
@@ -410,7 +426,7 @@ async function panelPaths(ctx, s) {
         id: p.id,
         name: p.name,
         keep: id,
-        act: async () => { if (!(await typeField(s.ed, of(s), p.field, p.value))) return `${F.ko} 칸에 못 감`; },
+        act: async () => { if (!(await typeField(s.ed, of(s), p.field, p.value))) throw new Error(`${F.ko} 칸에 키보드로 못 감`); },
         judge: (before, after) => {
           const a = before.nodes.get(id)?.b?.[F.prop];
           const b = after.nodes.get(id)?.b?.[F.prop];
@@ -988,25 +1004,55 @@ function judgeWidth(r, must) {
   return '';
 }
 
-/** 1440·390 으로 열어 확인 (모두 캡처한 뒤 판정) */
+/** 1440·390 으로 열어 잰다 (둘 다 캡처). bad: 열림·넘침·내용 문제. 던지는 것은 부른 쪽에서 (잰 값을 다른 확인도 쓴다) */
 async function openPublished(ctx, link, must, tag, target) {
   const got = [];
   for (const width of [1440, 390]) got.push(await look(ctx, link, width, tag, target));
-  const bad = got.map((r) => judgeWidth(r, must)).filter(Boolean);
-  if (bad.length) throw new Error(bad.join(' · '));
-  return { said: got.map((r) => `${r.width} 열림`).join(', '), got };
+  const bad = got.map((r) => judgeWidth(r, must)).filter(Boolean).join(' · ');
+  return { said: got.map((r) => `${r.width} 열림`).join(', '), got, bad };
 }
 
-/** 글 하나를 마우스로 자유롭게 옮기고 저장까지. 옮긴 뒤의 노드를 돌려준다 */
+const hits = (a, b, m = 0) => a.x < right(b) + m && right(a) > b.x - m && a.y < bottom(b) + m && bottom(a) > b.y - m;
+
+/** 옮긴 뒤 겹치면 안 되는 것들: 글·사진·도형(맨 아래 노드)과 단추(낮은 색 상자). 자기와 자기를 담은 상자는 뺀다 */
+function obstacles(d, id) {
+  const skip = new Set(subtree(d, id).map((n) => n.id));
+  for (let p = d.nodes.get(id).parent; p != null; p = d.nodes.get(p).parent) skip.add(p);
+  return [...d.nodes.values()].filter((n) => n.b && !skip.has(n.id) && (!n.children.length || (n.fills && n.fills !== '[]' && n.b.height < 120)));
+}
+
+/** 같은 영역 안에서 원래 자리와 40px 넘게 떨어진, 비어 있는 가장 가까운 자리 */
+function freeSpot(d, id) {
+  const box = d.nodes.get(id).b;
+  const sec = sections(d).find((s) => subtree(d, s.id).some((n) => n.id === id));
+  if (!sec) return null;
+  const others = obstacles(d, id);
+  const spots = [];
+  for (let y = sec.b.y + 16; y + box.height <= bottom(sec.b) - 16; y += 12) {
+    for (let x = sec.b.x + 24; x + box.width <= right(sec.b) - 24; x += 24) {
+      const far = Math.hypot(x - box.x, y - box.y);
+      if (far >= 40) spots.push({ x, y, far });
+    }
+  }
+  return spots.sort((a, b) => a.far - b.far).find((p) => !others.some((o) => hits({ ...box, x: p.x, y: p.y }, o.b, 16))) ?? null;
+}
+
+/** 글 하나를 마우스로 빈 자리에 자유롭게 옮기고 저장까지. 옮긴 뒤의 노드를 돌려준다 */
 async function moveFreely(ed) {
   const d = await ed.doc();
   const { para } = pick(d);
   if (!para) throw new Error('옮길 글이 없음');
+  const spot = freeSpot(d, para.id);
+  if (!spot) throw new Error('영역 안에 겹치지 않는 빈 자리가 없음');
   await ed.deselect();
   const from = await ed.reveal(para.id);
-  await ed.drag(from, { x: from.x + 60, y: from.y + 40 });
-  const now = (await ed.doc()).nodes.get(para.id);
+  const m = await ed.mapper();
+  await ed.drag(from, { x: from.x + (spot.x - para.b.x) * m.view.zoom, y: from.y + (spot.y - para.b.y) * m.view.zoom });
+  const after = await ed.doc();
+  const now = after.nodes.get(para.id);
   if (Math.abs(now.b.x - para.b.x) < 2 && Math.abs(now.b.y - para.b.y) < 2) throw new Error('끌어도 글이 안 옮겨짐');
+  const over = obstacles(after, para.id).filter((o) => hits(now.b, o.b));
+  if (over.length) throw new Error(`옮긴 자리가 겹침: ${over.slice(0, 4).map((o) => o.name).join(', ')}`);
   await ed.deselect();
   await ed.waitSaved();
   return now;
@@ -1072,7 +1118,15 @@ async function f(ctx) {
       await ed.shot('f-published-editor');
       const r = await openPublished(ctx, link, words, 'republish', free?.chars.replace(/\s+/g, ''));
       shown = r.got;
+      if (r.bad) throw new Error(r.bad);
       return `${link.replace(/:\d+/, '')} ${r.said}`;
+    });
+    await ctx.check('publish-390-stack', '공개 화면 390(휴대폰): 옮긴 글이 다른 것과 안 겹침', async () => {
+      const r = shown?.find((x) => x.width === 390);
+      if (!free || !r) throw new Error('앞 단계(옮기기·공개)가 안 돼서 확인 못 함');
+      if (!r.box) throw new Error('공개 화면에서 옮긴 글을 못 찾음');
+      if (r.over.length) throw new Error(`옮긴 글이 겹침: ${r.over.slice(0, 4).join(', ')}`);
+      return '겹침 없음';
     });
     await ctx.check('publish-moved-same-spot', '공개 화면(1440)에서 옮긴 글이 편집 화면과 같은 자리', async () => {
       if (!free || !shown) throw new Error('앞 단계(옮기기·공개)가 안 돼서 확인 못 함');
@@ -1119,7 +1173,9 @@ async function f(ctx) {
     await editSomething(ed, words);
     const link = await publish(ed, newSlug);
     if (!link.includes(`//${newSlug}.`)) throw new Error(`주소가 다름: ${link}`);
-    return (await openPublished(ctx, link, words, 'first')).said;
+    const r = await openPublished(ctx, link, words, 'first');
+    if (r.bad) throw new Error(r.bad);
+    return r.said;
   });
   await ed.close();
 }

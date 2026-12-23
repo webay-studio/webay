@@ -449,7 +449,8 @@ export class Editor {
 
   /** 정해 둔 이름의 최종 캡처: <SHOTS>/final/<이름>.png */
   final(name) {
-    return this.page.screenshot({ path: path.join(this.shots, 'final', `${name}.png`) });
+    // next dev 의 왼쪽 아래 표시(N)는 가린다
+    return this.page.screenshot({ path: path.join(this.shots, 'final', `${name}.png`), style: 'nextjs-portal{display:none}' });
   }
 
   /** 자동 저장이 끝날 때까지 (화면 글 '저장됨', 편집기 '바뀜' 꺼짐) */
