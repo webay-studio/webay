@@ -17,7 +17,8 @@ import PartsPanel from '../editor3/PartsPanel';
 import PhonePreview from '../editor3/PhonePreview';
 import PreviewDialog, { type PreviewMode } from '../editor3/PreviewDialog';
 import TemplatePanel from '../editor3/TemplatePanel';
-import { applyTemplate, resetPartsSession } from '../editor3/parts-io';
+import { applyTemplate, resetPartsSession, setPageFrameId } from '../editor3/parts-io';
+import { forgetHistory } from '../editor3/one-step';
 import { publishFigcraft } from '../editor3/publish';
 import { loadStart, usedKey } from '../editor3/start-info';
 import { useDraftSave } from '../editor3/useDraftSave';
@@ -88,8 +89,12 @@ export function SiteEditorArea() {
     const design = designs.find((d) => d.id === st.design) ?? designs[0];
     setPanelNote('내 학원 정보로 시작 화면을 만드는 중이에요…');
     await applyTemplate(fc, design.id);
+    // 자동으로 채운 것은 되돌리기 목록에 남기지 않는다 (못 해도 화면은 그대로 쓴다)
+    await forgetHistory(fc).then(setPageFrameId).catch((e) => console.error('[editor3] 되돌리기 목록 비우기 실패', e));
+    await fitPageWidth(fc, true).catch(() => null); // 처음 화면은 맨 위부터
     rememberUsed(design.id);
     setPanelNote(`'${design.name}' 디자인에 내 학원 정보를 넣었어요. 글과 사진은 눌러서 고치세요.`);
+    return true;
   };
 
   // 편집 내용 자동 저장 (계정별 초안). 다시 열면 같은 내용으로 복원한다.

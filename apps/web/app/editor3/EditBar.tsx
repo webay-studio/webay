@@ -3,9 +3,10 @@
 // 편집 영역 바로 위 단추 줄: 되돌리기·다시 하기·화면에 맞추기 / 고른 영역(위로·아래로·복제·지우기) / 사진 바꾸기.
 // 고른 것은 figcraft 제어 통로로 알아낸다: ui.inspect 의 status (selection·undo·redo)를 가볍게 되풀이해 읽고,
 // 바뀌었을 때만 node.get 으로 영역·사진을 다시 읽는다. 편집 화면에서 마우스를 누르고 있는 동안(끌기)은 읽지 않는다.
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, ImageUp, Maximize, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { mimeOf, shrinkForUpload } from '@/lib/image/shrink';
+import { findPageFrame, isStepping } from './one-step';
 import { getPageFrameId, setPageFrameId } from './parts-io';
 import {
   MAX_PHOTO_BYTES,
@@ -39,20 +40,10 @@ const EMPTY: State = { canUndo: false, canRedo: false, section: null, photo: nul
 
 /** 페이지 틀과 그 아래 모두. 기억한 틀이 없어졌으면(되돌리기 등) 지금 페이지의 틀을 다시 찾아 기억한다. */
 async function readPage(fc: Figcraft): Promise<PageNode | null> {
-  const read = async (id: NodeId): Promise<PageNode | null> =>
-    ((await fc.execute('node.get', { id, depth: 64, fields: ['name', 'type', 'visible'] }).catch(() => null)) as PageNode | null) ?? null;
-  const known = getPageFrameId();
-  if (known !== null) {
-    const node = await read(known);
-    if (node) return node;
-  }
-  const doc = await fc.request('document.inspect', { depth: 1, fields: ['name', 'type'] });
-  const current = (doc?.pages ?? []).find((p: PageNode) => String(p.id) === String(doc?.currentPage));
-  const frames: PageNode[] = (current?.children ?? []).filter((n: PageNode) => n.type === 'FRAME');
-  const frame = frames.find((n) => n.name === '페이지') ?? frames[0];
-  if (!frame) return null;
-  setPageFrameId(frame.id);
-  return read(frame.id);
+  const id = await findPageFrame(fc, getPageFrameId());
+  if (!isStepping(fc)) setPageFrameId(id);
+  if (id === null) return null;
+  return ((await fc.execute('node.get', { id, depth: 64, fields: ['name', 'type', 'visible'] }).catch(() => null)) as PageNode | null) ?? null;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -68,13 +59,16 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
   // 파일 창을 여는 순간의 사진 (고르는 동안 선택이 바뀌어도 이 사진을 바꾼다)
   const photoTarget = useRef<Photo | null>(null);
   const getRef = useRef(getFigcraft);
-  getRef.current = getFigcraft;
+  // 최신 값을 들고 있는다 (아래 효과들보다 먼저 돌아야 한다)
+  useEffect(() => {
+    getRef.current = getFigcraft;
+  });
   const workingRef = useRef(false);
   const lastKey = useRef('');
   const seq = useRef(0);
 
   /** 상태를 읽는다. force 면 선택이 그대로여도 영역·사진을 다시 읽는다. */
-  const refresh = useRef(async (force = false) => {
+  const refresh = useCallback(async (force = false) => {
     const fc = getRef.current();
     if (!fc) return;
     const mine = ++seq.current;
@@ -98,7 +92,7 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
     if (mine !== seq.current) return; // 더 새로 읽는 중
     lastKey.current = key;
     setState({ canUndo: status.undo > 0, canRedo: status.redo > 0, section, photo });
-  }).current;
+  }, []);
 
   // 가볍게 되풀이해 읽는다. 편집 화면에서 마우스를 누르고 있는 동안은 쉬고, 떼거나 글쇠를 떼면 바로 읽는다.
   useEffect(() => {
@@ -111,7 +105,8 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
       if (alive) timer = window.setTimeout(tick, ms);
     };
     const tick = async () => {
-      if (!pressed && !document.hidden && !workingRef.current) await refresh().catch(() => {});
+      const fc = getRef.current();
+      if (!pressed && !document.hidden && !workingRef.current && !(fc && isStepping(fc))) await refresh().catch(() => {});
       schedule(POLL_MS);
     };
     const down = () => {

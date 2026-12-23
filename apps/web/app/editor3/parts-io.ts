@@ -4,6 +4,7 @@
 // 템플릿 패널과 부품 패널이 같이 쓴다.
 import { insertPart } from '@webay/site-builder/parts/insert.js';
 import type { FigcraftLike } from './dropPlace';
+import { inPageStep } from './one-step';
 import { PROFILE_LOGO_SRC, personalizeNode } from './personalize';
 import { loadStart, resetStart } from './start-info';
 
@@ -23,10 +24,12 @@ export const PAGE_W = 1440;
 // 패널이 만든 페이지 틀의 id (같은 화면을 여는 동안 기억한다)
 let pageFrameId: number | string | null = null;
 /** 자동 저장 복원이 쓴다: 지금 기억하는 페이지 틀 id 를 읽고, 복원한 문서의 틀 id 로 맞춘다. */
-export const getPageFrameId = (): number | string | null => pageFrameId;
+// 묶어 넣는 동안에는 아직 없는 틀의 표시({$step})가 들어 있다. 밖(자동 저장·맞추기)에는 없는 것으로 알린다.
+export const getPageFrameId = (): number | string | null => (typeof pageFrameId === 'object' ? null : pageFrameId);
 export const setPageFrameId = (id: number | string | null): void => {
   pageFrameId = id;
 };
+const frameMemory = { get: () => pageFrameId, set: setPageFrameId };
 
 /** 편집 화면을 새로 열 때: 앞 화면(다른 계정일 수 있다)에서 기억한 것을 비운다. */
 export function resetPartsSession(): void {
@@ -65,12 +68,9 @@ export async function loadImage(src: string): Promise<string> {
 /** 현재 페이지 틀(1440 폭 세로 auto layout)을 찾고, 없으면 만든다. */
 export async function ensurePageFrame(fc: Figcraft): Promise<number | string> {
   if (pageFrameId !== null) {
-    try {
-      await fc.execute('node.get', { id: pageFrameId });
-      return pageFrameId;
-    } catch {
-      pageFrameId = null;
-    }
+    // 없는 id 를 물으면 figcraft 는 던지지 않고 null 을 준다
+    if (await fc.execute('node.get', { id: pageFrameId }).catch(() => null)) return pageFrameId;
+    pageFrameId = null;
   }
   const made = await fc.execute('frame.create', {
     x: 0,
@@ -102,15 +102,18 @@ export async function insertFromFile(fc: Figcraft, part: string, section: number
   if (!sec) throw new Error('이 부품을 찾지 못했어요');
   // 보기 학원 값은 이 학원 값으로 바꿔 넣는다 (처음 온 사람은 보기 그대로)
   const { fill } = await loadStart();
-  const parent = await ensurePageFrame(fc);
-  const { failures } = await insertPart((cmd: string, params?: unknown) => fc.execute(cmd, params), fill ? personalizeNode(sec.root, fill) : sec.root, {
-    parent,
-    x: 0,
-    y: 0,
-    loadImage: (src: string) => (src === PROFILE_LOGO_SRC && fill?.logo ? Promise.resolve(fill.logo.data) : loadImage(src)),
-    index: at,
+  let failures: { name: string; cmd: string; reason: string }[] = [];
+  const failed = await inPageStep(fc, '부품 넣기', frameMemory, async (step) => {
+    const parent = await ensurePageFrame(step);
+    ({ failures } = await insertPart((cmd: string, params?: unknown) => step.execute(cmd, params), fill ? personalizeNode(sec.root, fill) : sec.root, {
+      parent,
+      x: 0,
+      y: 0,
+      loadImage: (src: string) => (src === PROFILE_LOGO_SRC && fill?.logo ? Promise.resolve(fill.logo.data) : loadImage(src)),
+      index: at,
+    }));
   });
-  return { failures };
+  return { failures: [...failures, ...failed] };
 }
 
 /** 템플릿 바꾸기: 페이지 전체를 지우고 그 디자인의 섹션을 위에서 아래로 차례로 넣는다. */
@@ -118,11 +121,13 @@ export async function applyTemplate(fc: Figcraft, design: string): Promise<{ fai
   const file = await loadDesign(design);
   // 지우기 전에 학원 정보를 받아 둔다 (못 받으면 지금 내용은 그대로)
   await loadStart();
-  await clearPageFrame(fc);
   let failures = 0;
-  for (let i = 0; i < file.sections.length; i++) {
-    const r = await insertFromFile(fc, `parts/${design}.json`, i);
-    failures += r.failures.length;
-  }
-  return { failures };
+  const failed = await inPageStep(fc, '템플릿 바꾸기', frameMemory, async (step) => {
+    await clearPageFrame(step);
+    for (let i = 0; i < file.sections.length; i++) {
+      const r = await insertFromFile(step, `parts/${design}.json`, i);
+      failures += r.failures.length;
+    }
+  });
+  return { failures: failures + failed.length };
 }
