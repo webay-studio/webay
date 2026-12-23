@@ -4,7 +4,7 @@
 // 실행: SHOTS_DIR=<캡처 폴더> node e2e/editor3-editbar.mjs   (CHROME_PATH 선택)
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -16,6 +16,7 @@ const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '..', '..', 'shots', 't354'));
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const DESIGN = process.env.DESIGN ?? 'charcoal';
+const DESIGN2 = process.env.DESIGN2 ?? 'c05';
 const log = (m) => console.log(`[editbar] ${m}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -68,11 +69,121 @@ try {
   assert.ok(await btn('editor3-redo').isDisabled(), '처음에는 다시 하기가 흐려야 해요');
   assert.equal(await tid('section-bar').count(), 0);
 
-  // 템플릿 넣기
-  await page.locator(`[data-testid="editor3-template-card"][data-design="${DESIGN}"]`).click();
-  await page.waitForFunction(() => /디자인으로 바꿨어요/.test(document.querySelector('[data-testid="editor3-panel-note"]')?.textContent ?? ''), null, { timeout: 180000 });
-  await sleep(1500);
-  log(`템플릿 넣은 직후 되돌리기 칸 수 ${(await status()).undo}`);
+  const click = async (id) => {
+    const b = btn(id);
+    await b.waitFor();
+    await page.waitForFunction((t) => !document.querySelector(`[data-testid="${t}"]`)?.disabled, id, { timeout: 15000 });
+    await b.click();
+    await sleep(900);
+  };
+  // ── 템플릿 바꾸기·부품 넣기는 되돌리기 한 번 ──
+  const topFrames = async () => {
+    const doc = await req('document.inspect', { depth: 1, fields: ['name', 'type'] });
+    return doc.pages.find((p) => p.id === doc.currentPage).children?.filter((n) => n.type === 'FRAME') ?? [];
+  };
+  /** 페이지 모양을 id 없이 (자리·크기·글·채우기) 견줄 수 있게 */
+  const shape = async () => {
+    const frames = await topFrames();
+    if (!frames.length) return null;
+    const node = await fc('node.get', { id: frames[0].id, depth: 64, fields: ['name', 'type', 'fills', 'absoluteBounds', 'cornerRadius', 'characters'] });
+    const strip = (n) => ({ ...n, id: undefined, children: n.children?.map(strip) });
+    return JSON.parse(JSON.stringify(strip(node)));
+  };
+  const panelNote = () => tid('editor3-panel-note').textContent();
+  const atTop = async (label) => {
+    const [frame] = await topFrames();
+    const b = (await fc('node.get', { id: frame.id, depth: 0, fields: ['absoluteBounds'] })).absoluteBounds;
+    const v = await fc('view.get');
+    assert.ok(Math.abs(v.cy - v.vh / 2 / v.zoom - (b.y - 16 / v.zoom)) < 2, `${label}: 화면이 페이지 맨 위여야 해요 (cy ${v.cy})`);
+  };
+  const applyDesign = async (design) => {
+    await page.getByRole('tab', { name: '템플릿' }).click();
+    await tid('editor3-panel-note').evaluate((el) => { el.textContent = ''; }).catch(() => {});
+    const t = Date.now();
+    await page.locator(`[data-testid="editor3-template-card"][data-design="${design}"]`).click();
+    await page.waitForFunction(() => /디자인으로 바꿨어요|바꾸지 못했어요/.test(document.querySelector('[data-testid="editor3-panel-note"]')?.textContent ?? ''), null, { timeout: 180000 });
+    const ms = Date.now() - t;
+    assert.match(await panelNote(), /디자인으로 바꿨어요$/, '빠진 것 없이 바꿔야 해요');
+    await sleep(1500);
+    return ms;
+  };
+
+  // 빈 화면 → 템플릿
+  const undoStart = (await status()).undo;
+  const ms1 = await applyDesign(DESIGN);
+  log(`템플릿 ${DESIGN} 넣기 ${ms1}ms`);
+  assert.equal((await status()).undo, undoStart + 1, '템플릿 바꾸기는 되돌리기 한 칸');
+  assert.deepEqual((await status()).selection, [], '바꾼 뒤에는 아무것도 골라지지 않아요');
+  assert.equal(await tid('section-bar').count(), 0);
+  await atTop('템플릿');
+  const first1 = await shape();
+  await click('editor3-undo');
+  assert.equal(await shape(), null, '되돌리기 한 번이면 빈 화면');
+  await click('editor3-redo');
+  assert.deepEqual(await shape(), first1, '다시 하기 한 번이면 템플릿');
+
+  // 묶어 넣은 결과가 예전처럼 하나씩 넣은 것과 같은 모양인지
+  {
+    const { insertPart } = await import('@webay/site-builder/parts/insert.js');
+    const parts = path.join(WEB, 'public/builder/parts');
+    const file = JSON.parse(await readFile(path.join(parts, `${DESIGN}.json`), 'utf8'));
+    await fc('edit.delete', { ids: [(await topFrames())[0].id] });
+    const made = await fc('frame.create', { x: 0, y: 0, width: 1440, height: 800, name: '페이지', props: { layout: 'vertical', gap: 0, padding: [0, 0, 0, 0], sizingH: 'fixed', sizingV: 'hug', fill: '#FFFFFF' } });
+    for (const sec of file.sections) {
+      const r = await insertPart(fc, sec.root, { parent: made.id, x: 0, y: 0, loadImage: async (src) => (await readFile(path.join(parts, src))).toString('base64') });
+      assert.deepEqual(r.failures, []);
+    }
+    await sleep(800);
+    assert.deepEqual(await shape(), first1, '하나씩 넣은 것과 같은 모양');
+    await fc('select.set', { ids: [] });
+    log('묶어 넣기 = 하나씩 넣기 (모양 같음)');
+  }
+
+  // 다른 템플릿으로 바꾸기 → 되돌리기 → 부품 넣기(기억한 페이지 틀 확인) → 다시 하기
+  await applyDesign(DESIGN);
+  const before2 = await shape();
+  const undo2 = (await status()).undo;
+  await applyDesign(DESIGN2);
+  assert.equal((await status()).undo, undo2 + 1, '다른 템플릿도 한 칸');
+  assert.equal((await topFrames()).length, 1);
+  const after2 = await shape();
+  assert.notDeepEqual(after2, before2);
+  await atTop('다른 템플릿');
+  await shot('06-template-changed');
+  await click('editor3-undo');
+  assert.deepEqual(await shape(), before2, '되돌리기 한 번이면 바꾸기 전 페이지');
+  await shot('07-template-undone');
+  await click('editor3-redo');
+  assert.deepEqual(await shape(), after2, '다시 하기 한 번이면 새 템플릿');
+  await click('editor3-undo');
+  log('템플릿 바꾸기: 되돌리기·다시 하기 한 번 통과');
+
+  await page.getByRole('tab', { name: '부품' }).click();
+  await tid('editor3-part-card').first().waitFor({ timeout: 60000 });
+  const putPart = async () => {
+    await tid('editor3-panel-note').evaluate((el) => { el.textContent = ''; }).catch(() => {});
+    await tid('editor3-part-card').first().getByRole('button', { name: '맨 아래에' }).click();
+    await page.waitForFunction(() => /넣었어요|넣지 못했어요/.test(document.querySelector('[data-testid="editor3-panel-note"]')?.textContent ?? ''), null, { timeout: 60000 });
+    assert.equal(await panelNote(), '넣었어요');
+    await sleep(900);
+  };
+  const count = async () => (await shape()).children.length;
+  // 되돌린 바로 뒤에 넣는다: 되돌아온 페이지 틀에 들어가야 한다
+  const n0 = await count();
+  const undo3 = (await status()).undo;
+  await putPart();
+  assert.equal((await topFrames()).length, 1, '페이지 틀은 하나');
+  assert.equal(await count(), n0 + 1, '되돌아온 페이지에 하나 늘어요');
+  assert.equal((await status()).undo, undo3 + 1, '부품 넣기는 되돌리기 한 칸');
+  assert.deepEqual((await status()).selection, [], '넣은 뒤에도 아무것도 골라지지 않아요');
+  await click('editor3-undo');
+  assert.deepEqual(await shape(), before2, '부품 넣기: 되돌리기 한 번');
+  await click('editor3-redo');
+  assert.equal(await count(), n0 + 1, '부품 넣기: 다시 하기 한 번');
+  await click('editor3-undo');
+  log('부품 넣기: 되돌리기·다시 하기 한 번 통과');
+  await page.getByRole('tab', { name: '템플릿' }).click();
+  await click('editor3-fit');
 
   const pageNode = async () => {
     const doc = await req('document.inspect', { depth: 1, fields: ['name', 'type'] });
@@ -100,13 +211,6 @@ try {
     }
     await sleep(700);
   }
-  const click = async (id) => {
-    const b = btn(id);
-    await b.waitFor();
-    await page.waitForFunction((t) => !document.querySelector(`[data-testid="${t}"]`)?.disabled, id, { timeout: 15000 });
-    await b.click();
-    await sleep(900);
-  };
   const assertOneUndo = async (before, label) => {
     assert.equal((await status()).undo, before + 1, `${label}: 되돌리기 한 칸이어야 해요`);
   };

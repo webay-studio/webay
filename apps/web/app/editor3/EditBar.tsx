@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Copy, ImageUp, Maximize, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { mimeOf, shrinkForUpload } from '@/lib/image/shrink';
+import { findPageFrame, isStepping } from './one-step';
 import { getPageFrameId, setPageFrameId } from './parts-io';
 import {
   MAX_PHOTO_BYTES,
@@ -39,20 +40,10 @@ const EMPTY: State = { canUndo: false, canRedo: false, section: null, photo: nul
 
 /** 페이지 틀과 그 아래 모두. 기억한 틀이 없어졌으면(되돌리기 등) 지금 페이지의 틀을 다시 찾아 기억한다. */
 async function readPage(fc: Figcraft): Promise<PageNode | null> {
-  const read = async (id: NodeId): Promise<PageNode | null> =>
-    ((await fc.execute('node.get', { id, depth: 64, fields: ['name', 'type', 'visible'] }).catch(() => null)) as PageNode | null) ?? null;
-  const known = getPageFrameId();
-  if (known !== null) {
-    const node = await read(known);
-    if (node) return node;
-  }
-  const doc = await fc.request('document.inspect', { depth: 1, fields: ['name', 'type'] });
-  const current = (doc?.pages ?? []).find((p: PageNode) => String(p.id) === String(doc?.currentPage));
-  const frames: PageNode[] = (current?.children ?? []).filter((n: PageNode) => n.type === 'FRAME');
-  const frame = frames.find((n) => n.name === '페이지') ?? frames[0];
-  if (!frame) return null;
-  setPageFrameId(frame.id);
-  return read(frame.id);
+  const id = await findPageFrame(fc, getPageFrameId());
+  if (!isStepping()) setPageFrameId(id);
+  if (id === null) return null;
+  return ((await fc.execute('node.get', { id, depth: 64, fields: ['name', 'type', 'visible'] }).catch(() => null)) as PageNode | null) ?? null;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -111,7 +102,7 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
       if (alive) timer = window.setTimeout(tick, ms);
     };
     const tick = async () => {
-      if (!pressed && !document.hidden && !workingRef.current) await refresh().catch(() => {});
+      if (!pressed && !document.hidden && !workingRef.current && !isStepping()) await refresh().catch(() => {});
       schedule(POLL_MS);
     };
     const down = () => {
