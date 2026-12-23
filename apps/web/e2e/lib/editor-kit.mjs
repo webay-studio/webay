@@ -14,6 +14,9 @@ export const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 export const T = (id) => `[data-testid="${id}"]`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** 오류 글 → 판정. 기다리다 시간이 다 된 것은 서버가 느려서일 수 있어 '시간 초과'로 따로 센다 */
+export const verdictOf = (message) => (/기다리다 멈춤|초 안에 안 끝남|넘김|Timeout \d+ms exceeded/.test(message) ? 'timeout' : 'fail');
+
 /** 조건이 참이 될 때까지 기다린다 (고정 sleep 대신). 참이 된 값을 돌려준다. */
 export async function until(fn, { timeout = 15000, every = 60, what = '조건' } = {}) {
   const end = Date.now() + timeout;
@@ -190,7 +193,8 @@ export class Editor {
     this.path = editorPath;
     this.errors = [];
     this.dialogs = [];
-    this.acceptDialog = true;
+    // 확인 창은 시험이 일부러 누를 때만 '예' (잘못 누른 템플릿 카드가 내용을 바꾸지 않게)
+    this.acceptDialog = false;
     page.on('pageerror', (e) => this.errors.push(String(e)));
     page.on('dialog', (d) => {
       this.dialogs.push(`${d.type()}: ${d.message()}`);
@@ -288,7 +292,7 @@ export class Editor {
   }
 
   /** 페이지 좌표의 점이 화면 가운데 근처에 오도록 휠로 민다 (진짜 휠) */
-  async scrollTo(pt, at = { x: 0.5, y: 0.45 }) {
+  async scrollTo(pt, at = { x: 0.5, y: 0.45 }, { centerX = false } = {}) {
     for (let i = 0; i < 12; i++) {
       const m = await this.mapper();
       const c = m.canvas;
@@ -296,7 +300,7 @@ export class Editor {
       const dx = s.x - (c.x + c.width * at.x);
       const dy = s.y - (c.y + c.height * at.y);
       // 가로는 페이지가 화면에서 벗어나지 않게 막혀 있어, 보이기만 하면 된다
-      const okX = Math.abs(dx) < 40 || (s.x > c.x + 40 && s.x < c.x + c.width - 40);
+      const okX = Math.abs(dx) < 40 || (!centerX && s.x > c.x + 40 && s.x < c.x + c.width - 40);
       if (okX && Math.abs(dy) < 40) return m;
       await this.page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
       await this.page.mouse.wheel(okX ? 0 : dx, Math.abs(dy) < 40 ? 0 : dy);

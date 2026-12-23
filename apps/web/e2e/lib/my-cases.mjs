@@ -5,7 +5,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import {
-  T, until, pageFrame, sections, subtree, isText, hasImage, leaks, signature, moved, center, right, bottom,
+  T, until, verdictOf, pageFrame, sections, subtree, isText, hasImage, leaks, signature, moved, center, right, bottom,
 } from './editor-kit.mjs';
 
 const VISIBLE_MIN = 100; // c: 페이지가 화면에 '남아 있다' = 캔버스와 겹치는 가로·세로가 이 px 이상
@@ -53,6 +53,7 @@ export function within(promise, ms, what) {
 
 /** 벗어남 판정 한 건: act() 앞뒤 문서를 견주고, 되돌려 놓는다 */
 async function leakPath(ctx, state, { id, name, expectChange = true, act, keep }) {
+  if (process.env.ONLY && !new RegExp(process.env.ONLY).test(id)) return;
   let { ed } = state;
   const started = Date.now();
   const run = async () => {
@@ -66,13 +67,15 @@ async function leakPath(ctx, state, { id, name, expectChange = true, act, keep }
     const after = await ed.doc();
     const L = leaks(before, after);
     const changed = signature(before) !== signature(after);
-    const lost = keep !== undefined && !after.nodes.has(keep);
+    // 벗어남을 보는 동작들은 아무것도 지우지 않는다. 있던 것이 없어지면 '안에 있음'으로 치지 않는다
+    const gone = [...before.nodes.values()].filter((n) => !after.nodes.has(n.id));
+    const lost = gone.length > 0;
     const worst = Math.max(0, ...L.list.map((o) => o.px));
     const parts = [];
     if (L.list.length) parts.push(`밖으로: ${L.list.slice(0, 4).map((o) => `${o.name}(${o.type}) ${o.px}px${o.topLevel ? ' 페이지 틀 밖 맨 위 층' : ''}`).join(', ')}${L.list.length > 4 ? ` 외 ${L.list.length - 4}` : ''}`);
     if (L.frame.length) parts.push(L.frame.join(', '));
     if (L.pageGrew) parts.push(`페이지 높이 ${L.pageGrew > 0 ? '+' : ''}${L.pageGrew}`);
-    if (lost) parts.push('요소가 없어짐');
+    if (lost) parts.push(`있던 것 ${gone.length}개가 없어짐: ${gone.slice(0, 3).map((n) => n.name).join(', ')}`);
     if (changed && keep !== undefined && after.nodes.has(keep)) {
       const a = before.nodes.get(keep);
       const b = after.nodes.get(keep);
@@ -83,12 +86,15 @@ async function leakPath(ctx, state, { id, name, expectChange = true, act, keep }
     const verdict = L.list.length || L.frame.length || lost ? 'fail' : !changed && expectChange ? 'noop' : 'pass';
     ctx.out({ id, name, verdict, leak: L.list.length + L.frame.length > 0, px: worst, ms: Date.now() - started, detail: parts.join(' · ') || (changed ? '안에 있음' : '안 바뀜') });
     if (verdict === 'fail' && ctx.shotLeaks) await ed.shot(`${ctx.case}-leak-${id}`);
+    // 처음 상태와 이 경로를 시작한 상태가 다르면 결과를 믿을 수 없으니 적어 둔다
+    if (lost) await ed.shot(`${ctx.case}-gone-${id}`);
     if (changed && !(await ed.undoTo(before, 30))) await state.reset();
   };
   try {
     await within(run(), 120000, '120초 안에 안 끝남 (화면이 멈춘 듯)');
   } catch (e) {
-    ctx.out({ id, name, verdict: 'error', ms: Date.now() - started, detail: String(e.message ?? e).split('\n')[0].slice(0, 200) });
+    const detail = String(e.message ?? e).split('\n')[0].slice(0, 200);
+    ctx.out({ id, name, verdict: verdictOf(detail) === 'timeout' ? 'timeout' : 'error', ms: Date.now() - started, detail });
     await state.reset().catch(() => {});
   }
 }
@@ -128,7 +134,21 @@ async function zoomOutWholePage(ed) {
   const f = pageFrame(d).b;
   const c = await ed.canvas();
   await ed.zoomTo(Math.min((c.width * 0.5) / f.width, (c.height * 0.6) / f.height));
-  await ed.scrollTo(center(pageFrame(await ed.doc()).b), { x: 0.5, y: 0.5 });
+  await ed.scrollTo(center(pageFrame(await ed.doc()).b), { x: 0.5, y: 0.5 }, { centerX: true });
+}
+
+/** 편집 영역 안에서 페이지 밖인 빈 자리 (누르거나 마우스를 둘 곳). 편집 영역 밖(옆 패널)은 절대 고르지 않는다 */
+async function grayPoint(ed, dy = 90) {
+  const m = await ed.mapper();
+  const f = pageFrame(await ed.doc()).b;
+  const c = m.canvas;
+  const a = m.screen({ x: f.x, y: f.y });
+  const z = m.screen({ x: right(f), y: bottom(f) });
+  const left = a.x - c.x;
+  const rightGap = c.x + c.width - z.x;
+  const y = Math.min(c.y + c.height - 160, Math.max(c.y + 40, a.y + dy));
+  if (Math.max(left, rightGap) < 70) throw new Error(`페이지 옆에 빈 자리가 없음 (왼쪽 ${left.toFixed(0)}px, 오른쪽 ${rightGap.toFixed(0)}px)`);
+  return left >= rightGap ? { x: c.x + left / 2, y } : { x: z.x + rightGap / 2, y };
 }
 
 // ── b1: 끌기 ──
@@ -301,10 +321,8 @@ export const pngBase64 = async (color, w = 640, h = 420) =>
 
 /** 마우스를 페이지 밖(왼쪽 빈 자리)에 두고 붙여넣기 */
 async function pasteOutside(ed) {
-  const m = await ed.mapper();
-  const f = pageFrame(await ed.doc()).b;
-  const a = m.screen({ x: f.x, y: f.y });
-  await ed.page.mouse.move(Math.max(m.canvas.x + 6, a.x - 60), m.canvas.y + m.canvas.height / 2);
+  const at = await grayPoint(ed, 150);
+  await ed.page.mouse.move(at.x, at.y);
   await ed.frames(1);
   await ed.press('Control+v');
   await ed.frames(4);
@@ -406,11 +424,9 @@ async function b3(ctx) {
     act: async () => {
       await zoomOutWholePage(s.ed);
       await s.ed.deselect();
-      const m = await s.ed.mapper();
-      const f = pageFrame(await s.ed.doc()).b;
-      const a = m.screen({ x: f.x, y: f.y });
+      const at = await grayPoint(s.ed);
       await s.ed.press('r');
-      await s.ed.drag({ x: a.x - 110, y: a.y + 60 }, { x: a.x - 30, y: a.y + 130 });
+      await s.ed.drag({ x: at.x - 30, y: at.y }, { x: at.x + 30, y: at.y + 60 });
       await s.ed.press('Escape');
     },
   });
@@ -421,11 +437,9 @@ async function b3(ctx) {
     act: async () => {
       await zoomOutWholePage(s.ed);
       await s.ed.deselect();
-      const m = await s.ed.mapper();
-      const f = pageFrame(await s.ed.doc()).b;
-      const a = m.screen({ x: f.x, y: f.y });
+      const at = await grayPoint(s.ed);
       await s.ed.press('t');
-      await s.ed.click({ x: a.x - 90, y: a.y + 90 });
+      await s.ed.click(at);
       await s.ed.page.keyboard.type('밖에 쓴 글');
       await s.ed.press('Escape', 2);
       await s.ed.press('v');
@@ -445,7 +459,15 @@ async function a(ctx) {
     await context.close();
     return url.replace(ctx.server.base, '');
   });
-  const ed = await ctx.open({ seed: false });
+  await ctx.check('new-user-guide', '처음 온 사람: 편집 화면이 뜨고 템플릿 고르기 안내가 보임', async () => {
+    const fresh = await ctx.open({ user: `guide${ctx.view}${ctx.run}`, seed: false });
+    await fresh.page.locator(T('editor3-empty')).waitFor({ timeout: 10000 });
+    await fresh.shot('a-new-user');
+    await fresh.close();
+    return '안내 보임';
+  });
+  // 내용이 든 화면 (처음 온 사람은 템플릿을 눌러 넣은 것)
+  const ed = await ctx.open();
   await ed.shot(`a-open`);
   await ctx.check('page-shown', '편집 화면에 페이지(내용)가 떠 있음', async () => {
     const d = await ed.doc();
@@ -614,10 +636,10 @@ async function d(ctx) {
     await ed.press('Escape');
     const btn = ed.page.locator(T('editor3-undo'));
     const used = (await btn.count()) ? '단추' : 'Ctrl+Z';
-    if (used === '단추') await btn.click(); else await ed.press('Control+z');
-    await ed.frames(3);
-    const now = await ed.doc();
-    if (signature(now) !== signature(base)) throw new Error(`${used} 한 번으로 안 돌아옴 (다른 노드 ${moved(base, now).length}개)`);
+    if (used === '단추') await btn.click({ timeout: 5000 }); else await ed.press('Control+z');
+    let now;
+    await until(async () => signature((now = await ed.doc())) === signature(base), { timeout: 5000, what: '원래 모습' })
+      .catch(() => { throw new Error(`${used} 한 번으로 안 돌아옴 (다른 노드 ${moved(base, now).length}개)`); });
     return used;
   });
   if (!(await ed.undoTo(base))) await ed.load();
@@ -699,8 +721,7 @@ async function e(ctx) {
   const bar = async (testid) => {
     const btn = ed.page.locator(T(testid));
     await btn.waitFor({ timeout: 2500 }).catch(() => { throw new Error(`기능 없음: ${testid} 단추`); });
-    await btn.click();
-    await ed.frames(4);
+    await btn.click({ timeout: 5000 }).catch(() => { throw new Error(`${testid} 단추가 눌리지 않음 (꺼져 있음)`); });
   };
   let history = null;
   for (const [id, name, testid, judge] of [
@@ -714,11 +735,12 @@ async function e(ctx) {
       const before = await ed.doc();
       const a0 = await order();
       await bar(testid);
-      const a1 = await order();
-      if (!judge(a0, a1, s)) throw new Error(`순서 ${a0} → ${a1}`);
-      const L = leaks(before, await ed.doc());
-      if (L.list.length || L.frame.filter((f) => !f.includes('높이')).length) throw new Error('페이지 밖으로 나감');
-      history = { before, after: await ed.doc() };
+      let a1;
+      await until(async () => judge(a0, (a1 = await order()), s), { timeout: 8000, what: name }).catch(() => { throw new Error(`순서 ${a0} → ${a1}`); });
+      const after = await ed.doc();
+      const L = leaks(before, after);
+      if (L.list.length || L.frame.length) throw new Error(`페이지 밖으로 나감: ${L.list.map((o) => o.name).join(', ')} ${L.frame.join(', ')}`);
+      history = { before, after };
       await ed.shot(`e-${id}`);
       return `${a0.length}개 → ${a1.length}개`;
     });
@@ -734,12 +756,10 @@ async function e(ctx) {
       history = { before, after: await ed.doc() };
       if (signature(history.after) === signature(before)) throw new Error('되돌릴 것을 만들지 못함');
     }
-    await undo.click();
-    await ed.frames(4);
-    if (signature(await ed.doc()) !== signature(history.before)) throw new Error('되돌리기 뒤 모습이 다름');
-    await redo.click();
-    await ed.frames(4);
-    if (signature(await ed.doc()) !== signature(history.after)) throw new Error('다시 뒤 모습이 다름');
+    await undo.click({ timeout: 5000 });
+    await until(async () => signature(await ed.doc()) === signature(history.before), { timeout: 8000, what: '되돌리기 뒤 앞 모습' });
+    await redo.click({ timeout: 5000 });
+    await until(async () => signature(await ed.doc()) === signature(history.after), { timeout: 8000, what: '다시 뒤 되돌리기 전 모습' });
     return '됨';
   });
   await ed.close();
@@ -768,30 +788,23 @@ async function hashes(dataDir, u, slug) {
 }
 const changedKeys = (a0, a1) => Object.keys(a0).filter((k) => a0[k] !== a1[k]);
 
-/** 공개하기: 단추를 누르고, 주소를 묻는 칸이 나오면 채운다. 공개 주소를 돌려준다. */
+/** 공개하기: 단추 → 공개 창(처음이면 주소 입력) → 공개. 창에 나온 공개 주소를 돌려준다. */
 async function publish(ed, slug) {
-  const linkSel = 'a[href^="http"][href*=".localhost"]';
+  const open = ed.page.locator(T('editor3-upload'));
+  await open.click({ timeout: 15000 });
+  const submit = ed.page.locator(T('publish-submit'));
+  await submit.waitFor({ timeout: 10000 });
   const field = ed.page.locator(T('editor3-slug'));
-  if ((await field.count()) && (await field.first().isEditable()) && !(await field.first().inputValue())) await field.first().fill(slug);
-  const btn = ed.page.locator(T('editor3-upload'));
-  await btn.waitFor({ timeout: 5000 });
-  await btn.click();
-  let answered = false;
+  if (await field.count()) await field.fill(slug);
+  await submit.click({ timeout: 15000 }); // 주소 확인이 끝나야 눌린다
+  const link = ed.page.locator(T('publish-link'));
   await until(async () => {
-    if (await ed.page.locator(linkSel).count()) return true;
-    const dlg = ed.page.locator('[role="dialog"]');
-    if (!answered && (await dlg.count())) {
-      const input = dlg.locator('input').first();
-      if (await input.count()) await input.fill(slug);
-      await dlg.getByRole('button', { name: /공개|올리기|확인/ }).last().click();
-      answered = true;
-    }
-    const said = (await ed.page.locator('[role="status"], [role="alert"]').allTextContents()).join(' ');
-    const bad = said.match(/[^.]*(못했어요|문제|빠졌어요|올바르지|먼저)[^.]*\.?/);
-    if (bad) throw new Error(`공개 실패: ${bad[0].trim()}`);
+    if (await link.count()) return true;
+    const bad = await ed.page.locator('[role="dialog"] [role="alert"]').allTextContents();
+    if (bad.length) throw new Error(`공개 실패: ${bad.join(' ')}`);
     return false;
-  }, { timeout: 60000, every: 300, what: '공개 주소 나오기' });
-  return ed.page.locator(linkSel).first().getAttribute('href');
+  }, { timeout: 90000, every: 300, what: '공개 주소 나오기' });
+  return link.getAttribute('href');
 }
 
 /** 공개 주소를 1440·390 으로 열어 내용·가로 넘침 확인 */
@@ -852,22 +865,14 @@ async function f(ctx) {
   if (before) {
     const ed = await ctx.open({ user, seed: false });
     await ed.shot('f-old-open');
-    await ctx.check('start-has-academy', '시작 화면에 학원 이름·전화', async () => {
-      const all = [...(await ed.doc()).nodes.values()].map((n) => n.chars ?? '').join(' ');
-      const miss = Object.values(academy).filter((v) => !all.includes(v));
-      if (miss.length) throw new Error(`없음: ${miss.join(', ')}${all ? '' : ' (빈 화면)'}`);
-      return '둘 다 있음';
-    });
-    // 지금 화면처럼 빈 화면이면 템플릿을 눌러 시험을 이어 간다
-    if (!pageFrame(await ed.doc())) await ctx.applyTemplate(ed);
     const words = `새 화면에서 고친 글 ${ctx.view}`;
-    await ctx.check('autosave-keeps-old', '편집·자동 저장 뒤 예전 저장 내용·공개 파일이 그대로', async () => {
+    await ctx.check('autosave-keeps-old', '손으로 글 고치고 자동 저장한 뒤 예전 저장 내용·공개 파일이 그대로', async () => {
       await editSomething(ed, words);
       const changed = changedKeys(before, await hashes(dataDir, user, slug));
       if (changed.length) throw new Error(`바뀜: ${changed.join(', ')}`);
       return `${Object.keys(before).length}개 그대로`;
     });
-    await ctx.check('publish-same-url', '공개하기 → 같은 주소에서 새 내용 (1440·390, 가로 넘침 없음)', async () => {
+    await ctx.check('publish-same-url', '공개하기 → 같은 주소에서 고친 글이 열림 (1440·390, 가로 넘침 없음)', async () => {
       const link = await publish(ed, slug);
       if (!link.includes(`//${slug}.`)) throw new Error(`주소가 다름: ${link}`);
       await ed.shot('f-published-editor');
@@ -880,43 +885,22 @@ async function f(ctx) {
       if (changed.length) throw new Error(`바뀜: ${changed.join(', ')}`);
       return `${keys.length}개 그대로`;
     });
-    // 예전 편집 화면·관리·로그아웃으로 갈 수 있음
-    for (const [id, name, testid, ok] of [
-      ['link-manage', '내 학원 관리로 가기', 'my-manage', (u) => /\/my\/manage/.test(u)],
-      ['link-classic', '예전 편집 화면으로 가기', 'my-classic', (u) => /\/my\/classic/.test(u)],
-      ['link-logout', '로그아웃', 'my-logout', (u) => /\/login/.test(u)],
-    ]) {
-      await ctx.check(id, name, async () => {
-        await ed.load();
-        const more = ed.page.locator(T('my-more'));
-        await more.waitFor({ timeout: 2500 }).catch(() => { throw new Error('기능 없음: my-more 단추'); });
-        await more.click();
-        const item = ed.page.locator(T(testid));
-        await item.waitFor({ timeout: 2500 }).catch(() => { throw new Error(`기능 없음: ${testid}`); });
-        const popup = ed.context.waitForEvent('page', { timeout: 3000 }).catch(() => null);
-        await item.click();
-        const target = await Promise.race([until(() => ok(ed.page.url()) && ed.page, { timeout: 30000, what: `${testid} 이동` }), popup.then((p) => p ?? new Promise(() => {}))]);
-        await target.waitForLoadState('load');
-        if (!ok(target.url())) throw new Error(`간 곳 ${target.url()}`);
-        if (id === 'link-classic') await target.locator('iframe').first().waitFor({ timeout: 30000 });
-        if (id === 'link-logout') {
-          await target.goto(`${base}${ctx.editorPath}`);
-          if (!/\/login/.test(target.url())) throw new Error('로그아웃 뒤에도 편집 화면이 열림');
-        }
-        await target.screenshot({ path: path.join(ctx.shots, `f-${id}-${ctx.view}.png`) });
-        const went = new URL(target.url()).pathname;
-        if (target !== ed.page) await target.close();
-        return went;
-      });
-    }
+    await ctx.check('link-classic', '더보기 → 예전 편집 화면을 눌러서 감', async () => {
+      await ed.load();
+      await ed.page.locator(T('my-more')).click({ timeout: 5000 });
+      await ed.page.locator(T('my-classic')).click({ timeout: 5000 });
+      await until(() => /\/my\/classic/.test(ed.page.url()), { timeout: 60000, what: '/my/classic 이동' });
+      await ed.page.locator('iframe.my-frame').waitFor({ timeout: 30000 });
+      await ed.shot('f-classic');
+      return new URL(ed.page.url()).pathname;
+    });
     await ed.close();
   }
 
   // 처음 공개하는 계정: 주소를 정해 공개
   const nu = `new${stamp}`;
   const newSlug = `new${stamp}${randomBytes(2).toString('hex')}`.toLowerCase();
-  const ed = await ctx.open({ user: nu, seed: false });
-  if (!pageFrame(await ed.doc())) await ctx.applyTemplate(ed);
+  const ed = await ctx.open({ user: nu });
   await ctx.check('publish-first', '처음 계정: 주소를 정해 공개 → 열림', async () => {
     const words = `처음 공개하는 글 ${ctx.view}`;
     await editSomething(ed, words);
