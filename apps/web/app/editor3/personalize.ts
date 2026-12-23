@@ -32,17 +32,13 @@ export interface Fill {
 const digits = (s: string) => s.replace(/[^\d+]/g, '');
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-function shortOf(name: string): string {
-  const cut = name.replace(/\s*학원$/, '');
-  return cut.length >= 2 ? cut : name;
-}
-
 /** 보기 값 → 본인 값. 비어 있는 값은 보기 번호가 남지 않게 안내 글로 바꾼다. */
 function table(f: Fill): Map<string, string> {
   const name = f.name || '우리 학원';
   return new Map([
     [SAMPLE.name, name],
-    [SAMPLE.shortName, shortOf(name)],
+    // '새봄에서 시작해요' 처럼 줄여 쓴 자리에도 학원 이름 전체를 넣는다 (뒤의 '학원'을 떼면 어색한 이름이 있다)
+    [SAMPLE.shortName, name],
     [SAMPLE.hours, f.hours || '운영시간을 적어 주세요'],
     ...SAMPLE.phones.map((p): [string, string] => [p, f.phone || '전화번호를 적어 주세요']),
     ...SAMPLE.addresses.map((a): [string, string] => [a, f.address || '주소를 적어 주세요']),

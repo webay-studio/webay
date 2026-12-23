@@ -25,7 +25,7 @@ describe('템플릿의 보기 학원 값 바꾸기', () => {
 
   it("이름에 '새봄'이 들어가도 한 번만 바꾼다", () => {
     expect(fillText('새봄학원 상담 전화', fill).text).toBe('새봄수학학원 상담 전화');
-    expect(fillText('새봄에서 시작해요', fill).text).toBe('새봄수학에서 시작해요');
+    expect(fillText('새봄에서 시작해요', fill).text).toBe('새봄수학학원에서 시작해요');
   });
 
   it('글 길이가 바뀌면 링크 범위도 옮기고, 원본은 그대로 둔다', () => {
