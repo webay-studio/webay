@@ -471,6 +471,8 @@ try {
     };
     await p2.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
     await check('처음 열기');
+    const v = await run2('execute', 'view.get');
+    assert.ok(v.cy - v.vh / 2 / v.zoom < 0, `처음 화면은 맨 위부터 (cy ${v.cy})`);
     await p2.screenshot({ path: path.join(SHOTS, '08-first-open.png') });
     await p2.reload({ waitUntil: 'domcontentloaded' });
     await check('다시 열기');

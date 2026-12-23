@@ -91,6 +91,7 @@ export function SiteEditorArea() {
     await applyTemplate(fc, design.id);
     // 자동으로 채운 것은 되돌리기 목록에 남기지 않는다 (못 해도 화면은 그대로 쓴다)
     await forgetHistory(fc).then(setPageFrameId).catch((e) => console.error('[editor3] 되돌리기 목록 비우기 실패', e));
+    await fitPageWidth(fc, true).catch(() => null); // 처음 화면은 맨 위부터
     rememberUsed(design.id);
     setPanelNote(`'${design.name}' 디자인에 내 학원 정보를 넣었어요. 글과 사진은 눌러서 고치세요.`);
     return true;
