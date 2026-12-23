@@ -697,7 +697,11 @@ async function e(ctx) {
     const btn = ed.page.locator(T('photo-replace'));
     await btn.waitFor({ timeout: 2500 }).catch(() => { throw new Error('기능 없음: photo-replace 단추'); });
     const before = (await ed.doc()).nodes.get(photo.id);
-    await ed.page.locator(T('photo-replace-input')).setInputFiles({ name: 'new.png', mimeType: 'image/png', buffer: Buffer.from(await pngBase64('#1e8449'), 'base64') });
+    // 단추를 눌러 파일 고르기 창으로 넣는다 (바꿀 사진은 단추를 누를 때 정해진다)
+    const buffer = Buffer.from(await pngBase64('#1e8449'), 'base64');
+    const chooser = ed.page.waitForEvent('filechooser', { timeout: 5000 });
+    await btn.click({ timeout: 5000 });
+    await (await chooser).setFiles({ name: 'new.png', mimeType: 'image/png', buffer });
     await until(async () => (await ed.doc()).nodes.get(photo.id)?.fills !== before.fills, { timeout: 20000, what: '사진이 바뀜' });
     const now = (await ed.doc()).nodes.get(photo.id);
     await ed.shot('e-photo');
