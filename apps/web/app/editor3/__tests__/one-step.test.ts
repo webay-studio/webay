@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { fitPageWidth } from '../fit';
 import { findPageFrame, inPageStep, isStepping } from '../one-step';
+import { getPageFrameId, setPageFrameId } from '../parts-io';
 import type { Figcraft } from '../parts-io';
 
 /** 보낸 명령을 적어 두는 가짜 편집기. batch 는 단계마다 id = 100 + 번호를 돌려준다. */
@@ -36,7 +38,7 @@ describe('한 번에 묶기', () => {
       await step.execute('edit.delete', { ids: [5] });
       const made = await step.execute('frame.create', { name: '페이지' });
       m.set(made.id);
-      expect(isStepping()).toBe(true);
+      expect(isStepping(fc)).toBe(true);
       expect(await step.execute('node.get', { id: made.id })).toBeTruthy();
       // 안에서 또 부르면 같은 묶음에 적는다
       await inPageStep(step, '부품', m, async (inner) => void (await inner.execute('frame.create', { parent: made.id })));
@@ -49,7 +51,7 @@ describe('한 번에 묶기', () => {
     expect(batches[0].params.commands[3].params).toEqual({ ids: [] });
     expect(sent.some((s) => s.command === 'frame.create')).toBe(false);
     expect(m.id).toBe(101); // 새 페이지 틀의 진짜 id
-    expect(isStepping()).toBe(false);
+    expect(isStepping(fc)).toBe(false);
   });
   it('따라 실패한 것은 세지 않는다', async () => {
     const { fc } = fake([], [0, 1]);
@@ -71,11 +73,28 @@ describe('한 번에 묶기', () => {
     ).rejects.toThrow('불러오지');
     expect(sent.some((s) => s.command === 'command.batch')).toBe(false);
     expect(m.id).toBe(5);
-    expect(isStepping()).toBe(false);
+    expect(isStepping(fc)).toBe(false);
   });
   it('되돌려 없어진 틀 대신 지금 페이지의 틀을 찾고, 없으면 null', async () => {
     expect(await findPageFrame(fake([{ id: 7, name: '페이지' }]).fc, 99)).toBe(7);
     expect(await findPageFrame(fake([]).fc, 99)).toBeNull();
     expect(await findPageFrame(fake([{ id: 3, name: '다른 틀' }, { id: 7, name: '페이지' }]).fc, null)).toBe(7);
+  });
+  it('사라진 앞 편집기의 끝나지 않는 일을 새 편집기가 기다리지 않는다', async () => {
+    const stuck: Figcraft = { execute: () => new Promise(() => {}), request: () => new Promise(() => {}) };
+    void fitPageWidth(stuck);
+    void inPageStep(stuck, 'x', memory(), async () => {});
+    const { fc } = fake([{ id: 5, name: '페이지' }]);
+    const fresh: Figcraft = { ...fc, execute: async (c, p: any) => (c === 'view.get' ? { vw: 700, vh: 700, cy: 0 } : fc.execute(c, p)) };
+    await expect(fitPageWidth(fresh)).resolves.toBeGreaterThan(0);
+    await expect(inPageStep(fresh, 'x', memory(5), async (step) => void (await step.execute('frame.create', {})))).resolves.toEqual([]);
+    expect(isStepping(fresh)).toBe(false);
+  });
+  it('묶는 중의 임시 틀 표시는 밖에 알리지 않는다', () => {
+    setPageFrameId({ $step: 1 } as never);
+    expect(getPageFrameId()).toBeNull();
+    setPageFrameId(5);
+    expect(getPageFrameId()).toBe(5);
+    setPageFrameId(null);
   });
 });

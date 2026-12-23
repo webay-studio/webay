@@ -11,11 +11,13 @@ type Step = { command: string; params: any };
 
 const isRef = (v: unknown): v is { $step: number } => typeof v === 'object' && v !== null && '$step' in v;
 const recorders = new WeakSet<object>();
-let running = 0;
-let queue: Promise<unknown> = Promise.resolve();
+// 차례 줄과 '넣는 중' 수는 편집기(fc)마다 따로 둔다. 화면을 옮겨 앞 편집기가 사라지면 그쪽 명령은 끝나지 않을 수 있는데,
+// 함께 쓰면 새 화면이 그것을 끝없이 기다리게 된다.
+const running = new WeakMap<object, number>();
+const queues = new WeakMap<object, Promise<unknown>>();
 
 /** 묶어 넣는 중인가. 그동안 기억한 페이지 틀 id 는 아직 없는 틀을 가리킬 수 있으니 밖에서 바꾸지 않는다. */
-export const isStepping = (): boolean => running > 0;
+export const isStepping = (fc: object): boolean => (running.get(fc) ?? 0) > 0;
 
 /** 기억한 틀이 아직 있으면 그것, 없으면(되돌리기 등) 지금 페이지의 틀. 틀이 하나도 없으면 null */
 export async function findPageFrame(fc: Figcraft, known: FrameId | null): Promise<FrameId | null> {
@@ -65,8 +67,8 @@ export async function inPageStep(fc: Figcraft, label: string, frame: FrameMemory
     return [];
   }
   // 겹쳐 부르면 차례로 (기억한 페이지 틀 id 를 같이 쓰므로)
-  const run = queue.then(async () => {
-    running += 1;
+  const run = (queues.get(fc) ?? Promise.resolve()).then(async () => {
+    running.set(fc, (running.get(fc) ?? 0) + 1);
     let before = frame.get();
     try {
       before = await findPageFrame(fc, before);
@@ -76,10 +78,13 @@ export async function inPageStep(fc: Figcraft, label: string, frame: FrameMemory
       frame.set(before);
       throw e;
     } finally {
-      running -= 1;
+      running.set(fc, running.get(fc)! - 1);
     }
   });
-  queue = run.catch(() => undefined);
+  queues.set(
+    fc,
+    run.catch(() => undefined),
+  );
   return run;
 }
 

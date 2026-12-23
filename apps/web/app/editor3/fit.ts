@@ -44,12 +44,16 @@ async function pageSpan(fc: Exec): Promise<PageSpan> {
 }
 
 // 맞추기는 차례로 한다. 겹치면 늦게 읽은 쪽이 옛 자리를 다시 써서 '맨 위로'가 풀린다 (읽고 쓰는 사이가 벌어진다).
-let queue: Promise<unknown> = Promise.resolve();
+// 줄은 편집기(fc)마다 따로 둔다 (사라진 앞 화면의 끝나지 않는 맞추기를 새 화면이 기다리지 않게).
+const queues = new WeakMap<Exec, Promise<unknown>>();
 
 /** 페이지 틀을 편집 영역에 맞춘다 (toTop 이면 맨 위로). 맞춘 확대 비율을 돌려준다 (못 맞추면 null). */
 export function fitPageWidth(fc: Exec, toTop = false): Promise<number | null> {
-  const run = queue.then(() => fitNow(fc, toTop));
-  queue = run.catch(() => null);
+  const run = (queues.get(fc) ?? Promise.resolve()).then(() => fitNow(fc, toTop));
+  queues.set(
+    fc,
+    run.catch(() => null),
+  );
   return run;
 }
 

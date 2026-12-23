@@ -41,7 +41,7 @@ const EMPTY: State = { canUndo: false, canRedo: false, section: null, photo: nul
 /** 페이지 틀과 그 아래 모두. 기억한 틀이 없어졌으면(되돌리기 등) 지금 페이지의 틀을 다시 찾아 기억한다. */
 async function readPage(fc: Figcraft): Promise<PageNode | null> {
   const id = await findPageFrame(fc, getPageFrameId());
-  if (!isStepping()) setPageFrameId(id);
+  if (!isStepping(fc)) setPageFrameId(id);
   if (id === null) return null;
   return ((await fc.execute('node.get', { id, depth: 64, fields: ['name', 'type', 'visible'] }).catch(() => null)) as PageNode | null) ?? null;
 }
@@ -105,7 +105,8 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
       if (alive) timer = window.setTimeout(tick, ms);
     };
     const tick = async () => {
-      if (!pressed && !document.hidden && !workingRef.current && !isStepping()) await refresh().catch(() => {});
+      const fc = getRef.current();
+      if (!pressed && !document.hidden && !workingRef.current && !(fc && isStepping(fc))) await refresh().catch(() => {});
       schedule(POLL_MS);
     };
     const down = () => {

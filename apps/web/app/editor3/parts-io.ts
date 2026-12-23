@@ -24,11 +24,12 @@ export const PAGE_W = 1440;
 // 패널이 만든 페이지 틀의 id (같은 화면을 여는 동안 기억한다)
 let pageFrameId: number | string | null = null;
 /** 자동 저장 복원이 쓴다: 지금 기억하는 페이지 틀 id 를 읽고, 복원한 문서의 틀 id 로 맞춘다. */
-export const getPageFrameId = (): number | string | null => pageFrameId;
+// 묶어 넣는 동안에는 아직 없는 틀의 표시({$step})가 들어 있다. 밖(자동 저장·맞추기)에는 없는 것으로 알린다.
+export const getPageFrameId = (): number | string | null => (typeof pageFrameId === 'object' ? null : pageFrameId);
 export const setPageFrameId = (id: number | string | null): void => {
   pageFrameId = id;
 };
-const frameMemory = { get: getPageFrameId, set: setPageFrameId };
+const frameMemory = { get: () => pageFrameId, set: setPageFrameId };
 
 /** 편집 화면을 새로 열 때: 앞 화면(다른 계정일 수 있다)에서 기억한 것을 비운다. */
 export function resetPartsSession(): void {

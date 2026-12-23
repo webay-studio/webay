@@ -144,7 +144,7 @@ try {
   await applyDesign(DESIGN);
   const before2 = await shape();
   const undo2 = (await status()).undo;
-  await applyDesign(DESIGN2);
+  log(`템플릿 ${DESIGN2} 넣기 ${await applyDesign(DESIGN2)}ms`);
   assert.equal((await status()).undo, undo2 + 1, '다른 템플릿도 한 칸');
   assert.equal((await topFrames()).length, 1);
   const after2 = await shape();
@@ -186,7 +186,21 @@ try {
   await click('editor3-redo');
   assert.equal(await count(), n0 + 1, '부품 넣기: 다시 하기 한 번');
   await click('editor3-undo');
-  log('부품 넣기: 되돌리기·다시 하기 한 번 통과');
+  // '맨 위에' (자리를 정해 넣기: 끌어 놓기와 같은 길)
+  const undo4 = (await status()).undo;
+  await tid('editor3-panel-note').evaluate((el) => { el.textContent = ''; }).catch(() => {});
+  await tid('editor3-part-card').first().getByRole('button', { name: '맨 위에' }).click();
+  await page.waitForFunction(() => /넣었어요|넣지 못했어요/.test(document.querySelector('[data-testid="editor3-panel-note"]')?.textContent ?? ''), null, { timeout: 60000 });
+  assert.equal(await panelNote(), '넣었어요');
+  await sleep(900);
+  const top = await shape();
+  assert.equal(top.children.length, n0 + 1, '맨 위에: 하나 늘어요');
+  assert.equal(top.children[0].absoluteBounds.y, top.absoluteBounds.y);
+  assert.deepEqual(top.children.slice(1).map((c) => c.name), before2.children.map((c) => c.name), '맨 위에: 새 영역이 첫 번째');
+  assert.equal((await status()).undo, undo4 + 1, '맨 위에: 되돌리기 한 칸');
+  await click('editor3-undo');
+  assert.deepEqual(await shape(), before2, '맨 위에: 되돌리기 한 번');
+  log('부품 넣기: 되돌리기·다시 하기 한 번 통과 (맨 아래·맨 위)');
   await page.getByRole('tab', { name: '템플릿' }).click();
   await click('editor3-fit');
 
