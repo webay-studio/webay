@@ -327,6 +327,10 @@
     padding-inline: var(--e3-s2);
   }
 }
+/* 처음 안내와 검색 칸 사이도 목록 간격(10px)과 같게 */
+.e3-side-body > .e3-hint {
+  margin-bottom: 10px;
+}
 /* 알림 줄: 자리를 차지하지 않고 패널 아래에 겹쳐 띄운다. 글이 없으면 보이지 않는다 */
 .e3-side-note {
   position: absolute;
