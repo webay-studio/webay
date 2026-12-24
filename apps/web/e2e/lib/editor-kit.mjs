@@ -189,6 +189,13 @@ export function moved(before, after, skip = new Set()) {
 
 // ── 편집 화면 ──
 
+/** 휴대폰 칸은 처음에 꺼져 있다. 쓰는 시험은 편집기가 뜬 뒤 사람처럼 눌러 켠다 (브라우저에 기억돼 다시 열어도 켜져 있다) */
+export async function showPhone(page) {
+  const toggle = page.locator(T('editor3-phone-toggle'));
+  if ((await toggle.getAttribute('aria-checked')) !== 'true') await toggle.click();
+  await page.locator(T('editor3-phone-frame')).waitFor({ timeout: 10000 });
+}
+
 export class Editor {
   constructor(page, { base, editorPath }) {
     this.page = page;
@@ -217,6 +224,10 @@ export class Editor {
     ed.width = width;
     ed.shots = shots;
     await ed.load();
+    // 처음 열었을 때의 값을 남기고, 휴대폰 칸을 켠 화면에서 시험한다
+    ed.phoneAtOpen = await page.locator(T('editor3-phone-toggle')).getAttribute('aria-checked');
+    await showPhone(page);
+    await ed.stableView();
     return ed;
   }
 

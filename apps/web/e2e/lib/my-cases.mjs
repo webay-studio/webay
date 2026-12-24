@@ -605,7 +605,11 @@ async function a(ctx) {
     if (x0 < -1 || x1 > m.canvas.width + 1 || gap > 80) throw new Error(`왼쪽 ${x0.toFixed(0)}px, 오른쪽 끝 ${x1.toFixed(0)}px, 편집 폭 ${m.canvas.width.toFixed(0)}px`);
     return `편집 폭 ${m.canvas.width.toFixed(0)}px 중 페이지 ${(x1 - x0).toFixed(0)}px`;
   });
-  await ctx.check('phone-side', '휴대폰 미리보기가 오른쪽에 같이 보임 (내용 있음)', async () => {
+  await ctx.check('phone-off-first', '처음 열면 휴대폰 칸은 꺼져 있음', async () => {
+    if (ed.phoneAtOpen !== 'false') throw new Error(`처음 값 ${ed.phoneAtOpen}`);
+    return '끔';
+  });
+  await ctx.check('phone-side', '휴대폰 미리보기를 켜면 오른쪽에 같이 보임 (내용 있음)', async () => {
     const canvas = await ed.page.locator(T('editor3-canvas')).boundingBox();
     const phoneLoc = ed.page.locator(T('editor3-phone-frame'));
     await phoneLoc.waitFor({ timeout: 5000 });

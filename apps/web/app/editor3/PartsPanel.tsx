@@ -141,7 +141,16 @@ export default function PartsPanel({
       return { inside, index: at, line: { top, left, width } };
     };
 
+    // 마지막 마우스 자리와 끝남(놓음·취소): 편집 화면 자리를 늦게 읽었을 때 자리 선을 바로 내는 데 쓴다
+    let last = { x: x0, y: y0 };
+    let over = false;
+    const aim = (x: number, y: number) => {
+      const loc = locate(x, y);
+      setDrop((d) => (d ? { ...d, x, y, inside: loc.inside, index: loc.inside ? loc.index : null, line: loc.inside ? loc.line : null } : d));
+    };
+
     const move = (ev: PointerEvent) => {
+      last = { x: ev.clientX, y: ev.clientY };
       if (!started) {
         if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_START_PX) return;
         started = true;
@@ -157,18 +166,19 @@ export default function PartsPanel({
         mapping = readDropMap(fc, getPageFrameId())
           .then((m) => {
             map = m;
+            if (!over) aim(last.x, last.y);
           })
           .catch(() => onMessage('편집 화면 자리를 읽지 못했어요'));
         return;
       }
-      const loc = locate(ev.clientX, ev.clientY);
-      setDrop((d) => (d ? { ...d, x: ev.clientX, y: ev.clientY, inside: loc.inside, index: loc.inside ? loc.index : null, line: loc.inside ? loc.line : null } : d));
+      aim(ev.clientX, ev.clientY);
     };
 
     const finish = async (ev: PointerEvent | null) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      over = true;
       if (!started) return;
       dragging.current = false;
       setDrop(null);

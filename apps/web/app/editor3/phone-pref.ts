@@ -1,4 +1,4 @@
-// 옆 휴대폰 미리보기 칸을 켜 둘지 (브라우저에 기억). 처음 값은 켬. 저장소를 못 쓰는 브라우저에서도 화면은 그대로 돈다.
+// 옆 휴대폰 미리보기 칸을 켜 둘지 (브라우저에 기억). 처음 값은 끔. 저장소를 못 쓰는 브라우저에서도 화면은 그대로 돈다.
 import { useSyncExternalStore } from 'react';
 
 export const PHONE_KEY = 'webay:editor:phone';
@@ -8,9 +8,9 @@ const browserStore = (): Store | null => (typeof window === 'undefined' ? null :
 
 export function readPhoneOn(store: () => Store | null = browserStore): boolean {
   try {
-    return store()?.getItem(PHONE_KEY) !== 'off';
+    return store()?.getItem(PHONE_KEY) === 'on';
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -30,9 +30,9 @@ const subscribe = (fn: () => void) => {
 };
 const snapshot = () => (current ??= readPhoneOn());
 
-/** 서버에서 그릴 때와 첫 그림은 늘 켬이고, 브라우저에서 기억한 값으로 바뀐다 */
+/** 서버에서 그릴 때와 첫 그림은 늘 끔이고(보였다 사라지지 않게), 켜 둔 기억이 있으면 편집기가 뜨기 전에 켜진다 */
 export function usePhoneOn(): [boolean, (on: boolean) => void] {
-  const on = useSyncExternalStore(subscribe, snapshot, () => true);
+  const on = useSyncExternalStore(subscribe, snapshot, () => false);
   const set = (next: boolean) => {
     current = next;
     savePhoneOn(next);

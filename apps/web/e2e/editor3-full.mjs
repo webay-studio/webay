@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { writeDesignHome } from '../../../packages/site-builder/parts/design-home.mjs';
 import { DESIGN_FILES } from '../../../packages/site-builder/editor/designs.js';
+import { showPhone } from './lib/editor-kit.mjs';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '../../shots/t294'));
@@ -179,6 +180,8 @@ try {
         }, re.source, { timeout: 120000 });
       };
 
+      await showPhone(page); // 휴대폰 칸은 처음에 꺼져 있다
+      await sleep(900);
       await checkSideBySide('처음');
       await shot('editor3-before');
       const phoneBefore = squash(await phoneText());
@@ -248,12 +251,20 @@ try {
         await searchParts('');
         const card = page.locator(`${T('editor3-part-card')}[data-kind="첫 화면"]`).first()
           .or(page.locator('[aria-label="첫 화면 부품"] div[title^="끌어서"]').first());
-        const from = await card.boundingBox();
+        // 카드 그림은 보일 때 받는다. 받기 전 카드는 높이가 거의 없어, 사람처럼 그림이 뜬 뒤에 잡는다
+        await card.scrollIntoViewIfNeeded();
+        let from = await card.boundingBox();
+        for (let i = 0; i < 100 && from.height < 60; i++) { await sleep(100); from = await card.boundingBox(); }
+        assert.ok(from.height >= 60, '부품 카드 그림이 보여야 해요');
         const frame = await page.locator('iframe[title="figcraft 편집기"]').boundingBox();
         await page.mouse.move(from.x + from.width / 2, from.y + 30);
         await page.mouse.down();
-        await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2, { steps: 12 });
-        assert.ok((await page.locator(`${T('editor3-drop-line')}, ${T('drop-line')}`).count()) > 0, '끌 때 놓일 자리 선이 보여야 해요');
+        const [cx, cy] = [frame.x + frame.width / 2, frame.y + frame.height / 2];
+        await page.mouse.move(cx, cy, { steps: 12 });
+        // 자리 선은 편집 화면 자리를 읽은 뒤의 첫 움직임에 나온다. 사람 손처럼 조금씩 움직이며 기다린다
+        const line = page.locator(`${T('editor3-drop-line')}, ${T('drop-line')}`);
+        for (let i = 0; i < 30 && !(await line.count()); i++) { await sleep(100); await page.mouse.move(cx, cy + (i % 2) * 2); }
+        assert.ok((await line.count()) > 0, '끌 때 놓일 자리 선이 보여야 해요');
         await page.mouse.up();
         await waitNote(/넣었어요|넣지 못했어요|안에 놓아요|안에 놓아야/);
         log(`첫 화면 (끌어 놓기) @${WIDTH}: ${await panelNote()}`);
