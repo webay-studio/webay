@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { finishUpload } from '../figcraft-upload';
+import { beginUpload, finishUpload } from '../figcraft-upload';
 import { NEW_EDITOR_CODE, publishedByFigcraft } from '../publish-mode';
 import { publishSite } from '../publish';
 import { keys, loadState } from '../sites';
@@ -14,7 +14,8 @@ describe('새 편집 화면 공개본 지키기', () => {
     const { store, records } = await tempEnv();
     await loadState(store, records, 'alice01');
     await publishSite(store, records, 'alice01', 'soo', { env: ENV });
-    await finishUpload(store, records, 'alice01', { uploadId: 'upload-0001', html: html('새 홈페이지') }, { env: ENV });
+    await beginUpload(store, records, 'alice01', { uploadId: 'upload-0001', html: html('새 홈페이지') });
+    await finishUpload(store, records, 'alice01', { uploadId: 'upload-0001' }, { env: ENV });
     const published = async () => textOf((await store.get(keys.published('soo', 'index.html')))!);
     const before = await published();
 
@@ -30,9 +31,8 @@ describe('새 편집 화면 공개본 지키기', () => {
 
   it('새 공개가 거절되면(빠진 사진) 표시를 남기지 않는다', async () => {
     const { store, records } = await tempEnv();
-    await expect(
-      finishUpload(store, records, 'bobby01', { uploadId: 'upload-0002', slug: 'bob', html: '<img src="assets/abcdef.png">' }, { env: ENV }),
-    ).rejects.toMatchObject({ status: 400 });
+    await beginUpload(store, records, 'bobby01', { uploadId: 'upload-0002', slug: 'bob', html: '<img src="assets/abcdef.png">' });
+    await expect(finishUpload(store, records, 'bobby01', { uploadId: 'upload-0002' }, { env: ENV })).rejects.toMatchObject({ status: 400 });
     expect(await publishedByFigcraft(store, 'bobby01')).toBe(false);
   });
 });

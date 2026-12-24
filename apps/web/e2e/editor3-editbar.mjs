@@ -34,7 +34,7 @@ const env = { ...process.env, STORE: 'file', WEBAY_DATA_DIR: dataDir, WEBAY_FAKE
 delete env.VERCEL;
 delete env.VERCEL_TOKEN;
 delete env.VERCEL_PROJECT_ID;
-const next = spawn(path.join(WEB, 'node_modules/.bin/next'), ['dev', '-p', String(PORT)], { cwd: WEB, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+const next = spawn(path.join(WEB, 'node_modules/.bin/next'), [process.env.SERVER === 'start' ? 'start' : 'dev', '-p', String(PORT)], { cwd: WEB, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
 next.stdout.on('data', () => {});
 next.stderr.on('data', (d) => { if (process.env.E2E_DEBUG) process.stderr.write(d); });
 

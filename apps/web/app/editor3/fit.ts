@@ -52,7 +52,12 @@ const queues = new WeakMap<Exec, Promise<unknown>>();
 
 /** 페이지 틀을 편집 영역에 맞춘다 (toTop 이면 맨 위로). 맞춘 확대 비율을 돌려준다 (못 맞추면 null). */
 export function fitPageWidth(fc: Exec, toTop = false, keepTop?: number): Promise<number | null> {
-  const run = (queues.get(fc) ?? Promise.resolve()).then(() => fitNow(fc, toTop, keepTop));
+  return moveView(fc, () => fitNow(fc, toTop, keepTop));
+}
+
+/** 보는 자리를 읽고 옮기는 일을 맞추기와 같은 줄에 세운다 (앞선 맞추기가 끝난 다음에 하고, 뒤의 맞추기는 옮긴 자리를 지킨다). */
+export function moveView<T>(fc: Exec, move: () => Promise<T>): Promise<T> {
+  const run = (queues.get(fc) ?? Promise.resolve()).then(move);
   queues.set(
     fc,
     run.catch(() => null),

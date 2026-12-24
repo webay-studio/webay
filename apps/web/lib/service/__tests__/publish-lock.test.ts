@@ -35,8 +35,9 @@ describe('공개 잠금: 값', () => {
 describe('공개 잠금: /api/figcraft/upload', () => {
   const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64');
   const bodies = {
+    begin: { step: 'begin', uploadId: 'upload-0001', slug: 'locktest', html: '<p>hi</p><img src="assets/a1b2c3d4.png">' },
     assets: { step: 'assets', uploadId: 'upload-0001', assets: [{ path: 'assets/a1b2c3d4.png', data: PNG }] },
-    finish: { step: 'finish', uploadId: 'upload-0001', slug: 'locktest', html: '<p>hi</p>' },
+    finish: { step: 'finish', uploadId: 'upload-0001' },
   };
   const post = (body: unknown) =>
     POST(new Request('http://localhost:3000/api/figcraft/upload', { method: 'POST', headers: { cookie: 'webay_fake_user=alice01' }, body: JSON.stringify(body) }));
@@ -57,17 +58,16 @@ describe('공개 잠금: /api/figcraft/upload', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it.each(['assets', 'finish'] as const)('잠겨 있으면 %s 는 같은 안내로 거절하고 아무 파일도 안 씀', async (step) => {
+  it.each(['begin', 'assets', 'finish'] as const)('잠겨 있으면 %s 는 같은 안내로 거절하고 아무 파일도 안 씀', async (step) => {
     const res = await post(bodies[step]);
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: PUBLISH_LOCKED_MESSAGE, code: 'publish-locked' });
     expect(await files()).toEqual([]);
   });
 
-  it('시험에서 잠금을 풀면 사진을 받는다', async () => {
+  it('시험에서 잠금을 풀면 검사 → 사진 → 공개를 모두 받는다', async () => {
     vi.stubEnv('WEBAY_TEST_PUBLISH_UNLOCK', '1');
-    const res = await post(bodies.assets);
-    expect(res.status).toBe(200);
-    expect((await files()).length).toBe(1);
+    for (const step of ['begin', 'assets', 'finish'] as const) expect((await post(bodies[step])).status, step).toBe(200);
+    expect((await files()).some((e) => e.name === 'a1b2c3d4.png')).toBe(true);
   });
 });

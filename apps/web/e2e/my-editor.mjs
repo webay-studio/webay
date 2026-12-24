@@ -8,7 +8,7 @@
 //   MERGE=1                돌리지 않고 <SHOTS>/result-*.json 을 모아 표만 다시 만든다
 //   SERVER=start           미리 next build 한 것을 next start 로 (기본 next dev)
 //   BASE_URL, WEBAY_DATA_DIR  이미 떠 있는 서버에 붙을 때 (자료 폴더는 서버와 같은 것)
-//   SEED_DESIGN=c18        화면이 비어 있으면 넣는 템플릿 (SEED=always 면 내용이 있어도 넣는다)
+//   SEED_DESIGN=c18        시험에 쓰는 템플릿 (학원 정보를 채운 계정에 넣는다)
 //   ONLY=<정규식>          b 묶음에서 경로 id 가 맞는 것만 (다시 확인할 때)
 //   STRICT=1               실패가 있으면 종료 코드 1
 // f 는 my-switch.mjs 가 이미 보는 것(시작 화면의 학원 정보·더보기 메뉴·관리 덮어쓰기 확인·로그아웃)을 다시 만들지 않고, 그 시험(switch)을 그대로 돌린다.
@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSy
 import { rm } from 'node:fs/promises';
 import { loadavg } from 'node:os';
 import path from 'node:path';
-import { Editor, T, WEB, copyDraft, launch, pageFrame, sections, startServer, until, verdictOf } from './lib/editor-kit.mjs';
+import { Editor, T, WEB, copyDraft, fillAcademy, launch, pageFrame, startServer, until, verdictOf } from './lib/editor-kit.mjs';
 import { CASES, within } from './lib/my-cases.mjs';
 
 const EDITOR_PATH = process.env.EDITOR_PATH ?? '/my';
@@ -70,16 +70,20 @@ if (server) try {
   {
     const browser = await launch();
     try {
-      const ed = await open(browser, VIEWS[0], SEED_USER);
-      const empty = !pageFrame(await ed.doc()) || sections(await ed.doc()).length === 0;
-      if (empty || process.env.SEED === 'always') {
-        await applyTemplate(ed);
-        seeded = !!server.dataDir && existsSync(path.join(server.dataDir, 'sites', SEED_USER, 'figcraft-draft'));
+      // 예시 학원 정보가 남으면 공개가 막힌다: 학원 정보를 채운 계정으로 초안을 만든다 (복사해 쓰는 계정에는 본인 값이 든 글이 간다)
+      {
+        const context = await browser.newContext();
+        await context.request.get(`${server.base}/api/auth/fake-login?user=${SEED_USER}`);
+        await fillAcademy(context.request, server.base);
+        await context.close();
       }
+      const ed = await open(browser, VIEWS[0], SEED_USER);
+      await applyTemplate(ed); // 학원 정보가 있으면 기본 디자인으로 채워 열리므로 DESIGN 으로 바꾼다
+      seeded = !!server.dataDir && existsSync(path.join(server.dataDir, 'sites', SEED_USER, 'figcraft-draft'));
       await ed.context.request.get(`${server.base}/api/editor/state`).catch(() => {});
       await ed.context.request.get(`${server.base}/login`).catch(() => {});
       await ed.close();
-      log(`준비 ${((Date.now() - t0) / 1000).toFixed(0)}초 (${EDITOR_PATH}, ${seeded ? `빈 화면이라 ${DESIGN} 초안을 만들어 씀` : '화면에 내용이 있음'})`);
+      log(`준비 ${((Date.now() - t0) / 1000).toFixed(0)}초 (${EDITOR_PATH}, ${seeded ? `${DESIGN} 초안을 만들어 씀` : '초안 복사 없음'})`);
     } finally {
       await browser.close();
     }

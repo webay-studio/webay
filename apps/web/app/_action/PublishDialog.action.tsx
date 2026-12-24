@@ -3,6 +3,9 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, X } from 'lucide-react';
 import { checkSlug, publish } from '../_api/service.api';
+import type { SampleIssue } from '@/lib/service/sample-scan';
+import type { SampleHelper } from '../editor3/sample-fix';
+import { SampleIssuesAction } from './SampleIssues.action';
 
 const DOMAIN = 'webay.art';
 
@@ -12,7 +15,9 @@ type Props = {
   onClose: () => void;
   onPublished: (slug: string, url: string) => void;
   // 새 편집 화면은 공개 동작을 갈아 끼운다. 없으면 예전 디자인 공개(/api/publish).
-  publishWith?: (slug: string, onProgress: (text: string) => void) => Promise<{ ok: true; data: { url: string } } | { ok: false; error: string }>;
+  publishWith?: (slug: string, onProgress: (text: string) => void) => Promise<{ ok: true; data: { url: string } } | { ok: false; error: string; code?: string; issues?: SampleIssue[] }>;
+  // 새 편집 화면: 예시 학원 정보가 남아 거절됐을 때 고칠 곳을 찾아 주는 것
+  sampleHelper?: SampleHelper;
   // 처음 공개할 때 주소 입력칸의 값 (편집 화면이 초안과 함께 기억한다)
   initialSlug?: string;
   onSlugChange?: (slug: string) => void;
@@ -22,7 +27,7 @@ type Check = { state: 'idle' | 'checking' | 'ok' | 'taken' | 'bad' | 'error'; me
 
 const IDLE: Check = { state: 'idle', message: '영문 소문자·숫자·하이픈(-)으로 적어 주세요.' };
 
-export function PublishDialogAction({ existingSlug, onClose, onPublished, publishWith, initialSlug, onSlugChange }: Props) {
+export function PublishDialogAction({ existingSlug, onClose, onPublished, publishWith, sampleHelper, initialSlug, onSlugChange }: Props) {
   const [slug, setSlug] = useState(initialSlug ?? '');
   const [progress, setProgress] = useState('');
   // 예전 디자인 공개가 '새 편집 화면에서 공개한 홈페이지가 있어요'로 거절됐다
@@ -31,6 +36,7 @@ export function PublishDialogAction({ existingSlug, onClose, onPublished, publis
   const [result, setResult] = useState<(Check & { slug: string }) | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [issues, setIssues] = useState<SampleIssue[] | null>(null);
   const [done, setDone] = useState<{ url: string } | null>(null);
 
   // 주소 이름을 쓰는 동안 잠깐 멈췄다가 확인한다 (입력마다 요청하지 않도록)
@@ -59,11 +65,13 @@ export function PublishDialogAction({ existingSlug, onClose, onPublished, publis
     if (busy) return;
     const target = existingSlug ?? slug;
     if (!target) return;
-    setBusy(true); setError(''); setProgress('');
+    setBusy(true); setError(''); setIssues(null); setProgress('');
     const r = publishWith ? await publishWith(target, setProgress) : await publish(target, confirm);
     setBusy(false);
     if (!r.ok) {
       if ('code' in r && r.code === 'new-editor') return setOverwrite(true);
+      const left = 'issues' in r ? (r.issues as SampleIssue[] | undefined) : undefined;
+      if (sampleHelper && left?.length) return setIssues(left);
       return setError(r.error);
     }
     setOverwrite(false);
@@ -75,6 +83,9 @@ export function PublishDialogAction({ existingSlug, onClose, onPublished, publis
   const close = () => { if (!busy) onClose(); };
   const title = done ? '홈페이지를 공개했어요' : overwrite ? '예전 디자인으로 바뀌어요' : '홈페이지 공개하기';
   const progressLine = busy && progress ? <p className="service-check" role="status" data-testid="publish-progress">{progress}</p> : null;
+
+  // 예시 학원 정보가 남아 거절된 경우의 목록 (처음 공개·다시 공개 모두)
+  const issueList = issues && sampleHelper ? <SampleIssuesAction issues={issues} helper={sampleHelper} onGo={onClose} /> : null;
 
   const address = existingSlug ? `${existingSlug}.${DOMAIN}` : `${slug || '주소이름'}.${DOMAIN}`;
   const canPublish = existingSlug ? true : check.state === 'ok';
@@ -108,6 +119,7 @@ export function PublishDialogAction({ existingSlug, onClose, onPublished, publis
           <div className="service-modal-body">
             <p className="service-desc">지금 내용을 같은 주소에 다시 공개해요.</p>
             <p className="service-address">{address}</p>
+            {issueList}
             {progressLine}
             {error ? <p className="service-error" role="alert">{error}</p> : null}
             <button type="button" className="studio-button service-submit" onClick={() => submit()} disabled={busy} data-testid="publish-submit">
@@ -138,6 +150,7 @@ export function PublishDialogAction({ existingSlug, onClose, onPublished, publis
             </label>
             <p className={`service-check is-${check.state}`} aria-live="polite">{check.message}</p>
             <p className="service-preview">공개되면 주소: <b>https://{address}</b></p>
+            {issueList}
             {progressLine}
             {error ? <p className="service-error" role="alert">{error}</p> : null}
             <button type="button" className="studio-button service-submit" onClick={() => submit()} disabled={!canPublish || busy} data-testid="publish-submit">
