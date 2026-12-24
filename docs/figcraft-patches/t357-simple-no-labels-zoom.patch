@@ -1,0 +1,63 @@
+diff --git a/crates/ui-egui/src/canvas/overlays.rs b/crates/ui-egui/src/canvas/overlays.rs
+index 530766d..13ab745 100644
+--- a/crates/ui-egui/src/canvas/overlays.rs
++++ b/crates/ui-egui/src/canvas/overlays.rs
+@@ -41,7 +41,8 @@ pub(super) fn overlays(app: &FigApp, painter: &egui::Painter, t: &Tokens) -> Vec
+         }
+         // The focus view's bar names its frame.
+         // Board objects (stickies, shapes with text, stamps) are frames without a name label.
+-        let labelled = focus.is_none() && (n.kind.is_frame_like() || matches!(n.kind, NodeKind::Section { .. })) && !n.is_board_atom();
++        // Simple mode (`crate::simple`) names no frame: its one page needs no "페이지" over it.
++        let labelled = !crate::simple::on() && focus.is_none() && (n.kind.is_frame_like() || matches!(n.kind, NodeKind::Section { .. })) && !n.is_board_atom();
+         if labelled && let Some(q) = crate::frame_labels::draw(app, painter, t, &doc, *c, sel.contains(c), ds.hover == Some(*c)) {
+             labels.push((*c, q.map(|p| app.to_page(p))));
+         }
+diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
+index 83334d4..6b88355 100644
+--- a/crates/ui-egui/src/panels/right.rs
++++ b/crates/ui-egui/src/panels/right.rs
+@@ -175,7 +175,8 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+     let x = if app.ui.mirrored { edge.max.x } else { edge.min.x };
+     ui.painter().vline(x, edge.y_range(), Stroke::new(1.0, t.border));
+     let w = ui.available_width();
+-    // Simple mode has no people, Present or Share (`crate::simple`).
++    // Simple mode has no people, Present or Share, and no tabs row: it has the one panel, and the
++    // page hosting the editor shows the zoom (`crate::simple`).
+     if !crate::simple::on() {
+     // Top bar: people (you and the others in a live session), present, share.
+     let (top, _) = ui.allocate_exact_size(vec2(w, 48.0), Sense::hover());
+@@ -212,15 +213,11 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+             ui.close();
+         }
+     });
+-    }
+     // Tabs row.
+     let (tabs, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+     ui.painter().line_segment([tabs.left_top(), tabs.right_top()], Stroke::new(1.0, t.border));
+     let mut x = tabs.min.x + 8.0;
+     for (tab, label) in [(RightTab::Design, tr("Design")), (RightTab::Prototype, tr("Prototype"))]
+-        .into_iter()
+-        // Simple mode has the one panel, so no tab to name it.
+-        .filter(|_| !crate::simple::on())
+     {
+         let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), t.text);
+         let r = Rect::from_min_size(pos2(x, tabs.center().y - 12.0), vec2(galley.size().x + 16.0, 24.0));
+@@ -266,10 +263,6 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+                 ui.close();
+             }
+         }
+-        // Simple mode zooms only: no pixel preview, grids, rulers or outlines.
+-        if crate::simple::on() {
+-            return;
+-        }
+         ui.separator();
+         let Ok(v) = app.session.ds().map(|d| d.view.clone()) else { return };
+         for (label, scale) in [(tr("Pixel preview 1x"), 1u8), (tr("Pixel preview 2x"), 2)] {
+@@ -294,6 +287,7 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+         }
+     });
+     ui.painter().line_segment([tabs.left_bottom(), tabs.right_bottom()], Stroke::new(1.0, t.border));
++    }
+     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+         if app.session.tool.tool == figcraft_engine::ToolId::Comment {

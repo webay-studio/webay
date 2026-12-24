@@ -16,12 +16,15 @@ const MAX_ZOOM = 8;
 export type PageSpan = { left: number; width: number; top?: number; height?: number };
 export type View = { vw: number; vh: number; cy: number };
 
-/** 맞춘 뒤의 확대 비율과 가운데 자리 */
-export function fitView(view: View, page: PageSpan, toTop = false): { zoom: number; cx: number; cy: number } {
+/** 화면 맨 위에 보이는 페이지 좌표 */
+export const viewTop = (v: View & { zoom: number }) => v.cy - v.vh / 2 / v.zoom;
+
+/** 맞춘 뒤의 확대 비율과 가운데 자리. keepTop 을 주면 그 자리를 화면 맨 위에 둔다 (휴대폰 칸을 켜고 끌 때). */
+export function fitView(view: View, page: PageSpan, toTop = false, keepTop?: number): { zoom: number; cx: number; cy: number } {
   const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (view.vw - 2 * MARGIN) / page.width));
-  let cy = view.cy;
+  let cy = keepTop !== undefined && view.vh > 0 ? keepTop + view.vh / 2 / zoom : view.cy;
   if (page.top !== undefined && page.height !== undefined && view.vh > 0) {
-    const inside = view.cy > page.top && view.cy < page.top + page.height;
+    const inside = cy > page.top && cy < page.top + page.height;
     // 밖이면: 페이지 맨 위가 화면 위에서 여백만큼 아래에 오게
     if (toTop || !inside) cy = page.top + (view.vh / 2 - MARGIN) / zoom;
   }
@@ -48,8 +51,8 @@ async function pageSpan(fc: Exec): Promise<PageSpan> {
 const queues = new WeakMap<Exec, Promise<unknown>>();
 
 /** 페이지 틀을 편집 영역에 맞춘다 (toTop 이면 맨 위로). 맞춘 확대 비율을 돌려준다 (못 맞추면 null). */
-export function fitPageWidth(fc: Exec, toTop = false): Promise<number | null> {
-  const run = (queues.get(fc) ?? Promise.resolve()).then(() => fitNow(fc, toTop));
+export function fitPageWidth(fc: Exec, toTop = false, keepTop?: number): Promise<number | null> {
+  const run = (queues.get(fc) ?? Promise.resolve()).then(() => fitNow(fc, toTop, keepTop));
   queues.set(
     fc,
     run.catch(() => null),
@@ -57,11 +60,11 @@ export function fitPageWidth(fc: Exec, toTop = false): Promise<number | null> {
   return run;
 }
 
-async function fitNow(fc: Exec, toTop: boolean): Promise<number | null> {
+async function fitNow(fc: Exec, toTop: boolean, keepTop?: number): Promise<number | null> {
   const view = await fc.execute('view.get');
   const vw = num(view?.vw);
   if (vw <= 0) return null;
-  const next = fitView({ vw, vh: num(view?.vh), cy: num(view?.cy) }, await pageSpan(fc), toTop);
+  const next = fitView({ vw, vh: num(view?.vh), cy: num(view?.cy) }, await pageSpan(fc), toTop, keepTop);
   await fc.execute('view.set', next);
   return next.zoom;
 }
