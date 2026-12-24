@@ -1,20 +1,26 @@
-// 공개하려는 페이지에 예시 학원 이름·전화·주소가 남아 있는지 찾는다.
-// T-363 C: 자리만 만들어 둔 것. 주소를 차지하거나 파일을 쓰기 전에 부른다.
+// 공개하려는 페이지에 예시 학원 이름·전화·주소가 남아 있는지 찾는다 (T-363 C).
+// 주소를 차지하거나 파일을 쓰기 전에 부른다. 판단 규칙은 sample-scan.ts, 예시 값은 sample-values.json (+ 첫 화면 예시 SAMPLE).
+import { SAMPLE } from '@/app/editor3/personalize';
 import type { Records } from './db';
+import { scanSamples, type SampleData, type SampleIssue } from './sample-scan';
+import values from './sample-values.json';
 
-export interface SampleIssue {
-  kind: 'name' | 'phone' | 'address';
-  /** 남아 있는 예시 값 */
-  value: string;
-  /** 글에 보이는지, 링크(전화·지도)에만 있는지 */
-  where: 'text' | 'link';
-  /** 그 값이 들어 있는 글 (화면에서 찾아갈 때 쓴다) */
-  text: string;
-}
+export type { SampleIssue } from './sample-scan';
 
 export const SAMPLE_LEFT_CODE = 'sample-left';
 export const SAMPLE_LEFT_MESSAGE = '예시 학원 정보가 남아 있어요. 고친 뒤 다시 공개해 주세요.';
 
-export async function findSampleIssues(_records: Records, _u: string, _html: string): Promise<SampleIssue[]> {
-  return [];
+/** 디자인별 예시와 레거시 부품의 첫 화면 예시 */
+export const SAMPLE_DATA: SampleData = {
+  sets: [...values.sets, { name: SAMPLE.name, phones: SAMPLE.phones, addresses: SAMPLE.addresses }],
+  aliasLines: values.aliasLines,
+};
+
+const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+
+export async function findSampleIssues(records: Records, u: string, html: string): Promise<SampleIssue[]> {
+  // 예시 값 없이 조용히 통과시키지 않는다
+  if (!values.sets.length) throw new Error('예시 학원 값(sample-values.json)이 비어 있어요.');
+  const academy = (await records.getDocs(u))?.academy as Record<string, unknown> | undefined;
+  return scanSamples(html, SAMPLE_DATA, { name: text(academy?.이름), phone: text(academy?.전화), address: text(academy?.주소) });
 }
