@@ -63,6 +63,20 @@ describe('템플릿 하나씩 그리기', () => {
     expect(log.at(-1)!.cmd).toBe('command.batch');
   });
 
+  it('그리는 조각에서만 페이지를 긴 종이로 두고, 남는 묶음은 원래대로', async () => {
+    const sent: Step[][] = [];
+    const { fc } = fake();
+    const run = fc.execute;
+    fc.execute = async (cmd: string, params: any) => {
+      if (cmd === 'command.batch') sent.push(params.commands);
+      return run(cmd, params);
+    };
+    await playSteps(fc, '템플릿 바꾸기', steps, { duration: 20 });
+    const page = (list: Step[]) => list.find((s) => s.command === 'frame.create' && s.params.name === '페이지')!.params;
+    expect(page(sent[0])).toMatchObject({ height: 4000, props: { sizingV: 'fixed' } });
+    expect(page(sent.at(-1)!)).toEqual({ name: '페이지' });
+  });
+
   it('도중에 실패하면 그린 것을 걷고 한 번에 넣는다', async () => {
     const { fc, log } = fake({ failAt: 2 });
     const out = await playSteps(fc, '템플릿 바꾸기', steps, { duration: 200 });

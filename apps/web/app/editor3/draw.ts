@@ -10,6 +10,16 @@ export const DRAW_MS = 2800;
 /** 화면을 새로 그리는 횟수의 상한 (조각마다 되돌리기 한 칸이 잠깐 생기므로 너무 잘게 나누지 않는다) */
 const MAX_SLICES = 40;
 
+/**
+ * 그리는 동안의 페이지 높이. 편집기는 화면보다 짧은 페이지를 화면 안에 붙들어 두어(위 여백 32px),
+ * 머리글만 있는 처음에 자리가 밀렸다가 다 그린 뒤 튄다. 조각은 모두 되돌리므로 저장에는 남지 않는다.
+ */
+export const DRAW_PAGE_H = 4000;
+const tallPage = (s: Step): Step =>
+  s.command === 'frame.create' && s.params?.name === '페이지'
+    ? { ...s, params: { ...s.params, height: DRAW_PAGE_H, props: { ...s.params.props, sizingV: 'fixed' } } }
+    : s;
+
 const CREATES = new Set(['frame.create', 'shape.rectangle', 'text.create', 'file.import']);
 const SELECT_NONE: Step = { command: 'select.set', params: { ids: [] } };
 
@@ -84,7 +94,7 @@ export async function playSteps(
       const tick = performance.now();
       done = nextCut(done, cuts.length, tick - started + gap, duration);
       const to = cuts[done - 1];
-      const part = sliceOf(steps, from, to, results);
+      const part = sliceOf(steps, from, to, results).map(tallPage);
       const out: any[] = await batch([...part, SELECT_NONE]);
       // 고르기 지우기만 성공한 조각은 되돌리기 칸이 생기지 않는다
       if (part.some((s, i) => s.command !== 'select.set' && out[i]?.ok)) pushed++;
