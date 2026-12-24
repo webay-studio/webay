@@ -130,6 +130,11 @@ function frameNode(raw, opts) {
     }
   }
   const rows = clusterRows(kids);
+  // 키 큰 칸 때문에 한 줄로 묶였지만 위아래로 쌓인 칸이 있으면(제목·설명 옆 화살표) 가로로 늘어놓을 수 없다 → 잰 자리에 둔다
+  const stacked = (a, b) => Math.min(a.rect.x + a.rect.w, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x) > Math.min(a.rect.w, b.rect.w) * 0.5;
+  if (rows.length === 1 && kids.some((a, i) => kids.slice(i + 1).some((b) => stacked(a, b)))) {
+    return { layout: null, kids: kids.map((c) => ({ ...toPart(c, opts), x: r1(c.rect.x - raw.rect.x), y: r1(c.rect.y - raw.rect.y) })) };
+  }
   const inner = raw.rect;
   let mode, children, cells = false;
   if (rows.length === 1) {
