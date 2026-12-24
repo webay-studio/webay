@@ -3,7 +3,7 @@
 // 템플릿(디자인) 패널: 디자인 그림을 고르면 확인을 한 번 받고, 페이지 전체를 그 디자인의 섹션 조립본으로 바꾼다.
 // 카드는 그림이 칸을 꽉 채우고, 마우스를 올리면 긴 그림은 천천히 아래로 내려간다. 지금 쓰는 디자인은 '사용 중'으로 표시한다.
 // 디자인 안의 섹션 목록·부품 상세는 여기서 펼치지 않는다 (그건 부품 패널 몫).
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { designs } from '../_area/designs.data';
 import { applyTemplate, DESIGN_IMG, type Figcraft } from './parts-io';
 import { fitPageWidth } from './fit';
@@ -24,6 +24,8 @@ export default function TemplatePanel({
   onUsed: (id: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  // 그려 보이는 동안 화면 전체를 덮는 투명한 창: 편집 화면·되돌리기·공개·다른 카드를 누를 수 없다
+  const shield = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState('');
   const q = useDebounced(query, 150);
   const shown = useMemo(() => filterDesigns(designs, q), [q]);
@@ -39,13 +41,15 @@ export default function TemplatePanel({
     setBusy(true);
     onMessage(`'${name}' 디자인으로 바꾸는 중이에요`);
     try {
-      const r = await applyTemplate(fc, id);
+      shield.current?.showModal();
+      const r = await applyTemplate(fc, id, { animate: true });
       await fitPageWidth(fc, true).catch(() => null); // 새 디자인은 맨 위부터 보이게
       onUsed(id);
       onMessage(r.failures ? `'${name}' 디자인으로 바꿨어요. 일부는 빠졌어요 (${r.failures}곳)` : `'${name}' 디자인으로 바꿨어요`);
     } catch (e) {
       onMessage(`바꾸지 못했어요: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
+      shield.current?.close();
       setBusy(false);
     }
   }
@@ -86,6 +90,14 @@ export default function TemplatePanel({
         })}
       </div>
       {shown.length === 0 && <div className="e3p-empty">찾는 디자인이 없어요</div>}
+      <dialog
+        ref={shield}
+        className="e3p-shield"
+        aria-label="템플릿을 그리는 중이에요"
+        data-testid="editor3-template-shield"
+        onCancel={(e) => e.preventDefault()}
+        onKeyDown={(e) => e.preventDefault()}
+      />
     </div>
   );
 }

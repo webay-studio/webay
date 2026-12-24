@@ -2,6 +2,8 @@
 // 편집기 내보내기 HTML 은 사진을 assets/<이름> 상대 주소로 적는다. 미리보기는 서버에 올리지 않고,
 // 그 자리에 브라우저가 만든 blob 주소를 넣어 보여 준다.
 
+import { drawGeneration, isDrawing, whenIdle } from './one-step';
+
 export type PreviewAsset = { path: string; data: string };
 
 const MIME: Record<string, string> = {
@@ -41,7 +43,14 @@ type ExportingFigcraft = { execute(cmd: string, params?: unknown): Promise<any> 
  * revoke() 를 부르면 만든 blob 주소를 모두 버린다 (미리보기가 사라질 때 부른다).
  */
 export async function buildPreviewSrcDoc(fc: ExportingFigcraft): Promise<{ srcDoc: string; revoke: () => void }> {
-  const out = (await fc.execute('file.exportSiteHtml')) as { html: string; assets?: PreviewAsset[] };
+  // 템플릿을 그려 보이는 중이면 다 된 뒤에 만든다. 만드는 동안 그리기가 시작됐으면 다시 만든다.
+  let out: { html: string; assets?: PreviewAsset[] };
+  for (;;) {
+    await whenIdle(fc);
+    const before = drawGeneration(fc);
+    out = (await fc.execute('file.exportSiteHtml')) as typeof out;
+    if (drawGeneration(fc) === before && !isDrawing(fc)) break;
+  }
   const list = out.assets ?? [];
   const made: string[] = [];
   const blobs = new Map<string, string>();

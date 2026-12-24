@@ -23,6 +23,30 @@ const OUT = resolve(argOf('--out', join(tmpdir(), 'shot-designs')));
 const WIDTH = Number(argOf('--width', '1440'));
 const MODE = argOf('--mode', 'full');
 
+/** 첫 화면에서 글·그림이 없는 좌우 여백 (양쪽 같은 폭으로, 최대 120) */
+function sideMargin() {
+  let left = 1440;
+  let right = 0;
+  const range = document.createRange();
+  const see = (r) => {
+    if (r.width < 2 || r.height < 2 || r.top >= 900 || r.bottom <= 0 || r.right <= 0 || r.left >= 1440) return;
+    left = Math.min(left, r.left);
+    right = Math.max(right, r.right);
+  };
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!n.textContent.trim() || getComputedStyle(n.parentElement).visibility === 'hidden') continue;
+    range.selectNodeContents(n);
+    for (const r of range.getClientRects()) see(r);
+  }
+  // 화면 폭을 꽉 채우는 배경 사진은 잘려도 내용이 같다
+  for (const el of document.querySelectorAll('img, svg, button, a')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1300) see(r);
+  }
+  return Math.max(0, Math.min(120, Math.floor(Math.min(left, 1440 - right)) - 24));
+}
+
 async function main() {
   const chromium = await loadChromium();
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME || undefined, args: ['--no-sandbox'] });
@@ -46,9 +70,12 @@ async function main() {
         } else if (MODE === 'first') {
           await page.screenshot({ path: join(OUT, `${design.id}.png`), type: 'png', clip: { x: 0, y: 0, width: WIDTH, height: 900 } });
         } else {
-          // 썸네일: 1440×900 첫 화면을 960×600 으로 줄인다 (16:10, 기존 규격)
+          // 썸네일: 편집 화면과 같은 1440 폭 배치를 그대로 두고, 글·사진이 없는 양옆 여백만 똑같이 잘라 크게 보이게 한다.
+          // (폭을 줄여 다시 그리면 줄바꿈·배치가 눌렀을 때와 달라진다) 16:10, 960×600
           const tmp = join(scratch, `${design.id}.png`);
-          await page.screenshot({ path: tmp, type: 'png', clip: { x: 0, y: 0, width: 1440, height: 900 } });
+          const margin = await page.evaluate(sideMargin);
+          const width = 1440 - margin * 2;
+          await page.screenshot({ path: tmp, type: 'png', clip: { x: margin, y: 0, width, height: Math.round((width * 10) / 16) } });
           await run(CWEBP, ['-quiet', '-q', '82', '-resize', '960', '600', tmp, '-o', join(OUT, `${design.id}.webp`)]);
           hashes[design.id] = inputHash;
         }
