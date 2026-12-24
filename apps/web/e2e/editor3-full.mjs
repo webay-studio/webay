@@ -75,7 +75,7 @@ assert.ok(existsSync(path.join(WEB, 'public/figcraft/index.html')), 'figcraft �
 const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const dataDir = await mkdtemp(path.join(tmpdir(), 'webay-full-'));
-const env = { ...process.env, STORE: 'file', WEBAY_DATA_DIR: dataDir, WEBAY_FAKE_AUTH: '1', ROOT_DOMAIN: 'localhost', NEXT_TELEMETRY_DISABLED: '1' };
+const env = { ...process.env, STORE: 'file', WEBAY_DATA_DIR: dataDir, WEBAY_FAKE_AUTH: '1', WEBAY_TEST_PUBLISH_UNLOCK: '1', ROOT_DOMAIN: 'localhost', NEXT_TELEMETRY_DISABLED: '1' };
 // 운영 연결 값은 모두 비운다 (Supabase·Vercel·Blob)
 for (const k of Object.keys(env)) {
   if (/^(NEXT_PUBLIC_)?SUPABASE_/.test(k) || /^VERCEL/.test(k) || k === 'BLOB_READ_WRITE_TOKEN' || k === 'STORE_BLOB_URL') delete env[k];
