@@ -8,6 +8,7 @@
 // 화면 표시 testid: docs/editor3-testids.md
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { PUBLISH_LOCKED_MESSAGE } from '@/lib/service/publish-lock';
 import { getMe, logout, type Me } from '../_api/service.api';
 import { PublishDialogAction } from '../_action/PublishDialog.action';
 import { designs } from './designs.data';
@@ -58,7 +59,8 @@ function statusView(status: string, savedAt: string, message: string, restoreFai
   }
 }
 
-export function SiteEditorArea() {
+// publishLocked: 공개 잠금 (lib/service/publish-lock.ts). 잠겨 있으면 공개 창을 열지 않고 안내를 보인다.
+export function SiteEditorArea({ publishLocked }: { publishLocked: boolean }) {
   const router = useRouter();
   const frameRef = useRef<HTMLIFrameElement>(null);
   // 앞서 열었던 편집 화면(다른 계정일 수 있다)에서 기억한 것을 비운다
@@ -127,10 +129,10 @@ export function SiteEditorArea() {
     // 주소 끝의 표시는 한 번만 쓴다
     const timer = window.setTimeout(() => {
       window.history.replaceState(null, '', '/my');
-      setDialog(true);
+      if (!publishLocked) setDialog(true);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [me, draft.restored]);
+  }, [me, draft.restored, publishLocked]);
 
   // 더보기 메뉴는 바깥을 누르거나 Esc, 편집 화면(iframe)을 누르면 닫는다
   useEffect(() => {
@@ -238,6 +240,7 @@ export function SiteEditorArea() {
   }
 
   function openPublish() {
+    if (publishLocked) return;
     void draft.flush();
     setDialog(true);
   }
@@ -285,7 +288,7 @@ export function SiteEditorArea() {
           <Icon />
           <span className="e3-label">미리보기</span>
         </button>
-        <button type="button" onClick={openPublish} disabled={!ready || !me || !draft.restored} className="e3-btn e3-btn--primary" data-testid="editor3-upload">
+        <button type="button" onClick={openPublish} disabled={publishLocked || !ready || !me || !draft.restored} className="e3-btn e3-btn--primary" data-testid="editor3-upload" aria-describedby={publishLocked ? 'e3-publish-locked' : undefined}>
           공개하기
         </button>
         <div className="e3-more">
@@ -328,6 +331,11 @@ export function SiteEditorArea() {
           )}
         </div>
       </header>
+      {publishLocked && (
+        <p id="e3-publish-locked" className="e3-notice" data-testid="publish-locked-notice">
+          {PUBLISH_LOCKED_MESSAGE}
+        </p>
+      )}
       <div className="e3-body">
         {/* 초안을 불러오고 시작 화면을 채우는 동안에는 템플릿·부품을 누를 수 없다 */}
         <aside className="e3-side" inert={draft.status === 'restoring'}>

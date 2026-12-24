@@ -4,11 +4,14 @@ import { beginUpload, finishUpload, uploadAssets } from '@/lib/service/figcraft-
 import { publicUrl } from '@/lib/service/publish';
 import { portOf, readJson, requireUser, withApi } from '@/lib/service/http';
 import { getRecords } from '@/lib/service/db';
+import { newEditorPublishLocked, PUBLISH_LOCKED_MESSAGE } from '@/lib/service/publish-lock';
 import { getStore } from '@/lib/service/store';
 
 export const POST = (req: Request) =>
   withApi(async () => {
     const u = await requireUser(req);
+    // 잠겨 있으면 사진(assets)도 공개(finish)도 받지 않는다. 아무 파일도 쓰기 전에 거절한다.
+    if (newEditorPublishLocked()) throw new ApiError(403, PUBLISH_LOCKED_MESSAGE, 'publish-locked');
     const body = await readJson(req);
     if (body.step === 'begin') {
       return Response.json(await beginUpload(getStore(), getRecords(), u, body));

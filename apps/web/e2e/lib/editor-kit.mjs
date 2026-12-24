@@ -42,6 +42,7 @@ const freePort = () => new Promise((ok, no) => {
 
 /**
  * 시험 서버. BASE_URL 이 있으면 이미 떠 있는 서버를 쓴다 (그때는 WEBAY_DATA_DIR 도 같은 값이어야 자료 검사가 된다).
+ * 공개까지 시험하려면 그 서버에도 STORE=file WEBAY_FAKE_AUTH=1 WEBAY_TEST_PUBLISH_UNLOCK=1 이 있어야 한다 (공개 잠금).
  * 없으면 next dev(SERVER=start 면 미리 빌드한 next start)를 임시 자료 폴더로 띄운다. 운영 연결 값은 지운다.
  */
 export async function startServer(shots) {
@@ -51,7 +52,7 @@ export async function startServer(shots) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const dataDir = await mkdtemp(path.join(tmpdir(), 'webay-my-'));
-  const env = { ...process.env, WEBAY_DATA_DIR: dataDir, WEBAY_FAKE_AUTH: '1', ROOT_DOMAIN: 'localhost', NEXT_TELEMETRY_DISABLED: '1' };
+  const env = { ...process.env, WEBAY_DATA_DIR: dataDir, WEBAY_FAKE_AUTH: '1', WEBAY_TEST_PUBLISH_UNLOCK: '1', ROOT_DOMAIN: 'localhost', NEXT_TELEMETRY_DISABLED: '1' };
   for (const k of Object.keys(env)) {
     if (/^(NEXT_PUBLIC_)?SUPABASE_/.test(k) || /^VERCEL/.test(k) || k === 'BLOB_READ_WRITE_TOKEN' || k === 'STORE_BLOB_URL') delete env[k];
   }

@@ -32,7 +32,7 @@ const freePort = () => new Promise((ok, no) => {
 const PORT = await freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const dataDir = await mkdtemp(path.join(tmpdir(), 'webay-e2e-editor3-'));
-const env = { ...process.env, STORE: 'file', WEBAY_DATA_DIR: dataDir, WEBAY_FAKE_AUTH: '1', ROOT_DOMAIN: 'localhost', NEXT_TELEMETRY_DISABLED: '1' };
+const env = { ...process.env, STORE: 'file', WEBAY_DATA_DIR: dataDir, WEBAY_FAKE_AUTH: '1', WEBAY_TEST_PUBLISH_UNLOCK: '1', ROOT_DOMAIN: 'localhost', NEXT_TELEMETRY_DISABLED: '1' };
 delete env.VERCEL;
 delete env.VERCEL_TOKEN;
 delete env.VERCEL_PROJECT_ID;
