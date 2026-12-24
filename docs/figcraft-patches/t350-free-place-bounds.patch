@@ -810,7 +810,7 @@ index e5c8020..33fe4eb 100644
          if crate::tools::locked_in(s.doc()?, i) {
              continue;
 diff --git a/crates/engine/src/dev/codegen/html.rs b/crates/engine/src/dev/codegen/html.rs
-index 08fc941..ff088d1 100644
+index 08fc941..a05c72c 100644
 --- a/crates/engine/src/dev/codegen/html.rs
 +++ b/crates/engine/src/dev/codegen/html.rs
 @@ -480,7 +480,10 @@ impl<'c, 'a> Markup<'c, 'a> {
@@ -825,7 +825,19 @@ index 08fc941..ff088d1 100644
              || (site && root)
          {
              // Full width, or sized by the flex row (`flex: 1`): no cap needed. A site root is never full width: it is capped.
-@@ -524,6 +527,15 @@ impl<'c, 'a> Markup<'c, 'a> {
+@@ -497,7 +500,10 @@ impl<'c, 'a> Markup<'c, 'a> {
+             // The image box is absolute inside its layer; a flow layer needs its own containing block.
+             own.push_str("position: relative;\n");
+         }
+-        if site && in_flow && n.layout.is_none() && !matches!(n.kind, NodeKind::Text(_)) {
++        // A freed frame keeps the width cap it was just given: a second one here would override it, and
++        // the column would push the others in its row aside.
++        let capped = released && own.lines().any(|l| l.starts_with("max-width: "));
++        if site && in_flow && n.layout.is_none() && !capped && !matches!(n.kind, NodeKind::Text(_)) {
+             // A layer in a flex flow is never wider than the screen it is on.
+             own.push_str("max-width: 100%;\n");
+         }
+@@ -524,6 +530,15 @@ impl<'c, 'a> Markup<'c, 'a> {
          if site {
              own = site::no_placeholder_images(&own);
          }
@@ -841,7 +853,7 @@ index 08fc941..ff088d1 100644
          vector_wrapper_decls(n, in_flow, &mut own);
          decls.push_str(&own);
          if site
-@@ -570,6 +582,13 @@ impl<'c, 'a> Markup<'c, 'a> {
+@@ -570,6 +585,13 @@ impl<'c, 'a> Markup<'c, 'a> {
          if one_line {
              self.styles.push_str(&format!("@media (max-width: 600px) {{\n.{class} {{\nwhite-space: normal;\n}}\n}}\n"));
          }
@@ -855,7 +867,7 @@ index 08fc941..ff088d1 100644
          let img = match &image {
              Some((src, alt)) => {
                  let c = format!("{class}-img");
-@@ -687,8 +706,13 @@ pub(crate) fn site_document(doc: &Document, id: NodeId) -> (String, std::collect
+@@ -687,8 +709,13 @@ pub(crate) fn site_document(doc: &Document, id: NodeId) -> (String, std::collect
      let css = format!("{}{}", out.tokens.root_rule(), out.styles).replace("</", "<\\/");
      let files = out.site.take().map(|s| s.files).unwrap_or_default();
      let title = doc.node(id).map_or_else(String::new, |n| attr_escape(&n.name));
@@ -964,10 +976,10 @@ index a9fa475..4123efe 100644
  #[derive(Default)]
 diff --git a/crates/engine/src/free_place_tests.rs b/crates/engine/src/free_place_tests.rs
 new file mode 100644
-index 0000000..3575beb
+index 0000000..2813153
 --- /dev/null
 +++ b/crates/engine/src/free_place_tests.rs
-@@ -0,0 +1,422 @@
+@@ -0,0 +1,433 @@
 +//! Simple mode's free placement (`canvas::free`): a layer inside a section moves on its own,
 +//! nothing else moves, and a site export stacks freed frames on a phone.
 +
@@ -1196,6 +1208,17 @@ index 0000000..3575beb
 +    assert!(freed.contains("flex-direction: column;\nalign-items: flex-start;"), "a column on a phone");
 +    p.s.undo().unwrap();
 +    assert_eq!(export(&mut p.s, p.page), plain);
++}
++
++#[test]
++fn a_freed_column_keeps_its_width_in_its_row() {
++    let mut p = page();
++    p.s.execute("select.set", &json!({"ids": [p.title]})).unwrap();
++    p.s.execute("transform.nudge", &json!({"dx": 1, "dy": 0})).unwrap();
++    let html = p.s.execute("file.exportSiteHtml", &json!({"id": p.page})).unwrap()["html"].as_str().unwrap().to_string();
++    // The card is 300 wide in a row with a picture: no second cap may undo that one.
++    let card = html.split("}\n").find(|r| r.contains("max-width: 300px;")).expect("the card's rule");
++    assert!(card.contains("position: relative;") && !card.contains("max-width: 100%;"), "{card}");
 +}
 +
 +#[test]

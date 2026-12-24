@@ -8,8 +8,8 @@
 
 ## 지금 실린 빌드 (T-350, 2026-12-23)
 
-- figcraft 소스: 개발 서버 `~/t264/figcraft` 의 `prism/9479/t-350-figcraft` 갈래 (`0d534d5`). 시작점 `d703337` 에 자유 배치·맞춤선·글 바로 고치기(T-352)와 페이지 밖 못 나감·시야 고정(T-351)을 합친 것.
+- figcraft 소스: 개발 서버 `~/t264/figcraft` 의 `prism/9479/t-350-figcraft` 갈래 (`6def3cd`). 시작점 `d703337` 에 자유 배치·맞춤선·글 바로 고치기(T-352)와 페이지 밖 못 나감·시야 고정(T-351)을 합친 것.
 - 소스에 입힌 패치 순서: `figcraft-patches/` 의 `t293` → `t295` → `t300`(=`d703337`) → `t350-free-place-bounds.patch`(`d703337` 위에 `git apply`).
 - 빌드: `apps/figcraft-web` 에서 `trunk build --release` (rust flags `-Ctarget-feature=+simd128`), `dist/web/fonts/` 에 `PretendardVariable.ttf` 복사.
 - 가져오기: `apps/web/scripts/fetch-figcraft.sh '~/t350-b/figcraft/dist/web'` (`--delete` 라서 옛 해시 파일은 남지 않는다).
-- 자유 배치한 화면의 공개본: 자동 정렬이 풀린 상자가 있는 페이지는 폭 1199px 이하에서 위→아래로 쌓는다. 풀지 않은 페이지의 공개본은 이전과 같다.
+- 자유 배치한 화면의 공개본: 풀린 상자는 줄 안에서 편집 화면의 폭 제한을 지킨다(밖으로 나간 내용 때문에 넓어지지 않는다). 자동 정렬이 풀린 상자가 있는 페이지는 폭 1199px 이하에서 위→아래로 쌓는다. 풀지 않은 페이지의 공개본은 이전과 같다.
