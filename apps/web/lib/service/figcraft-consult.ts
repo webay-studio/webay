@@ -194,7 +194,7 @@ function drawnFields(els: El[], submits: El[], css: Css): El[] {
   const out = new Set<El>();
   for (const submit of submits) {
     for (const form of ancestors(submit).slice(0, 4)) {
-      if (form.tag === 'body') break;
+      if (form.tag === 'body' || form.parent?.tag === 'body') break; // 페이지 틀까지 올라가면 다른 구역(채용 지원 폼 등)이 섞인다
       const within = new Set(subtree(form));
       if (!names.some((e) => within.has(e)) || !phones.some((e) => within.has(e))) continue;
       for (const f of fields.filter((e) => within.has(e))) {

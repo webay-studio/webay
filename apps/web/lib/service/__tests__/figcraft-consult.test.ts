@@ -78,6 +78,12 @@ describe('그려 놓은 단추·폼', () => {
     expect(addConsult(page(body), 'haesol').match(/class="wbc-hit" href="#consult" tabindex="-1"/g)).toHaveLength(4);
   });
 
+  it('상담 폼에 칸이 없어도, 같은 페이지의 채용 지원 폼 칸은 잇지 않는다', () => {
+    const consult = `<div class="sec"><div class="sec-inner"><div class="fm">${submit('상담 신청하기')}</div></div></div>`;
+    const job = `<div class="sec"><div class="sec-inner"><div class="fm">${field('이름*')}${field('연락처*')}${submit('지원서 보내기')}</div></div></div>`;
+    expect(kinds(page(consult + job))).toEqual(['button:상담 신청하기']);
+  });
+
   it('채용 지원 폼은 건드리지 않는다', () => {
     const body = `<div class="fm">${field('이름*')}${field('연락처*')}${submit('지원서 보내기')}</div>`;
     expect(kinds(page(body))).toEqual([]);
