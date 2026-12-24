@@ -65,6 +65,8 @@ export function SiteEditorArea() {
   useState(resetPartsSession);
   const [me, setMe] = useState<Me | null>(null);
   const [ready, setReady] = useState(false);
+  // 편집 화면을 보일 때인지 (첫 폭 맞춤이 끝난 뒤)
+  const [shown, setShown] = useState(false);
   const [slug, setSlug] = useState('');
   const [dialog, setDialog] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -98,6 +100,7 @@ export function SiteEditorArea() {
     // 자동으로 채운 것은 되돌리기 목록에 남기지 않는다 (못 해도 화면은 그대로 쓴다)
     await forgetHistory(fc).then(setPageFrameId).catch((e) => console.error('[editor3] 되돌리기 목록 비우기 실패', e));
     await fitPageWidth(fc, true).catch(() => null); // 처음 화면은 맨 위부터
+    setShown(true); // 채운 화면은 여기서 이미 맞췄다
     rememberUsed(design.id);
     setPanelNote(`'${design.name}' 디자인에 내 학원 정보를 넣었어요. 글과 사진은 눌러서 고치세요.`);
     return true;
@@ -182,7 +185,7 @@ export function SiteEditorArea() {
         setReady(true);
         window.clearInterval(timer);
       }
-    }, 500);
+    }, 50);
     return () => {
       window.clearInterval(timer);
       window.clearTimeout(fitTimer.current);
@@ -205,8 +208,7 @@ export function SiteEditorArea() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 여는 동안(빈 문서 → 복원 → 폭 맞춤)의 크기 변화가 보이지 않게, 첫 맞춤이 끝날 때까지 편집 화면을 비워 둔다.
-  const [shown, setShown] = useState(false);
+  // 여는 동안(빈 문서 → 복원 → 폭 맞춤)의 크기 변화가 보이지 않게, 첫 맞춤이 끝날 때까지 편집 화면을 비워 둔다 (위의 shown).
   // 복원(이나 시작 화면 채우기)이 끝나면 기다리지 않고 바로 맞춘 뒤 보인다. 맞추지 못해도 보인다.
   useEffect(() => {
     if (shown || !ready || draft.status === 'restoring') return;
