@@ -103,6 +103,8 @@ export function toPart(raw, opts = {}) {
   if (raw.fill) base.fill = raw.fill;
   if (raw.stroke) base.stroke = raw.stroke;
   if (raw.radius) base.radius = r1(raw.radius);
+  if (raw.opacity !== undefined) base.opacity = raw.opacity;
+  if (raw.locked) base.locked = true;
   if (raw.k === 'text') return { ...base, text: raw.text, font: raw.font, links: raw.links ?? [] };
   if (raw.k === 'image') return { ...base, src: raw.src, href: raw.href };
   if (raw.k === 'rect') return { ...base, href: raw.href };

@@ -76,6 +76,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       props.fills = node.fill ? [node.fill] : [];
       if (node.stroke) props.stroke = node.stroke;
       if (node.radius) props.cornerRadius = node.radius;
+      if (node.opacity !== undefined) props.opacity = node.opacity;
       if (node.layout) {
         props.layout = node.layout.mode;
         props.gap = node.layout.gap;
@@ -99,6 +100,8 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       const props = { fills: node.fill ? [node.fill] : [] };
       if (node.stroke) props.stroke = node.stroke;
       if (node.radius) props.cornerRadius = node.radius;
+      if (node.opacity !== undefined) props.opacity = node.opacity;
+      if (node.locked) props.locked = true;
       const made = await run('shape.rectangle', { parent: parentId, x: px, y: py, width: node.w, height: node.h, props }, node.name);
       if (!made?.id) return;
       stats.rects += 1;
@@ -115,6 +118,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
         lineHeight: f.lh,
         letterSpacing: f.ls || 0,
         textAlign: f.align ?? 'left',
+        ...(node.opacity !== undefined ? { opacity: node.opacity } : {}),
       };
       const made = await run('text.create', { parent: parentId, text: node.text, x: px, y: py, props }, node.name);
       if (!made?.id) return;
@@ -145,7 +149,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       await run('node.reparent', { ids: [made.id], parent: parentId }, node.name);
       // 옮기면 페이지 좌표가 그대로 남아 부모 밖(음수·원점)으로 나간다 → 부모 기준 x/y 를 다시 준다
       stats.images += 1;
-      await run('node.set', { id: made.id, props: { x: px, y: py, sizingH: 'fixed', sizingV: 'fixed', width: node.w, height: node.h, ...(node.radius ? { cornerRadius: node.radius } : {}) } }, node.name);
+      await run('node.set', { id: made.id, props: { x: px, y: py, sizingH: 'fixed', sizingV: 'fixed', width: node.w, height: node.h, ...(node.radius ? { cornerRadius: node.radius } : {}), ...(node.opacity !== undefined ? { opacity: node.opacity } : {}) } }, node.name);
       await linkCmd(made.id, node.href, node.name);
     }
   };

@@ -82,3 +82,23 @@ test('59개 디자인: 부품 첫 화면의 글·사진이 예시 홈과 같다'
   }
   assert.deepEqual(wrong, [], AGAIN);
 });
+
+test('59개 디자인: 여러 줄 제목은 줄바꿈을 그대로 갖고, 덮개는 사진 위·글 아래에 있다', () => {
+  const wrong = [];
+  for (const d of designs) {
+    for (const s of read(`parts/${d.id}.json`).sections) {
+      for (const n of nodes(s.root)) {
+        // 줄바꿈이 없으면 편집기가 한 줄로 펴거나 낱말 중간에서 꺾는다 → 목록 그림과 달라진다
+        if (n.k === 'text' && n.font.size >= 40 && n.h >= n.font.lh * 1.8 && !n.text.includes('\n')) wrong.push(`${d.id}: 줄바꿈 없는 큰 제목 '${n.text.slice(0, 30)}'`);
+        const kids = n.kids ?? [];
+        kids.forEach((k, i) => {
+          if (k.name !== '덮개') return;
+          if (!k.locked) wrong.push(`${d.id}: 덮개가 잠겨 있지 않아요`);
+          if (!kids.slice(0, i).some((b) => nodes(b).some((x) => x.k === 'image'))) wrong.push(`${d.id}: 덮개 아래에 사진이 없어요`);
+          if (kids.slice(0, i).some((b) => nodes(b).some((x) => x.k === 'text'))) wrong.push(`${d.id}: 덮개가 글을 가려요`);
+        });
+      }
+    }
+  }
+  assert.deepEqual(wrong, [], AGAIN);
+});

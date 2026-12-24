@@ -69,10 +69,11 @@ function table(f: Fill, sample: Sample): Map<string, string> {
  */
 export function fillText(text: string, fill: Fill, sample: Sample = SAMPLE): { text: string; at: (offset: number, end?: boolean) => number } {
   const map = table(fill, sample);
-  const re = new RegExp([...map.keys()].sort((a, b) => b.length - a.length).map(escape).join('|'), 'g');
+  // 제목은 그림대로 줄바꿈이 들어 있어, 값 속 띄어쓰기는 줄바꿈과도 맞춘다
+  const re = new RegExp([...map.keys()].sort((a, b) => b.length - a.length).map((k) => escape(k).replace(/ /g, '[ \\n]')).join('|'), 'g');
   const edits: { from: number; to: number; len: number }[] = [];
   const out = text.replace(re, (m: string, from: number) => {
-    const next = map.get(m)!;
+    const next = map.get(m.replace(/\n/g, ' '))!;
     edits.push({ from, to: from + m.length, len: next.length });
     return next;
   });
@@ -147,7 +148,8 @@ export function personalizeNode(node: PartNode, fill: Fill, sample: Sample = SAM
     const r = fillText(n.text, fill, sample);
     out.text = r.text;
     // 글의 이름표는 앞 16자를 잘라 붙인 것이라 잘린 주소·번호가 남는다 → 바뀐 글로 다시 붙인다
-    if (typeof n.name === 'string' && n.name === n.text.slice(0, 16)) out.name = r.text.slice(0, 16);
+    const label = (t: string) => t.slice(0, 16).replace(/\n/g, ' ');
+    if (typeof n.name === 'string' && n.name === label(n.text)) out.name = label(r.text);
     if (n.links) out.links = n.links.map((l: any) => ({ ...l, start: r.at(l.start), end: r.at(l.end, true), href: fillHref(l.href ?? '', fill, sample) }));
     const size = n.font?.size ?? 16;
     const oneLine = !n.text.includes('\n') && (n.h ?? 0) <= (n.font?.lh || size * 1.4) * 1.6;
