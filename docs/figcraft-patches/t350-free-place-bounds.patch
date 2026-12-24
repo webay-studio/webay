@@ -1,0 +1,3536 @@
+diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
+index 0373f05..0d4a856 100644
+--- a/apps/figcraft-web/src/web.rs
++++ b/apps/figcraft-web/src/web.rs
+@@ -115,6 +115,7 @@ pub fn start() {
+                         session.prefs.language = "ko".into();
+                     }
+                     session.page_lock = simple;
++                    session.free_place = simple;
+                     // The host names its own server: the default for sharing, codes and the team list.
+                     if let Some(server) = page_server {
+                         session.prefs.publish_server = server;
+diff --git a/crates/engine/src/canvas.rs b/crates/engine/src/canvas.rs
+index 98a9b0a..a9dbaf4 100644
+--- a/crates/engine/src/canvas.rs
++++ b/crates/engine/src/canvas.rs
+@@ -3,6 +3,7 @@ pub mod arc_handles;
+ pub mod booleans;
+ pub mod distance;
+ pub mod drop;
++pub mod free;
+ pub mod guides;
+ pub mod image_hit;
+ pub mod rotation_origin;
+diff --git a/crates/engine/src/canvas/free.rs b/crates/engine/src/canvas/free.rs
+new file mode 100644
+index 0000000..6253fbe
+--- /dev/null
++++ b/crates/engine/src/canvas/free.rs
+@@ -0,0 +1,521 @@
++//! Free placement (simple mode, [`Session::free_place`]): a layer inside a section that is dragged,
++//! arrowed or resized first takes its parent's auto layout off with every layer staying where it
++//! is ([`release`]), then moves freely. The page frame (a top-level frame) keeps its auto layout, so
++//! the sections directly in it stay in their column. Also how simple mode picks layers (one click
++//! reaches a buried text or picture) and the extra lines its drags snap to.
++
++use figcraft_doc::{Document, NodeId, NodeKind};
++use figcraft_geom::{Affine, Point, Rect, Vec2, transform_rect_bbox};
++use serde_json::json;
++
++use crate::cmd::arrange::move_world;
++use crate::snap::Targets;
++use crate::tools::{Cursor, PointerEvent, SNAP_PX};
++use crate::{Result, Session};
++
++/// The plugin data key that marks a frame whose auto layout was taken off (its value keeps the
++/// padding and gap), so a site export stacks its layers on a phone.
++pub const RELEASED: &str = "figcraft.released";
++
++/// A button is at most this tall.
++const BUTTON_HEIGHT: f64 = 96.0;
++
++/// A frame directly on a page: the page frame.
++fn is_page_frame(doc: &Document, id: NodeId) -> bool {
++    doc.node(id).is_some_and(|n| n.kind.is_frame_like() && n.parent.and_then(|p| doc.node(p)).is_some_and(|p| p.is_page()))
++}
++
++/// A section of the page: a frame directly in the page frame.
++pub fn is_section(doc: &Document, id: NodeId) -> bool {
++    doc.node(id).is_some_and(|n| n.kind.is_frame_like() && n.parent.is_some_and(|p| is_page_frame(doc, p)))
++}
++
++/// The section `id` is, or is in.
++pub fn section_of(doc: &Document, id: NodeId) -> Option<NodeId> {
++    std::iter::once(id).chain(doc.ancestors(id)).find(|a| is_section(doc, *a))
++}
++
++/// Whether `id` stays where it is when dragged: the page frame and its sections.
++pub fn stays_put(doc: &Document, id: NodeId) -> bool {
++    is_page_frame(doc, id) || is_section(doc, id)
++}
++
++/// Whether all of `ids` are layers inside a section that free placement moves: not the sections
++/// themselves, and not the layers of groups or instances (they move as before).
++pub fn movable(doc: &Document, ids: &[NodeId]) -> bool {
++    !ids.is_empty()
++        && ids.iter().all(|id| {
++            doc.node(*id).and_then(|n| n.parent).is_some_and(|p| {
++                section_of(doc, p).is_some()
++                    && doc.node(p).is_some_and(|p| p.kind.is_frame_like())
++                    && !crate::components::structure_locked(doc, p)
++            })
++        })
++}
++
++/// Takes the auto layout off frame `id` with every layer staying where it is, its own size fixed
++/// where it hugged, and marks it [`RELEASED`]. The page frame and instances keep theirs.
++pub fn release(doc: &mut Document, id: NodeId) -> Result<bool> {
++    if is_page_frame(doc, id) || crate::components::structure_locked(doc, id) {
++        return Ok(false);
++    }
++    let Some(n) = doc.node(id) else { return Ok(false) };
++    if !n.kind.is_frame_like() || matches!(n.kind, NodeKind::Instance { .. }) || n.layout.is_none() {
++        return Ok(false);
++    }
++    let n = doc.get_mut(id)?;
++    let Some(al) = n.layout.take() else { return Ok(false) };
++    crate::cmd::props::drop_layout_bindings(n);
++    n.plugin_data.insert(RELEASED.into(), json!({"pad": al.padding, "gap": al.gap}).to_string());
++    figcraft_layout::coherent_sizing(doc, id);
++    unclip(doc, id)?;
++    Ok(true)
++}
++
++/// Lets a layer moved past the edge of frame `id` still show: the clip comes off it and off the
++/// frames around it below its section, where nothing changes to look at.
++fn unclip(doc: &mut Document, id: NodeId) -> Result<()> {
++    let chain: Vec<NodeId> = std::iter::once(id).chain(doc.ancestors(id)).take_while(|a| !stays_put(doc, *a)).collect();
++    for f in chain {
++        if doc.node(f).is_some_and(|n| n.clip) && !hides(doc, f) {
++            doc.get_mut(f)?.clip = false;
++        }
++    }
++    Ok(())
++}
++
++/// Whether `n` paints something of its own (a bare container only holds what does).
++fn draws(n: &figcraft_doc::Node) -> bool {
++    n.children.is_empty() || n.fills.iter().any(|p| p.visible) || n.strokes.iter().any(|p| p.visible) || !n.effects.is_empty()
++}
++
++/// Whether the clip of frame `f` hides something now: a layer in it sticks out, or reaches into
++/// the part a rounded corner cuts off.
++fn hides(doc: &Document, f: NodeId) -> bool {
++    let Some(n) = doc.node(f) else { return true };
++    let back = doc.world_transform(f).inverse();
++    let (w, h) = (n.width, n.height);
++    let radii = n.corners.radii.map(|r| r.min(w / 2.0).min(h / 2.0));
++    let mut todo = n.children.clone();
++    while let Some(c) = todo.pop() {
++        let Some(c) = doc.node(c).filter(|c| c.visible) else { continue };
++        if !c.clip {
++            todo.extend(c.children.iter().copied());
++        }
++        if !draws(c) {
++            continue;
++        }
++        let b = transform_rect_bbox(back * doc.world_transform(c.id), c.local_rect());
++        if b.x0 < -0.5 || b.y0 < -0.5 || b.x1 > w + 0.5 || b.y1 > h + 0.5 {
++            return true;
++        }
++        // How far in from the two edges of each corner the box comes, `[tl, tr, br, bl]`.
++        let near = [(b.x0, b.y0), (w - b.x1, b.y0), (w - b.x1, h - b.y1), (b.x0, h - b.y1)];
++        if near.iter().zip(radii).any(|(&(x, y), r)| {
++            let (x, y) = (x.max(0.0), y.max(0.0));
++            x < r && y < r && (r - x).hypot(r - y) > r + 0.5
++        }) {
++            return true;
++        }
++    }
++    false
++}
++
++fn world_rect(doc: &Document, id: NodeId) -> Option<Rect> {
++    doc.node(id).map(|n| transform_rect_bbox(doc.world_transform(id), n.local_rect()))
++}
++
++/// Moves `id` out of the frames below its section whose clip would hide part of it, into the frame
++/// around the outermost of them, where it shows whole.
++fn lift_out_of_clips(doc: &mut Document, id: NodeId) -> Result<()> {
++    let Some(b) = world_rect(doc, id) else { return Ok(()) };
++    let inside = |r: Rect| b.x0 >= r.x0 - 0.5 && b.y0 >= r.y0 - 0.5 && b.x1 <= r.x1 + 0.5 && b.y1 <= r.y1 + 0.5;
++    let cut = doc
++        .ancestors(id)
++        .into_iter()
++        .take_while(|a| !stays_put(doc, *a))
++        .filter(|a| doc.node(*a).is_some_and(|n| n.clip) && !world_rect(doc, *a).is_some_and(inside))
++        .last();
++    let Some(to) = cut.and_then(|a| doc.node(a)?.parent) else { return Ok(()) };
++    release(doc, to)?;
++    let world = doc.world_transform(id);
++    doc.reparent(id, to, None)?;
++    doc.set_world_transform(id, world)?;
++    Ok(())
++}
++
++/// Whether a later sibling of `at`, or something in it, paints over the box `b`.
++fn covered(doc: &Document, at: NodeId, b: Rect, moving: &[NodeId]) -> bool {
++    let Some(p) = doc.node(at).and_then(|n| n.parent).and_then(|p| doc.node(p)) else { return false };
++    let mut todo: Vec<NodeId> = p.children.iter().copied().skip_while(|c| *c != at).skip(1).collect();
++    while let Some(c) = todo.pop() {
++        let Some(c) = doc.node(c).filter(|c| c.visible && !moving.contains(&c.id)) else { continue };
++        todo.extend(c.children.iter().copied());
++        if draws(c) && world_rect(doc, c.id).is_some_and(|r| r.x0.max(b.x0) + 1.0 < r.x1.min(b.x1) && r.y0.max(b.y0) + 1.0 < r.y1.min(b.y1)) {
++            return true;
++        }
++    }
++    false
++}
++
++/// Brings layers that were moved under later ones to the front: at each level up to the section
++/// where something now paints over one, its frame is freed and it (or the frame holding it) goes
++/// last. Left as it is: a layer something lay over before the move (a design's own overlap), a
++/// background, and the rows a phone reads in layer order (a folding menu) or that mask.
++fn raise(doc: &mut Document, start: &Document, ids: &[NodeId]) -> Result<()> {
++    // The lower ones first, so they keep their order to each other on top.
++    let mut ids = ids.to_vec();
++    ids.sort_by_key(|i| doc.index_in_parent(*i));
++    for &id in &ids {
++        let mut at = id;
++        while section_of(doc, at).is_some() && !stays_put(doc, at) {
++            let Some(parent) = doc.node(at).and_then(|n| n.parent) else { break };
++            let (Some(b), Some(n), Some(p)) = (world_rect(doc, id), doc.node(id), doc.node(parent)) else { break };
++            let held = p
++                .children
++                .iter()
++                .filter_map(|c| doc.node(*c))
++                .any(|c| c.is_mask || c.name.starts_with("fold-") || c.name == "주 메뉴");
++            let background = at == id && n.width >= p.width * 0.9 && n.height >= p.height * 0.9;
++            let before = start.node(at).is_some_and(|s| s.parent == Some(parent))
++                && world_rect(start, id).is_some_and(|b| covered(start, at, b, &ids));
++            if !held && !background && !before && covered(doc, at, b, &ids) {
++                release(doc, parent)?;
++                doc.reparent(at, parent, None)?;
++            }
++            at = parent;
++        }
++    }
++    Ok(())
++}
++
++/// After layers `ids` moved from where they were in `start`: none is left under a clip or under a
++/// later layer.
++pub(crate) fn settle_moved(doc: &mut Document, start: &Document, ids: &[NodeId]) -> Result<()> {
++    for id in ids {
++        lift_out_of_clips(doc, *id)?;
++    }
++    raise(doc, start, ids)
++}
++
++/// Whether `doc` differs from `start` only by auto layouts a free placement took off (and what
++/// went with that), every layer being where it was: a push against the page's edge is no edit.
++pub(crate) fn only_freed(doc: &Document, start: &Document) -> bool {
++    let all: Vec<NodeId> = start.pages.iter().flat_map(|p| start.subtree(*p)).collect();
++    let freed = |i: &NodeId| {
++        start.node(*i).is_some_and(|s| s.layout.is_some()) && doc.node(*i).is_some_and(|n| n.layout.is_none() && n.plugin_data.contains_key(RELEASED))
++    };
++    if !all.iter().any(freed) {
++        return false;
++    }
++    let mut back = doc.clone();
++    for id in all {
++        let (Some(s), Some(n)) = (start.node(id), back.node_mut(id)) else { return false };
++        n.layout.clone_from(&s.layout);
++        n.child_layout.clone_from(&s.child_layout);
++        n.plugin_data.clone_from(&s.plugin_data);
++        n.bound.clone_from(&s.bound);
++        n.clip = s.clip;
++        // The same layers in another order: brought to the front without moving.
++        if n.children.len() == s.children.len() && n.children.iter().all(|c| s.children.contains(c)) {
++            n.children.clone_from(&s.children);
++        }
++    }
++    back == *start
++}
++
++/// New layers the page lock put into an auto layout section as placed ones (pasted or drawn beside
++/// the page): the section is freed for them instead, so a phone stacks them too.
++pub(crate) fn free_adopted(doc: &mut Document, start: &Document) -> Result<()> {
++    let added: Vec<NodeId> = doc
++        .pages
++        .iter()
++        .flat_map(|p| doc.subtree(*p))
++        .filter(|i| start.node(*i).is_none())
++        .filter(|i| {
++            doc.node(*i).is_some_and(|n| {
++                n.child_layout.absolute && n.parent.is_some_and(|p| is_section(doc, p) && doc.node(p).is_some_and(|p| p.layout.is_some()))
++            })
++        })
++        .collect();
++    for id in added {
++        let Some(section) = doc.node(id).and_then(|n| n.parent) else { continue };
++        release(doc, section)?;
++        doc.get_mut(id)?.child_layout.absolute = false;
++    }
++    Ok(())
++}
++
++/// [`release`] for the parent of each of `ids` that is inside a section.
++pub fn release_parents(doc: &mut Document, ids: &[NodeId]) -> Result<()> {
++    for id in ids {
++        if movable(doc, &[*id])
++            && let Some(p) = doc.node(*id).and_then(|n| n.parent)
++        {
++            release(doc, p)?;
++            unclip(doc, p)?;
++        }
++    }
++    Ok(())
++}
++
++fn holds(doc: &Document, id: NodeId, p: Point) -> bool {
++    doc.node(id).is_some_and(|n| n.visible && !n.locked && n.local_rect().contains(doc.world_transform(id).inverse() * p))
++}
++
++/// Where layers dragged from `home` land with the pointer at `p`: home while the pointer is over
++/// it, else the nearest frame around it that holds the pointer, up to its section; else the
++/// section under the pointer; else home. Never the page or the page frame.
++fn drop_into(doc: &Document, home: NodeId, p: Point) -> NodeId {
++    let Some(section) = section_of(doc, home) else { return home };
++    // Past the page's edge the page holds the layer at it: the pointer counts from there too.
++    let page = doc.node(section).and_then(|s| s.parent).and_then(|f| world_rect(doc, f));
++    let p = page.map_or(p, |r| Point::new(p.x.max(r.x0 + 0.5).min(r.x1 - 0.5), p.y.max(r.y0 + 0.5).min(r.y1 - 0.5)));
++    let mut up = std::iter::once(home).chain(doc.ancestors(home));
++    for a in up.by_ref() {
++        if holds(doc, a, p) {
++            return a;
++        }
++        if a == section {
++            break;
++        }
++    }
++    doc.node(section)
++        .and_then(|s| s.parent)
++        .and_then(|page_frame| doc.node(page_frame))
++        .and_then(|f| f.children.iter().rev().copied().find(|c| is_section(doc, *c) && holds(doc, *c, p)))
++        .unwrap_or(home)
++}
++
++/// Adds the lines simple mode also snaps to when layers move in `parent`: the edges and centres of
++/// the page frame and of every frame around `parent`, and of the layers beside those frames.
++pub fn add_container_lines(t: &mut Targets, doc: &Document, parent: NodeId, moving: &[NodeId]) {
++    // Inside a rotated frame the snap axes are its own; the page's lines don't run along them.
++    if t.space != Affine::IDENTITY || section_of(doc, parent).is_none() {
++        return;
++    }
++    let lines = |t: &mut Targets, id: NodeId| {
++        let Some(n) = doc.node(id).filter(|n| n.visible) else { return };
++        let r = transform_rect_bbox(doc.world_transform(id), n.local_rect());
++        t.xs.extend([r.x0, r.center().x, r.x1].map(|x| (x, r.y0, r.y1)));
++        t.ys.extend([r.y0, r.center().y, r.y1].map(|y| (y, r.x0, r.x1)));
++    };
++    let mut at = parent;
++    while let Some(up) = doc.node(at).and_then(|n| n.parent).filter(|u| !doc.node(*u).is_some_and(|n| n.is_page())) {
++        lines(t, up);
++        // The layers beside a frame inside a section (the sections' own edges are their page frame's).
++        if !is_section(doc, at) {
++            for c in doc.node(up).map(|n| n.children.clone()).unwrap_or_default() {
++                if c != at && !moving.contains(&c) {
++                    lines(t, c);
++                }
++            }
++        }
++        at = up;
++    }
++}
++
++/// A frame read as one button: low, painted or linked, with one text (and at most small icons).
++fn is_button(doc: &Document, id: NodeId) -> bool {
++    let Some(n) = doc.node(id) else { return false };
++    if !n.kind.is_frame_like() || is_section(doc, id) || n.height > BUTTON_HEIGHT {
++        return false;
++    }
++    let painted = n.fills.iter().chain(&n.strokes).any(|p| p.visible);
++    let linked = n.interactions.iter().any(|i| !i.actions.is_empty());
++    let mut texts = 0;
++    for c in n.children.iter().filter_map(|c| doc.node(*c)).filter(|c| c.visible) {
++        match c.kind {
++            NodeKind::Text(_) => texts += 1,
++            _ if c.width <= 32.0 && c.height <= 32.0 => {}
++            _ => return false,
++        }
++    }
++    texts == 1 && (painted || linked)
++}
++
++impl Session {
++    /// The layer a simple-mode click at `p` picks: the text, picture or shape there, however deep;
++    /// a button or a group as a whole; else the section. `None`: nothing there.
++    pub fn free_pick(&self, doc: &Document, page: NodeId, p: Point, tol: f64) -> Option<NodeId> {
++        let leaf = self.hit_pick(doc, page, p, tol, true)?;
++        if is_page_frame(doc, leaf) {
++            // Through an unpainted section: the section under the pointer.
++            let section = doc.node(leaf).and_then(|f| f.children.iter().rev().copied().find(|c| is_section(doc, *c) && holds(doc, *c, p)));
++            return Some(section.unwrap_or(leaf));
++        }
++        let Some(section) = section_of(doc, leaf) else { return Some(figcraft_doc::geometry::select_target(doc, leaf, &[], false)) };
++        let chain: Vec<NodeId> = std::iter::once(leaf).chain(doc.ancestors(leaf)).take_while(|a| *a != section).collect();
++        let whole = chain.iter().rev().copied().find(|a| {
++            doc.node(*a).is_some_and(|n| matches!(n.kind, NodeKind::Group | NodeKind::BooleanOp { .. } | NodeKind::Instance { .. }))
++        });
++        Some(whole.or_else(|| chain.iter().copied().find(|a| is_button(doc, *a))).unwrap_or(leaf))
++    }
++
++    /// The text a simple-mode double click at `p` edits: the one there, or a button's.
++    pub(crate) fn free_text_at(&self, doc: &Document, page: NodeId, p: Point, tol: f64) -> Option<NodeId> {
++        let text = |i: &NodeId| doc.node(*i).is_some_and(|n| matches!(n.kind, NodeKind::Text(_)) && !n.locked);
++        let leaf = self.hit_pick(doc, page, p, tol, true)?;
++        if text(&leaf) {
++            return Some(leaf);
++        }
++        is_button(doc, leaf).then(|| doc.node(leaf)?.children.iter().copied().find(text)).flatten()
++    }
++
++    /// Whether the move of `ids` under way is a free placement (asked of the document as the
++    /// gesture began).
++    pub(crate) fn free_gesture(&self, ids: &[NodeId]) -> bool {
++        self.free_place && self.ds().ok().and_then(|ds| ds.interaction.as_ref()).is_some_and(|it| movable(&it.doc, ids))
++    }
++
++    /// At the end of a gesture that only freed frames (the page's edge held what was dragged), the
++    /// document is put back as it was, so there is no undo step.
++    pub(crate) fn drop_idle_release(&mut self, uid: u64) {
++        if !self.free_place {
++            return;
++        }
++        let Some(ds) = self.docs.iter_mut().find(|d| d.uid == uid) else { return };
++        let Some(start) = ds.interaction.as_ref().map(|it| it.doc.clone()) else { return };
++        if !std::sync::Arc::ptr_eq(&ds.doc, &start) && only_freed(&ds.doc, &start) {
++            ds.doc = start;
++            ds.revision += 1;
++        }
++    }
++
++    /// One move of a free placement drag from `start`: `ids` (copies of them with `duplicate`) go
++    /// where the pointer takes them, into the frame or section [`drop_into`] names, and no other
++    /// layer moves.
++    pub(crate) fn free_drag(&mut self, ev: &PointerEvent, start: Point, ids: &[NodeId], duplicate: bool) -> Result<()> {
++        let page = self.page()?;
++        let Some(snapshot) = self.ds()?.interaction.as_ref().map(|it| it.doc.clone()) else { return Ok(()) };
++        let mut d = ev.p() - start;
++        if ev.shift {
++            if d.x.abs() > d.y.abs() {
++                d.y = 0.0;
++            } else {
++                d.x = 0.0;
++            }
++        }
++        let parent_of = |i: &NodeId| snapshot.node(*i).and_then(|n| n.parent);
++        let Some(home) = ids.first().and_then(parent_of) else { return Ok(()) };
++        // Layers from different parents, and any with Space held, keep their parent.
++        let one_parent = ids.iter().all(|i| parent_of(i) == Some(home));
++        let into = (one_parent && !ev.space).then(|| drop_into(&snapshot, home, ev.p()));
++
++        let mut targets = Targets::gather_inside(&snapshot, page, into.unwrap_or(home), ids);
++        add_container_lines(&mut targets, &snapshot, into.unwrap_or(home), ids);
++        if duplicate && let Some(b) = targets.moving {
++            targets.add_box(b);
++        }
++        let mut guides = Vec::new();
++        if self.ds()?.view.snap_pixel {
++            d = targets.round_move(d);
++        }
++        if self.ds()?.view.snap_objects && !ev.cmd && !ev.ctrl {
++            let (c, g) = targets.snap_move(d, SNAP_PX / ev.zoom.max(1e-6));
++            d += c;
++            guides = g;
++        }
++        let ids = ids.to_vec();
++        let first = ids.first().and_then(|i| world_rect(&snapshot, *i));
++        self.preview(|doc, sel| {
++            release_parents(doc, &ids)?;
++            if let Some(to) = into.filter(|to| *to != home) {
++                release(doc, to)?;
++                // Dropped into a frame that never had auto layout: it stacks on a phone too.
++                if let Ok(n) = doc.get_mut(to)
++                    && n.layout.is_none()
++                {
++                    n.plugin_data.entry(RELEASED.into()).or_insert_with(|| json!({"pad": [0.0, 0.0, 0.0, 0.0], "gap": 8.0}).to_string());
++                }
++            }
++            let mut moving = ids.clone();
++            if duplicate {
++                let mut copies = Vec::new();
++                for i in &ids {
++                    let parent = doc.get(*i)?.parent.unwrap_or(page);
++                    let idx = doc.index_in_parent(*i).map(|x| x + 1);
++                    copies.push(crate::components::copy_in_file(doc, *i, parent, idx)?);
++                }
++                crate::library::count_inserted(doc, &copies);
++                moving = copies;
++                *sel = moving.clone();
++            }
++            for m in &moving {
++                if let Some(to) = into
++                    && doc.get(*m)?.parent != Some(to)
++                {
++                    doc.reparent(*m, to, None)?;
++                }
++                move_world(doc, *m, d.x, d.y)?;
++                if doc.node(*m).is_some_and(crate::snap::always_on_pixels) {
++                    crate::snap::settle_on_pixels(doc, *m)?;
++                }
++            }
++            if d != figcraft_geom::Vec2::ZERO {
++                settle_moved(doc, &snapshot, &moving)?;
++            }
++            Ok(())
++        })?;
++        // A layer the page's edge stopped is not on the lines it would have snapped to.
++        let lead = if duplicate { self.selection().first().copied() } else { ids.first().copied() };
++        if let (Some(was), Some(now)) = (first, lead.and_then(|i| world_rect(self.doc().ok()?, i))) {
++            let off_x = (now.x0 - was.x0 - d.x).abs() > 0.75;
++            let off_y = (now.y0 - was.y0 - d.y).abs() > 0.75;
++            let on = |v: f64, at: [f64; 3]| at.iter().any(|a| (a - v).abs() < 0.75);
++            guides.retain(|g| {
++                let upright = (g.x0 - g.x1).abs() < 1e-9;
++                let flat = (g.y0 - g.y1).abs() < 1e-9;
++                !(upright && off_x && !on(g.x0, [now.x0, now.center().x, now.x1]))
++                    && !(flat && off_y && !on(g.y0, [now.y0, now.center().y, now.y1]))
++            });
++        }
++        self.tool.overlay.guides = guides;
++        self.tool.overlay.insert_line = None;
++        self.tool.overlay.drop_cell = None;
++        self.tool.overlay.drop_target = into.filter(|to| *to != home);
++        self.tool.overlay.cursor = if duplicate { Cursor::Copy } else { Cursor::Default };
++        Ok(())
++    }
++}
++
++/// The order layers with boxes `items` (in their parent) are read in: rows from top to bottom,
++/// each row's columns from left to right (an XY cut). Returns their indexes.
++pub(crate) fn reading_order(items: &[Rect]) -> Vec<usize> {
++    fn cut(items: &[Rect], ids: Vec<usize>, out: &mut Vec<usize>, depth: usize) {
++        let span = |i: usize, rows: bool| {
++            let r = items.get(i).copied().unwrap_or(Rect::ZERO);
++            if rows { (r.y0, r.y1) } else { (r.x0, r.x1) }
++        };
++        for rows in [true, false] {
++            let mut sorted = ids.clone();
++            sorted.sort_by(|a, b| span(*a, rows).0.total_cmp(&span(*b, rows).0));
++            let mut groups: Vec<Vec<usize>> = Vec::new();
++            let mut end = f64::NEG_INFINITY;
++            for i in sorted {
++                let (lo, hi) = span(i, rows);
++                // A few pixels of overlap don't join two rows.
++                match groups.last_mut() {
++                    Some(g) if lo < end - 4.0 => g.push(i),
++                    _ => groups.push(vec![i]),
++                }
++                end = end.max(hi);
++            }
++            if groups.len() > 1 && depth < 32 {
++                for g in groups {
++                    cut(items, g, out, depth + 1);
++                }
++                return;
++            }
++        }
++        let mut ids = ids;
++        ids.sort_by(|a, b| {
++            let at = |i: &usize| items.get(*i).map_or(Vec2::ZERO, |r| Vec2::new(r.x0, r.y0));
++            at(a).y.total_cmp(&at(b).y).then(at(a).x.total_cmp(&at(b).x))
++        });
++        out.extend(ids);
++    }
++    let mut out = Vec::new();
++    cut(items, (0..items.len()).collect(), &mut out, 0);
++    out
++}
+diff --git a/crates/engine/src/canvas/textedit.rs b/crates/engine/src/canvas/textedit.rs
+index 7baedac..c23c5cc 100644
+--- a/crates/engine/src/canvas/textedit.rs
++++ b/crates/engine/src/canvas/textedit.rs
+@@ -299,6 +299,8 @@ fn edit_if(s: &mut Session, f: impl FnOnce(&mut TextData, &mut TextEdit) -> bool
+     crate::normalize(doc, &before);
+     ds.text_edit = Some(te);
+     ds.revision += 1;
++    // Auto-width text wraps at the page's side as it is typed.
++    s.contain_gesture(crate::session::page_lock::Phase::Preview { clip_new: false });
+     Ok(true)
+ }
+ 
+diff --git a/crates/engine/src/canvas/tools/click.rs b/crates/engine/src/canvas/tools/click.rs
+index 6ef6e38..3a4bcb2 100644
+--- a/crates/engine/src/canvas/tools/click.rs
++++ b/crates/engine/src/canvas/tools/click.rs
+@@ -130,6 +130,21 @@ impl Session {
+             self.tool.overlay.marquee = None;
+             self.cancel_interaction()?;
+         }
++        // Simple mode: a double click edits the text under the pointer, however deep, and does
++        // nothing else (no resizing modes, cropping or point editing).
++        if self.free_place && edits && matches!(self.tool.tool, ToolId::Move | ToolId::Scale) && !(ev.shift || ev.cmd || ev.alt) {
++            let Some(text) = self.free_text_at(&doc, page, ev.p(), ev.tol() * 2.0) else { return Ok(()) };
++            let editing = self.ds()?.text_edit.as_ref().is_some_and(|te| te.id == text);
++            let idx = self.text_index_at(text, ev.p())?;
++            if editing {
++                textedit::select_word(self, idx)?;
++            } else {
++                self.set_selection(vec![text]);
++                textedit::begin(self, text, Some(idx), false)?;
++                textedit::key(self, "SelectAll", false, false, false)?;
++            }
++            return Ok(());
++        }
+         // A fixed-width text layer's side edge: Auto width. An edge of an auto layout object's
+         // bounding box: Hug contents on that axis, with Alt Fill container ("Tip: Double-click the
+         // vertical or horizontal edge of an auto layout object's bounding box to set it to Hug
+@@ -332,6 +347,11 @@ impl Session {
+             n.height
+         });
+         ds.selection = vec![id];
++        // Onto the page before the typing starts, so the edit begins from where it is shown.
++        if self.holds_page() {
++            let d = self.ds_mut()?.doc_mut();
++            crate::session::page_lock::settle_inside(d, &doc, crate::session::page_lock::Phase::Commit);
++        }
+         textedit::begin(self, id, Some(0), true)?;
+         self.tool.gesture = Gesture::TextBox { id, start: ev.p(), line };
+         if !self.prefs.keep_tool {
+diff --git a/crates/engine/src/canvas/tools/drag.rs b/crates/engine/src/canvas/tools/drag.rs
+index 39fd269..1230c81 100644
+--- a/crates/engine/src/canvas/tools/drag.rs
++++ b/crates/engine/src/canvas/tools/drag.rs
+@@ -97,17 +97,21 @@ impl Session {
+                 })
+         };
+         let label = label_at(&doc, page, &self.tool.labels, ev.p());
+-        let leaf = self.hit_pick(&doc, page, ev.p(), ev.tol() * 2.0, ev.cmd);
++        // Simple mode reaches a buried text or picture with one press (Cmd/Ctrl picks as before).
++        let free = self.free_place && !ev.cmd;
++        let leaf = if free { self.free_pick(&doc, page, ev.p(), ev.tol() * 2.0) } else { self.hit_pick(&doc, page, ev.p(), ev.tol() * 2.0, ev.cmd) };
+         let hit = label.or(leaf);
+         let background_under_cmd = leaf.filter(|l| ev.cmd && label.is_none() && board_background(*l));
+-        let target = label.or_else(|| leaf.filter(|leaf| !board_background(*leaf)).map(|leaf| select_target(&doc, leaf, &sel, ev.cmd)));
++        let picked_as = |leaf: NodeId| if free { leaf } else { select_target(&doc, leaf, &sel, ev.cmd) };
++        let target = label.or_else(|| leaf.filter(|leaf| !board_background(*leaf)).map(picked_as));
+         // A press inside the selection's box that reaches nothing above it (an unfilled shape's
+         // inside, the frame or canvas behind it, or a layer stacked below the selected layer the
+         // press is in) drags the selection. In a gap between selected layers, what's there is hit.
+         let in_own_box = |s: NodeId| selection_box(&doc, &[s]).is_some_and(|q| in_quad(&q, ev.p()));
+         // A press on a layer inside a selected one (a child of a selected frame) drags the
+         // selection too, and a click selects that layer; Cmd/Ctrl keeps the deep pick.
+-        let in_selected = |t: NodeId| sel.iter().any(|s| *s != t && doc.is_ancestor(*s, t));
++        let in_selected =
++            |t: NodeId| sel.iter().any(|s| *s != t && doc.is_ancestor(*s, t) && !(free && crate::free::stays_put(&doc, *s)));
+         // With Cmd/Ctrl, a selected nested frame the deep pick went through here (no fill under the
+         // pointer, see `HitOpts::deep`) isn't pressed on: the layer under it is the pick, as when
+         // the frame isn't selected.
+@@ -187,7 +191,11 @@ impl Session {
+                     return Ok(());
+                 }
+                 // Locked layers selected in the layers panel stay put.
+-                let ids: Vec<NodeId> = roots(&doc, &new_sel).into_iter().filter(|i| !locked_in(&doc, *i)).collect();
++                // Simple mode: the page frame and its sections are not dragged.
++                let ids: Vec<NodeId> = roots(&doc, &new_sel)
++                    .into_iter()
++                    .filter(|i| !locked_in(&doc, *i) && !(self.free_place && crate::free::stays_put(&doc, *i)))
++                    .collect();
+                 if new_sel.is_empty() || doc.node(target).is_some_and(|n| n.locked) || ids.is_empty() {
+                     if deselect.is_some() {
+                         self.set_selection(without_target());
+@@ -283,6 +291,14 @@ impl Session {
+                 Ok(())
+             }
+             Gesture::Move { start, moved: false, .. } | Gesture::Resize { start, moved: false, .. } if within_slop(ev, *start) => Ok(()),
++            Gesture::Move { start, ids, duplicate, .. } if self.free_gesture(ids) => {
++                let res = self.free_drag(ev, *start, ids, *duplicate);
++                if let Gesture::Move { moved, keep_parent, .. } = &mut g {
++                    *moved = true;
++                    *keep_parent = ev.space;
++                }
++                res
++            }
+             Gesture::Move { start, ids, targets, duplicate, .. } => {
+                 let mut d = ev.p() - *start;
+                 if ev.shift {
+@@ -672,11 +688,20 @@ impl Session {
+             r.single && image_box.is_none() && ids.first().and_then(|i| self.doc().ok()?.node(*i).map(|n| n.constrain_proportions)).unwrap_or(false);
+         let keep = ev.shift || locked;
+         // The Scale tool scales what's in a frame along with it, so only a resize snaps to it.
+-        let targets = match (snap, scale_tool) {
++        let mut targets = match (snap, scale_tool) {
+             (false, _) => None,
+             (true, true) => Some(Targets::gather(self.doc()?, page, &ids)),
+             (true, false) => Some(Targets::gather_for_resize(self.doc()?, page, &ids, held_sides(r.handle, w0, h0, keep, ev.alt))),
+         };
++        if self.free_place
++            && let Some(t) = &mut targets
++            && let Some(parent) = ids.first().and_then(|i| self.doc().ok()?.node(*i)?.parent)
++        {
++            crate::free::add_container_lines(t, self.doc()?, parent, &ids);
++        }
++        // Simple mode: resizing inside a section first frees the parent's layers.
++        let free = self.free_place;
++        let resized_ids = ids.clone();
+         let mut p = ev.p();
+         let mut guides = Vec::new();
+         let _ = start;
+@@ -755,6 +780,9 @@ impl Session {
+             t
+         };
+         self.preview(|doc, _| {
++            if free {
++                crate::free::release_parents(doc, &resized_ids)?;
++            }
+             if single {
+                 let Some((id, world, _, _)) = nodes.first() else { return Ok(()) };
+                 let keep = keeps(doc, *id);
+@@ -891,7 +919,11 @@ impl Session {
+         // A factor an instance can't follow (its scale factor would leave 0.001 to 1000) is not
+         // applied: the drag keeps the last frame that fit.
+         let mut refused = false;
++        let free = self.free_place;
+         let shown = self.preview(|doc, _| {
++            if free {
++                crate::free::release_parents(doc, &nodes.iter().map(|n| n.0).collect::<Vec<_>>())?;
++            }
+             if !nodes.iter().all(|(id, ..)| crate::cmd::arrange::scale_fits(doc, *id, k.abs())) {
+                 refused = true;
+                 return Err(crate::error::bad("transform.scale", "past the scale range"));
+diff --git a/crates/engine/src/canvas/tools/draw.rs b/crates/engine/src/canvas/tools/draw.rs
+index 38ad183..7174fdf 100644
+--- a/crates/engine/src/canvas/tools/draw.rs
++++ b/crates/engine/src/canvas/tools/draw.rs
+@@ -48,6 +48,10 @@ impl Session {
+         if board {
+             p = Point::new(p.x.round(), p.y.round());
+         }
++        // A drag from on the page draws no further than its edge (a line keeps its direction).
++        if let Some(page) = self.page_holding(start) {
++            p = Point::new(p.x.clamp(page.x0, page.x1), p.y.clamp(page.y0, page.y1));
++        }
+         let mut created = id;
+         let page = self.page()?;
+         // Edit ▸ Set default properties: what new shapes take (not frames, sections, slices, lines
+@@ -206,6 +210,8 @@ impl Session {
+                     // A free move lands in the frame under the pointer (or the page) where it was
+                     // dropped; layers in an auto layout frame already sit in their slot. With Space
+                     // held at the release, every layer keeps its parent.
++                    // A free placement has put the layers where they go already.
++                    let free = self.free_gesture(&ids);
+                     let page = self.page()?;
+                     let sel = self.selection();
+                     let sources = if duplicate { ids.clone() } else { Vec::new() };
+@@ -215,7 +221,7 @@ impl Session {
+                         moving.iter().any(|m| doc.node(*m).and_then(|n| n.parent).and_then(|p| doc.node(p)).is_some_and(|p| p.layout.is_some()));
+                     let target = drop_target.unwrap_or(page);
+                     let current = moving.first().and_then(|m| doc.node(*m)).and_then(|n| n.parent);
+-                    if !in_al && !keep_parent && current != Some(target) {
++                    if !free && !in_al && !keep_parent && current != Some(target) {
+                         let ds = self.ds_mut()?;
+                         let before = ds.doc.clone();
+                         let d = ds.doc_mut();
+diff --git a/crates/engine/src/canvas/tools/pointer.rs b/crates/engine/src/canvas/tools/pointer.rs
+index 1f784e8..df299b6 100644
+--- a/crates/engine/src/canvas/tools/pointer.rs
++++ b/crates/engine/src/canvas/tools/pointer.rs
+@@ -182,6 +182,16 @@ impl Session {
+ 
+     /// Feed one pointer event to the current tool.
+     pub fn pointer(&mut self, ev: &PointerEvent) -> Result<()> {
++        let r = self.pointer_event(ev);
++        // A text box writes to the document itself: the page lock holds it here.
++        if matches!(self.tool.gesture, Gesture::TextBox { .. }) {
++            self.contain_gesture(crate::session::page_lock::Phase::Preview { clip_new: true });
++        }
++        self.settle_moved_by();
++        r
++    }
++
++    fn pointer_event(&mut self, ev: &PointerEvent) -> Result<()> {
+         // A click that added a point at a midpoint is kept now, unless this goes on its
+         // double-click.
+         if !self.continues_click(ev) {
+@@ -353,7 +363,14 @@ impl Session {
+                     cursor = Cursor::Pointer;
+                 }
+                 widget_hover = leaf.map(|l| crate::widgets::hovered_at(&doc, l, ev.p())).unwrap_or_default();
+-                hover = label_at(&doc, page, &self.tool.labels, ev.p()).or_else(|| leaf.map(|leaf| select_target(&doc, leaf, &sel, ev.cmd)));
++                hover = label_at(&doc, page, &self.tool.labels, ev.p()).or_else(|| {
++                    // Simple mode outlines what a press would pick.
++                    if self.free_place && !ev.cmd {
++                        self.free_pick(&doc, page, ev.p(), ev.tol() * 2.0)
++                    } else {
++                        leaf.map(|leaf| select_target(&doc, leaf, &sel, ev.cmd))
++                    }
++                });
+                 // Alt over a selected layer: a drag from here duplicates it.
+                 if ev.alt && !self.tool.dev_mode && tool == ToolId::Move && hover.is_some_and(|h| sel.contains(&h) && !locked_in(&doc, h)) {
+                     cursor = Cursor::Copy;
+diff --git a/crates/engine/src/cmd/edit/select.rs b/crates/engine/src/cmd/edit/select.rs
+index e5c8020..33fe4eb 100644
+--- a/crates/engine/src/cmd/edit/select.rs
++++ b/crates/engine/src/cmd/edit/select.rs
+@@ -222,6 +222,10 @@ pub(super) fn nudge(s: &mut Session, p: &Value) -> Result<Value> {
+     let doc = &mut work;
+     // A locked layer (or one in a locked layer) ignores the arrow keys.
+     let ids: Vec<NodeId> = roots(doc, &ids).into_iter().filter(|i| !crate::tools::locked_in(doc, *i)).collect();
++    // Simple mode: an arrow inside a section moves the layer itself, not its place in the layout.
++    if s.free_place && (dx, dy) != (0.0, 0.0) {
++        crate::free::release_parents(doc, &ids)?;
++    }
+     let mut changed = false;
+     // Only freely moved layers can land on a sticky; a reordered flow child is not a drop.
+     let mut moved = Vec::new();
+@@ -257,6 +261,9 @@ pub(super) fn nudge(s: &mut Session, p: &Value) -> Result<Value> {
+             changed |= crate::al_keys::arrow_move(doc, parent, &block, dir)?;
+         }
+     }
++    if changed && s.free_place && !moved.is_empty() {
++        crate::free::settle_moved(&mut work, s.doc()?, &moved)?;
++    }
+     if changed {
+         // A sticky the arrow stacked stands for its stack, so the next arrow moves the stack, as
+         // after a drag.
+@@ -279,6 +286,12 @@ pub(super) fn nudge_size(s: &mut Session, p: &Value) -> Result<Value> {
+     let (dw, dh) = (num_or(p, "dw", 0.0) * k, num_or(p, "dh", 0.0) * k);
+     let ids = req_targets("transform.nudgeSize", s, p)?;
+     let ids = roots(s.doc()?, &ids);
++    if s.free_place && (dw, dh) != (0.0, 0.0) {
++        let free: Vec<NodeId> = ids.iter().copied().filter(|i| s.doc().is_ok_and(|d| crate::free::movable(d, &[*i]))).collect();
++        if !free.is_empty() {
++            crate::free::release_parents(s.doc_mut()?, &free)?;
++        }
++    }
+     for i in ids {
+         if crate::tools::locked_in(s.doc()?, i) {
+             continue;
+diff --git a/crates/engine/src/dev/codegen/html.rs b/crates/engine/src/dev/codegen/html.rs
+index 08fc941..ff088d1 100644
+--- a/crates/engine/src/dev/codegen/html.rs
++++ b/crates/engine/src/dev/codegen/html.rs
+@@ -480,7 +480,10 @@ impl<'c, 'a> Markup<'c, 'a> {
+         // The outer link already covers the child, so the inner one is dropped.
+         let parent_anchor = parent.is_some_and(|p| !matches!(p.kind, NodeKind::Vector { .. } | NodeKind::Text(_)) && site::node_link(p).is_some());
+         let link = if site && !parent_anchor { site::node_link(n) } else { None };
+-        if (self.fluid && (n.layout.is_some() || matches!(n.kind, NodeKind::Text(_)) || (!root && n.width >= page * self.fluid_leaves)))
++        // A frame whose auto layout simple mode took off (see `canvas::free`).
++        let released = site && site::released(n).is_some();
++        let in_released = site && parent.is_some_and(|p| site::released(p).is_some());
++        if (self.fluid && (n.layout.is_some() || released || matches!(n.kind, NodeKind::Text(_)) || (!root && n.width >= page * self.fluid_leaves)))
+             || (site && root)
+         {
+             // Full width, or sized by the flex row (`flex: 1`): no cap needed. A site root is never full width: it is capped.
+@@ -524,6 +527,15 @@ impl<'c, 'a> Markup<'c, 'a> {
+         if site {
+             own = site::no_placeholder_images(&own);
+         }
++        if in_released && !in_flow && n.kind.is_frame_like() {
++            // A frame placed freely is as big as drawn, also one that hugged its content.
++            for (key, size) in [("width", n.width), ("height", n.height)] {
++                let prefix = format!("{key}: ");
++                if !own.lines().any(|l| l.starts_with(&prefix)) {
++                    own.push_str(&format!("{key}: {}px;\n", num(size)));
++                }
++            }
++        }
+         vector_wrapper_decls(n, in_flow, &mut own);
+         decls.push_str(&own);
+         if site
+@@ -570,6 +582,13 @@ impl<'c, 'a> Markup<'c, 'a> {
+         if one_line {
+             self.styles.push_str(&format!("@media (max-width: 600px) {{\n.{class} {{\nwhite-space: normal;\n}}\n}}\n"));
+         }
++        if site {
++            // Last, so it wins over the rules above.
++            let phone = site::released_phone_rules(doc, n, parent.filter(|_| in_released), &self.fold_lists);
++            if !phone.is_empty() {
++                self.styles.push_str(&format!("@media (max-width: 600px) {{\n.{class} {{\n{phone}}}\n}}\n"));
++            }
++        }
+         let img = match &image {
+             Some((src, alt)) => {
+                 let c = format!("{class}-img");
+@@ -687,8 +706,13 @@ pub(crate) fn site_document(doc: &Document, id: NodeId) -> (String, std::collect
+     let css = format!("{}{}", out.tokens.root_rule(), out.styles).replace("</", "<\\/");
+     let files = out.site.take().map(|s| s.files).unwrap_or_default();
+     let title = doc.node(id).map_or_else(String::new, |n| attr_escape(&n.name));
++    // A page with freed frames stacks as on a phone up to a tablet's width: placed layers keep their
++    // pixel positions, which don't fit a narrower screen.
++    let freed = doc.subtree(id).iter().any(|c| doc.node(*c).is_some_and(|n| site::released(n).is_some()));
++    let narrow = if freed { 1199 } else { 600 };
++    let css = css.replace("@media (max-width: 600px)", &format!("@media (max-width: {narrow}px)"));
+     let html = format!(
+-        "<!doctype html>\n<html lang=\"ko\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>\nbody {{ margin: 0; }}\nbody > :first-child {{ margin: 0 auto; }}\n*, *::before, *::after {{ box-sizing: border-box; }}\nimg {{ display: block; }}\np {{ margin: 0; overflow-wrap: anywhere; }}\na {{ color: inherit; text-decoration: none; }}\n{css}@media (max-width: 600px) {{\ndiv, a, p {{ max-width: 100% !important; }}\n}}\n</style>\n</head>\n<body>\n{}</body>\n</html>\n",
++        "<!doctype html>\n<html lang=\"ko\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>{title}</title>\n<style>\nbody {{ margin: 0; }}\nbody > :first-child {{ margin: 0 auto; }}\n*, *::before, *::after {{ box-sizing: border-box; }}\nimg {{ display: block; }}\np {{ margin: 0; overflow-wrap: anywhere; }}\na {{ color: inherit; text-decoration: none; }}\n{css}@media (max-width: {narrow}px) {{\ndiv, a, p {{ max-width: 100% !important; }}\n}}\n</style>\n</head>\n<body>\n{}</body>\n</html>\n",
+         out.markup
+     );
+     (html, files)
+diff --git a/crates/engine/src/dev/codegen/html/site.rs b/crates/engine/src/dev/codegen/html/site.rs
+index a9fa475..4123efe 100644
+--- a/crates/engine/src/dev/codegen/html/site.rs
++++ b/crates/engine/src/dev/codegen/html/site.rs
+@@ -10,6 +10,87 @@ use figcraft_doc::proto::Action;
+ use figcraft_doc::{Document, Node, NodeId, NodeKind, TextData};
+ 
+ use super::{attr_escape, html_escape};
++use crate::canvas::free::{RELEASED, reading_order};
++
++/// The stored padding and gap of a frame whose auto layout simple mode took off.
++pub(super) fn released(n: &Node) -> Option<([f64; 4], f64)> {
++    if n.layout.is_some() {
++        return None;
++    }
++    let v: serde_json::Value = serde_json::from_str(n.plugin_data.get(RELEASED)?).ok()?;
++    let at = |i: usize| v.get("pad").and_then(|p| p.get(i)).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
++    Some(([at(0), at(1), at(2), at(3)], v.get("gap").and_then(serde_json::Value::as_f64).unwrap_or(0.0)))
++}
++
++/// Whether `c` fills its frame behind the other layers, so it stays behind them on a phone.
++fn is_background(p: &Node, c: &Node) -> bool {
++    let r = figcraft_geom::transform_rect_bbox(c.transform, c.local_rect());
++    !matches!(c.kind, NodeKind::Text(_))
++        && c.children.is_empty()
++        && r.width() >= p.width * 0.9
++        && r.height() >= p.height * 0.9
++}
++
++/// What a phone screen changes for `n` when simple mode freed layers: a released frame becomes a
++/// column, its layers (`parent` is the released frame `n` is in) follow each other in reading order
++/// instead of sitting at their places, and a frame around a released one grows with it. Empty for
++/// every other layer, so a page nothing was freed on is written as before.
++pub(super) fn released_phone_rules(doc: &Document, n: &Node, parent: Option<&Node>, fold: &[NodeId]) -> String {
++    let mut out = String::new();
++    if let Some((pad, gap)) = released(n) {
++        let [t, r, b, l] = pad;
++        let px = |v: f64, max: f64| v.clamp(0.0, max).round();
++        out.push_str(&format!(
++            "display: flex;\nflex-direction: column;\nalign-items: flex-start;\nheight: auto;\nmin-height: 0;\nflex: 0 0 auto;\npadding: {}px {}px {}px {}px;\ngap: {}px;\n",
++            px(t, 48.0),
++            px(r, 20.0),
++            px(b, 48.0),
++            px(l, 20.0),
++            gap.clamp(8.0, 24.0).round()
++        ));
++    } else if n.layout.is_some() && doc.subtree(n.id).iter().any(|c| *c != n.id && doc.node(*c).is_some_and(|c| released(c).is_some())) {
++        out.push_str("height: auto;\nmin-height: 0;\nflex: 0 0 auto;\n");
++    }
++    let Some(p) = parent else { return out };
++    let siblings: Vec<&Node> = p.children.iter().filter_map(|c| doc.node(*c)).filter(|c| c.visible).collect();
++    let stacked: Vec<&&Node> = siblings.iter().filter(|c| !is_background(p, c)).collect();
++    if !stacked.is_empty() && is_background(p, n) {
++        out.push_str("position: absolute;\nleft: 0;\ntop: 0;\nwidth: 100%;\nheight: 100%;\ntransform: none;\n");
++        return out;
++    }
++    out.push_str("position: relative;\nleft: auto;\ntop: auto;\ntransform: none;\nflex: 0 0 auto;\nmin-width: 0;\n");
++    let boxes: Vec<figcraft_geom::Rect> = stacked.iter().map(|c| figcraft_geom::transform_rect_bbox(c.transform, c.local_rect())).collect();
++    // A header's menu folds into a drawer of its own order: the row keeps the layer order.
++    if !siblings.iter().any(|c| fold.contains(&c.id))
++        && let Some(at) = reading_order(&boxes).iter().position(|i| stacked.get(*i).is_some_and(|c| c.id == n.id))
++    {
++        out.push_str(&format!("order: {};\n", at + 1));
++    }
++    let r = figcraft_geom::transform_rect_bbox(n.transform, n.local_rect());
++    let centred = (r.center().x - p.width / 2.0).abs() <= (p.width * 0.02).max(8.0);
++    let rightward = !centred && r.x0 > p.width / 2.0;
++    out.push_str(if centred { "align-self: center;\n" } else if rightward { "align-self: flex-end;\n" } else { "align-self: flex-start;\n" });
++    let width = format!("width: min({}px, 100%);\n", r.width().round());
++    match &n.kind {
++        NodeKind::Text(t) => {
++            let left = t.align_h == figcraft_doc::TextAlignH::Left;
++            out.push_str(if left { "width: auto;\nheight: auto;\n" } else { "width: 100%;\nheight: auto;\n" });
++        }
++        _ if released(n).is_some() => out.push_str(&width),
++        _ if n.layout.is_some() => {
++            out.push_str(&width);
++            out.push_str(&format!("height: auto;\nmin-height: {}px;\n", r.height().min(BUTTON_HEIGHT).round()));
++        }
++        // Icons, lines and vectors keep their size; a frame with layers keeps its height.
++        NodeKind::Vector { .. } => {}
++        _ if r.height() < 8.0 || r.width() <= 64.0 => {}
++        _ if !n.children.is_empty() => out.push_str(&width),
++        _ => out.push_str(&format!("{width}height: auto;\naspect-ratio: {} / {};\n", r.width().round().max(1.0), r.height().round().max(1.0))),
++    }
++    out
++}
++
++const BUTTON_HEIGHT: f64 = 96.0;
+ 
+ /// The image files a site page points at, by their path under the page (`assets/<name>`).
+ #[derive(Default)]
+diff --git a/crates/engine/src/free_place_tests.rs b/crates/engine/src/free_place_tests.rs
+new file mode 100644
+index 0000000..3575beb
+--- /dev/null
++++ b/crates/engine/src/free_place_tests.rs
+@@ -0,0 +1,422 @@
++//! Simple mode's free placement (`canvas::free`): a layer inside a section moves on its own,
++//! nothing else moves, and a site export stacks freed frames on a phone.
++
++use std::collections::BTreeMap;
++
++use serde_json::{Value, json};
++
++use crate::Session;
++use crate::canvas::free::{RELEASED, reading_order};
++use crate::params::id_of;
++use crate::tools::{PointerEvent, PointerKind};
++use figcraft_doc::NodeId;
++use figcraft_geom::{Point, Rect};
++
++fn id(v: Value) -> NodeId {
++    id_of(&v["id"]).unwrap()
++}
++
++struct Page {
++    s: Session,
++    page: NodeId,
++    first: NodeId,
++    card: NodeId,
++    title: NodeId,
++    photo: NodeId,
++    button: NodeId,
++    label: NodeId,
++    second: NodeId,
++}
++
++fn frame(s: &mut Session, parent: Option<NodeId>, w: f64, h: f64, props: Value) -> NodeId {
++    let made = id(s.execute("frame.create", &json!({"x": 0, "y": 0, "width": w, "height": h, "parent": parent})).unwrap());
++    if props.as_object().is_some_and(|p| !p.is_empty()) {
++        s.execute("node.set", &json!({"id": made, "props": props})).unwrap();
++    }
++    made
++}
++
++fn text(s: &mut Session, parent: NodeId, words: &str) -> NodeId {
++    id(s.execute("text.create", &json!({"x": 0, "y": 0, "text": words, "parent": parent, "props": {"fontSize": 20}})).unwrap())
++}
++
++/// A page frame (a column) with two sections; the first holds a row of a card (two texts) and a
++/// picture, and a button under it: auto layout all the way down, as the templates are.
++fn page() -> Page {
++    let mut s = Session::new();
++    let page = frame(&mut s, None, 800.0, 900.0, json!({}));
++    s.execute("layout.add", &json!({"ids": [page], "direction": "vertical"})).unwrap();
++    s.execute("node.set", &json!({"id": page, "props": {"gap": 0, "padding": 0, "sizingH": "fixed", "sizingV": "fixed", "width": 800, "height": 900}})).unwrap();
++    let column = json!({"layoutMode": "vertical", "gap": 16, "padding": 40, "sizingH": "fixed", "sizingV": "hug"});
++    let first = frame(&mut s, Some(page), 800.0, 100.0, column.clone());
++    let row = frame(&mut s, Some(first), 720.0, 100.0, json!({"fills": [], "layoutMode": "horizontal", "gap": 24, "padding": 0, "sizingH": "fill", "sizingV": "hug"}));
++    let card = frame(&mut s, Some(row), 300.0, 100.0, json!({"layoutMode": "vertical", "gap": 8, "padding": 20, "sizingH": "fixed", "sizingV": "hug"}));
++    let title = text(&mut s, card, "수학 학원");
++    let _body = text(&mut s, card, "매일 저녁 수업");
++    let photo = id(s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 200, "height": 150, "parent": row})).unwrap());
++    let button = frame(&mut s, Some(first), 100.0, 40.0, json!({"layoutMode": "horizontal", "padding": 12, "sizingH": "hug", "sizingV": "hug", "fills": ["#2255ff"]}));
++    let label = text(&mut s, button, "상담 신청");
++    let second = frame(&mut s, Some(page), 800.0, 100.0, column);
++    text(&mut s, second, "오시는 길");
++    s.execute("select.none", &json!({})).unwrap();
++    s.free_place = true;
++    Page { s, page, first, card, title, photo, button, label, second }
++}
++
++/// Every layer's box on the page.
++fn boxes(s: &Session, root: NodeId) -> BTreeMap<u64, Rect> {
++    let doc = s.doc().unwrap();
++    doc.subtree(root).into_iter().filter_map(|i| doc.world_bounds(i).map(|b| (i.0, b))).collect()
++}
++
++fn others_stayed(before: &BTreeMap<u64, Rect>, after: &BTreeMap<u64, Rect>, moved: &[NodeId]) {
++    for (i, b) in before {
++        if !moved.iter().any(|m| m.0 == *i) {
++            let a = after[i];
++            let off = (a.x0 - b.x0).abs().max((a.y0 - b.y0).abs()).max((a.x1 - b.x1).abs()).max((a.y1 - b.y1).abs());
++            assert!(off < 0.001, "layer {i} moved: {b:?} -> {a:?}");
++        }
++    }
++}
++
++fn at(s: &Session, i: NodeId) -> Point {
++    s.doc().unwrap().world_bounds(i).unwrap().center()
++}
++
++fn send(s: &mut Session, kind: PointerKind, p: Point) {
++    s.pointer(&PointerEvent::at(kind, p.x, p.y, 1.0)).unwrap();
++}
++
++/// A drag without snapping (Cmd held on the moves), so the offset is exactly the pointer's.
++fn drag(s: &mut Session, from: Point, to: Point) {
++    send(s, PointerKind::Down, from);
++    for p in [from.midpoint(to), to] {
++        let mut ev = PointerEvent::at(PointerKind::Move, p.x, p.y, 1.0);
++        ev.cmd = true;
++        s.pointer(&ev).unwrap();
++    }
++    send(s, PointerKind::Up, to);
++}
++
++#[test]
++fn a_dragged_text_stays_where_it_is_put_and_nothing_else_moves() {
++    let mut p = page();
++    let before = boxes(&p.s, p.page);
++    let was = p.s.doc().unwrap().clone();
++    let from = at(&p.s, p.title);
++    drag(&mut p.s, from, from + figcraft_geom::Vec2::new(30.0, 25.0));
++    assert_eq!(p.s.selection(), vec![p.title], "one press picks a buried text");
++    let after = boxes(&p.s, p.page);
++    others_stayed(&before, &after, &[p.title]);
++    let (b, a) = (before[&p.title.0], after[&p.title.0]);
++    assert_eq!((a.x0 - b.x0, a.y0 - b.y0), (30.0, 25.0));
++    let doc = p.s.doc().unwrap();
++    let card = doc.node(p.card).unwrap();
++    assert!(card.layout.is_none() && card.plugin_data.contains_key(RELEASED), "the card is freed");
++    assert!(doc.node(p.page).unwrap().layout.is_some(), "the sections stay in their column");
++    assert!(doc.node(p.first).unwrap().layout.is_some(), "only the parent is freed");
++    p.s.undo().unwrap();
++    assert!(*p.s.doc().unwrap() == was, "one undo puts everything back");
++}
++
++#[test]
++fn a_freed_frame_no_longer_cuts_off_what_is_dragged_out_of_it() {
++    let mut p = page();
++    let row = p.s.doc().unwrap().node(p.card).unwrap().parent.unwrap();
++    p.s.execute("node.set", &json!({"ids": [p.card, row, p.first], "props": {"clip": true}})).unwrap();
++    let from = at(&p.s, p.title);
++    drag(&mut p.s, from, from + figcraft_geom::Vec2::new(30.0, 25.0));
++    let doc = p.s.doc().unwrap();
++    assert!(!doc.node(p.card).unwrap().clip && !doc.node(row).unwrap().clip);
++    assert!(doc.node(p.first).unwrap().clip, "a section keeps its clip");
++}
++
++#[test]
++fn an_arrow_moves_the_layer_itself_and_nothing_else() {
++    let mut p = page();
++    let before = boxes(&p.s, p.page);
++    p.s.execute("select.set", &json!({"ids": [p.photo]})).unwrap();
++    p.s.execute("transform.nudge", &json!({"dx": 1, "dy": 0})).unwrap();
++    let after = boxes(&p.s, p.page);
++    others_stayed(&before, &after, &[p.photo]);
++    assert!((after[&p.photo.0].x0 - before[&p.photo.0].x0 - 1.0).abs() < 0.001);
++    p.s.undo().unwrap();
++    others_stayed(&before, &boxes(&p.s, p.page), &[]);
++}
++
++#[test]
++fn a_resize_frees_the_parent_and_nothing_else_moves() {
++    let mut p = page();
++    p.s.execute("select.set", &json!({"ids": [p.photo]})).unwrap();
++    let before = boxes(&p.s, p.page);
++    let corner = Point::new(before[&p.photo.0].x1, before[&p.photo.0].y1);
++    drag(&mut p.s, corner, corner + figcraft_geom::Vec2::new(40.0, 20.0));
++    let after = boxes(&p.s, p.page);
++    others_stayed(&before, &after, &[p.photo]);
++    let (b, a) = (before[&p.photo.0], after[&p.photo.0]);
++    assert_eq!((a.width() - b.width(), a.height() - b.height()), (40.0, 20.0));
++}
++
++#[test]
++fn a_drop_on_another_section_goes_into_it() {
++    let mut p = page();
++    let before = boxes(&p.s, p.page);
++    let to = Point::new(500.0, before[&p.second.0].y0 + 30.0);
++    let from = at(&p.s, p.photo);
++    drag(&mut p.s, from, to);
++    let doc = p.s.doc().unwrap();
++    assert_eq!(doc.node(p.photo).unwrap().parent, Some(p.second));
++    assert!((at(&p.s, p.photo) - to).hypot() < 1.0, "it is where it was dropped");
++    others_stayed(&before, &boxes(&p.s, p.page), &[p.photo]);
++}
++
++#[test]
++fn a_section_is_picked_but_not_dragged_and_a_button_is_one_piece() {
++    let mut p = page();
++    let before = boxes(&p.s, p.page);
++    let empty = Point::new(780.0, before[&p.second.0].y1 - 5.0);
++    drag(&mut p.s, empty, empty + figcraft_geom::Vec2::new(0.0, -300.0));
++    assert_eq!(p.s.selection(), vec![p.second]);
++    others_stayed(&before, &boxes(&p.s, p.page), &[]);
++    let word = at(&p.s, p.label);
++    send(&mut p.s, PointerKind::Down, word);
++    send(&mut p.s, PointerKind::Up, word);
++    assert_eq!(p.s.selection(), vec![p.button], "a press on a button's words picks the button");
++    send(&mut p.s, PointerKind::Down, word);
++    send(&mut p.s, PointerKind::DoubleClick, word);
++    send(&mut p.s, PointerKind::Up, word);
++    assert_eq!(p.s.ds().unwrap().text_edit.as_ref().map(|t| t.id), Some(p.label), "a double click edits its words");
++}
++
++#[test]
++fn a_double_click_edits_a_buried_text_and_takes_korean() {
++    let mut p = page();
++    let word = at(&p.s, p.title);
++    send(&mut p.s, PointerKind::Down, word);
++    send(&mut p.s, PointerKind::Up, word);
++    send(&mut p.s, PointerKind::Down, word);
++    send(&mut p.s, PointerKind::DoubleClick, word);
++    send(&mut p.s, PointerKind::Up, word);
++    assert_eq!(p.s.ds().unwrap().text_edit.as_ref().map(|t| t.id), Some(p.title));
++    p.s.execute("text.edit.insert", &json!({"text": "영어 학원"})).unwrap();
++    assert_eq!(p.s.doc().unwrap().node(p.title).unwrap().kind.text().unwrap().characters, "영어 학원");
++}
++
++#[test]
++fn without_simple_mode_a_drag_still_reorders() {
++    let mut p = page();
++    p.s.free_place = false;
++    p.s.execute("select.set", &json!({"ids": [p.photo]})).unwrap();
++    let from = at(&p.s, p.photo);
++    drag(&mut p.s, from, Point::new(from.x - 400.0, from.y));
++    assert!(p.s.doc().unwrap().node(p.card).unwrap().parent.and_then(|r| p.s.doc().unwrap().node(r)).unwrap().layout.is_some());
++}
++
++#[test]
++fn only_freed_frames_change_the_export() {
++    let mut p = page();
++    let export = |s: &mut Session, page: NodeId| s.execute("file.exportSiteHtml", &json!({"id": page})).unwrap()["html"].as_str().unwrap().to_string();
++    let plain = export(&mut p.s, p.page);
++    assert!(!plain.contains("order:"));
++    p.s.execute("select.set", &json!({"ids": [p.title]})).unwrap();
++    p.s.execute("transform.nudge", &json!({"dx": 1, "dy": 0})).unwrap();
++    let freed = export(&mut p.s, p.page);
++    assert!(freed.contains("order: 1;") && freed.contains("order: 2;"), "{freed}");
++    assert!(freed.contains("position: absolute;"), "at the places put, on a computer");
++    assert!(freed.contains("flex-direction: column;\nalign-items: flex-start;"), "a column on a phone");
++    p.s.undo().unwrap();
++    assert_eq!(export(&mut p.s, p.page), plain);
++}
++
++#[test]
++fn layers_are_read_in_rows_then_columns() {
++    let r = |x: f64, y: f64, w: f64, h: f64| Rect::new(x, y, x + w, y + h);
++    // A picture on the left, two lines beside it, one line under both.
++    let items = [r(300.0, 60.0, 200.0, 20.0), r(0.0, 0.0, 250.0, 200.0), r(0.0, 220.0, 500.0, 20.0), r(310.0, 20.0, 200.0, 20.0)];
++    assert_eq!(reading_order(&items), vec![1, 3, 0, 2]);
++}
++
++// With the page lock too (simple mode has both): what is moved freely stops at the page's edge.
++
++fn locked() -> Page {
++    let mut p = page();
++    p.s.page_lock = true;
++    p
++}
++
++fn steps(s: &Session) -> usize {
++    s.ds().unwrap().history.undo.len()
++}
++
++fn bounds(s: &Session, i: NodeId) -> Rect {
++    s.doc().unwrap().world_bounds(i).unwrap()
++}
++
++fn inside(a: Rect, b: Rect) -> bool {
++    b.x0 >= a.x0 - 0.01 && b.y0 >= a.y0 - 0.01 && b.x1 <= a.x1 + 0.01 && b.y1 <= a.y1 + 0.01
++}
++
++fn moves(s: &mut Session, from: Point, to: Point, duplicate: bool) {
++    let ev = |kind, p: Point| {
++        let mut ev = PointerEvent::at(kind, p.x, p.y, 1.0);
++        (ev.cmd, ev.alt) = (kind == PointerKind::Move, duplicate);
++        ev
++    };
++    s.pointer(&ev(PointerKind::Down, from)).unwrap();
++    s.pointer(&ev(PointerKind::Move, from.midpoint(to))).unwrap();
++    s.pointer(&ev(PointerKind::Move, to)).unwrap();
++}
++
++#[test]
++fn a_freed_drag_and_its_copy_stop_at_the_page_edge() {
++    for duplicate in [false, true] {
++        let mut p = locked();
++        let (before, was, n) = (boxes(&p.s, p.page), p.s.doc().unwrap().clone(), steps(&p.s));
++        let from = at(&p.s, p.title);
++        let to = Point::new(-500.0, from.y);
++        moves(&mut p.s, from, to, duplicate);
++        let dragged = p.s.selection()[0];
++        assert!(inside(bounds(&p.s, p.page), bounds(&p.s, dragged)), "during the drag");
++        let mut up = PointerEvent::at(PointerKind::Up, to.x, to.y, 1.0);
++        up.alt = duplicate;
++        p.s.pointer(&up).unwrap();
++        // A copy is made anew at each move.
++        let dragged = p.s.selection()[0];
++        assert!(inside(bounds(&p.s, p.page), bounds(&p.s, dragged)), "after it");
++        assert_eq!(bounds(&p.s, dragged).x0, 0.0, "at the edge");
++        let moved: &[NodeId] = if duplicate { &[] } else { &[p.title] };
++        others_stayed(&before, &boxes(&p.s, p.page), moved);
++        assert_eq!(steps(&p.s), n + 1);
++        p.s.undo().unwrap();
++        assert!(*p.s.doc().unwrap() == was);
++    }
++}
++
++#[test]
++fn an_arrow_and_a_resize_stop_at_the_page_edge() {
++    let mut p = locked();
++    let before = boxes(&p.s, p.page);
++    p.s.execute("select.set", &json!({"ids": [p.photo]})).unwrap();
++    p.s.execute("transform.nudge", &json!({"dx": 1000, "dy": 0})).unwrap();
++    assert_eq!(bounds(&p.s, p.photo).x1, 800.0);
++    others_stayed(&before, &boxes(&p.s, p.page), &[p.photo]);
++    let (was, n) = (p.s.doc().unwrap().clone(), steps(&p.s));
++    p.s.execute("transform.nudge", &json!({"dx": 1, "dy": 0})).unwrap();
++    assert!(*p.s.doc().unwrap() == was && steps(&p.s) == n, "against the edge there is nothing to undo");
++    let b = bounds(&p.s, p.photo);
++    drag(&mut p.s, Point::new(b.x1, b.y1), Point::new(b.x1 + 300.0, b.y1));
++    assert!(inside(bounds(&p.s, p.page), bounds(&p.s, p.photo)), "resized to the edge and no further");
++    others_stayed(&before, &boxes(&p.s, p.page), &[p.photo]);
++}
++
++#[test]
++fn a_push_the_edge_holds_frees_nothing() {
++    let mut p = locked();
++    p.s.free_place = false;
++    p.s.execute("node.set", &json!({"id": p.second, "props": {"padding": 0}})).unwrap();
++    let wide = id(p.s.execute("shape.rectangle", &json!({"x": 0, "y": 0, "width": 800, "height": 30, "parent": p.second})).unwrap());
++    p.s.execute("select.set", &json!({"ids": [wide]})).unwrap();
++    p.s.free_place = true;
++    let (was, n) = (p.s.doc().unwrap().clone(), steps(&p.s));
++    let from = at(&p.s, wide);
++    drag(&mut p.s, from, from + figcraft_geom::Vec2::new(200.0, 0.0));
++    assert!(*p.s.doc().unwrap() == was && steps(&p.s) == n, "a full width picture dragged sideways");
++    p.s.execute("transform.nudge", &json!({"dx": -5, "dy": 0})).unwrap();
++    assert!(*p.s.doc().unwrap() == was && steps(&p.s) == n, "and arrowed sideways");
++}
++
++#[test]
++fn a_drag_past_the_page_goes_into_the_section_at_its_edge() {
++    let mut p = locked();
++    let y = bounds(&p.s, p.second).center().y;
++    let from = at(&p.s, p.photo);
++    drag(&mut p.s, from, Point::new(2000.0, y));
++    assert_eq!(p.s.doc().unwrap().node(p.photo).unwrap().parent, Some(p.second), "beside the page, level with the second section");
++    assert!(inside(bounds(&p.s, p.page), bounds(&p.s, p.photo)));
++}
++
++#[test]
++fn layers_dragged_together_keep_their_places_at_the_edge() {
++    let mut p = locked();
++    p.s.execute("select.set", &json!({"ids": [p.title]})).unwrap();
++    p.s.execute("transform.nudge", &json!({"dx": 0.3, "dy": 0})).unwrap();
++    let body = p.s.doc().unwrap().node(p.card).unwrap().children.iter().copied().find(|c| *c != p.title).unwrap();
++    p.s.execute("select.set", &json!({"ids": [p.title, body]})).unwrap();
++    let gap = bounds(&p.s, body).x0 - bounds(&p.s, p.title).x0;
++    let from = at(&p.s, body);
++    drag(&mut p.s, from, Point::new(-700.0, from.y));
++    assert!((bounds(&p.s, body).x0 - bounds(&p.s, p.title).x0 - gap).abs() < 0.001);
++    assert!(inside(bounds(&p.s, p.page), bounds(&p.s, p.title)) && inside(bounds(&p.s, p.page), bounds(&p.s, body)));
++}
++
++fn painted_after(s: &Session, root: NodeId, later: NodeId, earlier: NodeId) -> bool {
++    let order = s.doc().unwrap().subtree(root);
++    order.iter().position(|i| *i == later) > order.iter().position(|i| *i == earlier)
++}
++
++#[test]
++fn a_moved_layer_comes_above_what_it_is_put_on() {
++    let mut p = locked();
++    let (before, was) = (boxes(&p.s, p.page), p.s.doc().unwrap().clone());
++    let from = at(&p.s, p.title);
++    let onto = at(&p.s, p.photo);
++    drag(&mut p.s, from, onto);
++    assert!(painted_after(&p.s, p.page, p.title, p.photo), "the text lies on the picture");
++    others_stayed(&before, &boxes(&p.s, p.page), &[p.title]);
++    p.s.undo().unwrap();
++    assert!(*p.s.doc().unwrap() == was);
++}
++
++#[test]
++fn a_design_that_already_overlaps_keeps_its_order() {
++    let mut p = locked();
++    // A label over the picture, as the templates number their photos.
++    p.s.execute("select.set", &json!({"ids": [p.title]})).unwrap();
++    let onto = at(&p.s, p.photo);
++    let from = at(&p.s, p.title);
++    drag(&mut p.s, from, onto);
++    p.s.execute("select.set", &json!({"ids": [p.photo]})).unwrap();
++    p.s.execute("transform.nudge", &json!({"dx": 1, "dy": 0})).unwrap();
++    assert!(painted_after(&p.s, p.page, p.title, p.photo), "the label stays on top");
++}
++
++#[test]
++fn a_rounded_card_gives_up_its_clip_or_what_is_dragged_out_of_it() {
++    // Nothing in the corners: the clip comes off and the text stays in its card.
++    let mut p = locked();
++    p.s.execute("node.set", &json!({"ids": [p.card], "props": {"clip": true, "cornerRadius": 12}})).unwrap();
++    p.s.execute("node.set", &json!({"ids": [p.title], "props": {"width": 80}})).unwrap();
++    let from = at(&p.s, p.title);
++    drag(&mut p.s, from, from + figcraft_geom::Vec2::new(225.0, 0.0));
++    let doc = p.s.doc().unwrap();
++    assert!(!doc.node(p.card).unwrap().clip && doc.node(p.title).unwrap().parent == Some(p.card));
++
++    // A picture in its corners: the card keeps its rounded clip and the text leaves it.
++    let mut p = locked();
++    p.s.execute("node.set", &json!({"ids": [p.card], "props": {"clip": true, "cornerRadius": 12, "padding": 0}})).unwrap();
++    p.s.execute("node.set", &json!({"ids": [p.title], "props": {"width": 80}})).unwrap();
++    // The second text sits in the bottom corner.
++    let was = p.s.doc().unwrap().clone();
++    let from = at(&p.s, p.title);
++    // Past the card's side while the pointer is still over the card.
++    let to = from + figcraft_geom::Vec2::new(250.0, 0.0);
++    moves(&mut p.s, from, to, false);
++    let title_parent = p.s.doc().unwrap().node(p.title).unwrap().parent;
++    assert!(title_parent != Some(p.card), "already while dragging");
++    send(&mut p.s, PointerKind::Up, to);
++    assert!(p.s.doc().unwrap().node(p.card).unwrap().clip);
++    p.s.undo().unwrap();
++    assert!(*p.s.doc().unwrap() == was);
++}
++
++#[test]
++fn a_freed_page_stacks_up_to_a_tablets_width() {
++    let mut p = locked();
++    let plain = p.s.execute("file.exportSiteHtml", &json!({"id": p.page})).unwrap();
++    assert!(!plain["html"].as_str().unwrap().contains("1199px"));
++    let from = at(&p.s, p.title);
++    drag(&mut p.s, from, from + figcraft_geom::Vec2::new(30.0, 25.0));
++    let out = p.s.execute("file.exportSiteHtml", &json!({"id": p.page})).unwrap();
++    let html = out["html"].as_str().unwrap();
++    assert!(html.contains("@media (max-width: 1199px)") && !html.contains("max-width: 600px)"));
++}
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index ee6ab2b..6828c6a 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -57,6 +57,7 @@ pub use canvas::arc_handles;
+ pub use canvas::booleans;
+ pub use canvas::distance;
+ pub use canvas::drop;
++pub use canvas::free;
+ pub use canvas::guides;
+ pub use canvas::image_hit;
+ pub use canvas::rotation_origin;
+@@ -165,6 +166,9 @@ pub struct Session {
+     pub page_lock: bool,
+     /// Set while the control channel runs a command: the host that owns the page may replace its frame.
+     pub page_lock_exempt: bool,
++    /// Simple mode: dragging, arrowing or resizing a layer inside a section takes its parent's
++    /// auto layout off and places it freely ([`canvas::free`]).
++    pub free_place: bool,
+     /// Command log (id + params) for actions/automation. File imports that carry the file bytes
+     /// (`file.import` with `data`) are not logged, so the log never holds a copy of a pasted file.
+     pub journal: Vec<(String, Value)>,
+@@ -516,6 +520,8 @@ mod finite_geometry_tests;
+ #[cfg(test)]
+ mod frame_guides_tests;
+ #[cfg(test)]
++mod free_place_tests;
++#[cfg(test)]
+ mod frame_label_tests;
+ #[cfg(test)]
+ mod frame_tests;
+diff --git a/crates/engine/src/session.rs b/crates/engine/src/session.rs
+index ecad611..c47d89c 100644
+--- a/crates/engine/src/session.rs
++++ b/crates/engine/src/session.rs
+@@ -14,5 +14,5 @@ mod exec;
+ pub(crate) use exec::finite_check_candidates;
+ pub(crate) use exec::repeat_refusal;
+ mod new;
+-mod page_lock;
++pub(crate) mod page_lock;
+ pub(crate) mod undo;
+diff --git a/crates/engine/src/session/exec.rs b/crates/engine/src/session/exec.rs
+index 942f93e..b78a9cd 100644
+--- a/crates/engine/src/session/exec.rs
++++ b/crates/engine/src/session/exec.rs
+@@ -342,6 +342,8 @@ impl Session {
+             .and_then(|v| self.check_preview(id, &before).map(|()| v))
+             .and_then(|v| self.check_live_access(id, &before).map(|()| v))
+             .and_then(|v| self.check_finite_geometry(id, &before).map(|()| v))
++            // Before the lock looks: what the command left outside the page goes back in.
++            .and_then(|v| guard::run(id, || self.contain_command(id, &before).map(|()| v)))
+             .and_then(|v| self.check_page_lock(id, &before).map(|()| v))
+             // Normalising is part of the command: a panic in it rolls the edit back too (#1085).
+             .and_then(|mut v| {
+diff --git a/crates/engine/src/session/new.rs b/crates/engine/src/session/new.rs
+index 0feaf59..f79da8e 100644
+--- a/crates/engine/src/session/new.rs
++++ b/crates/engine/src/session/new.rs
+@@ -25,6 +25,7 @@ impl Session {
+             ui_dark: None,
+             page_lock: false,
+             page_lock_exempt: false,
++            free_place: false,
+             journal: Vec::new(),
+             group_depth: 0,
+             exec_depth: 0,
+diff --git a/crates/engine/src/session/page_lock.rs b/crates/engine/src/session/page_lock.rs
+index 91cad44..1ae86f6 100644
+--- a/crates/engine/src/session/page_lock.rs
++++ b/crates/engine/src/session/page_lock.rs
+@@ -1,15 +1,22 @@
+ //! The page lock (simple mode, `?simple` in the web build): the page keeps the top-level frames it
+ //! has. The editor's edits may not add one (the frame tool, paste, duplicate), delete one or move
+-//! one; the frames and layers inside them are unchanged. The control channel (`window.figcraft`)
++//! one; the frames and layers inside them are unchanged, except that what an edit moves, resizes or
++//! adds stays inside the page ([`contain`]). The control channel (`window.figcraft`)
+ //! is not limited: its host owns the page and may replace it ([`Session::page_lock_exempt`]).
+ //! Off (`page_lock` false), nothing is refused.
+ 
++mod contain;
++#[cfg(test)]
++mod contain_tests;
++
+ use std::sync::Arc;
+ 
+ use figcraft_doc::{Document, NodeId};
+ 
++pub(crate) use contain::Phase;
++
+ use super::exec::REINSTATES;
+-use crate::{Result, Session, bad};
++use crate::{Result, Session, bad, normalize};
+ 
+ /// The top-level frames of every page of `doc`, in page order.
+ fn top_frames(doc: &Document) -> Vec<NodeId> {
+@@ -33,7 +40,100 @@ fn refuse_page_changes(id: &str, before: &Document, after: &Document) -> Result<
+     Ok(())
+ }
+ 
++/// Pulls what the edit from `before` to `doc` left outside the page back in ([`contain`]), and
++/// settles the layout again after it.
++pub(crate) fn settle_inside(doc: &mut Document, before: &Document, phase: Phase<'_>) {
++    // A second pass for what the layout moved once the first had narrowed something.
++    for _ in 0..2 {
++        if !contain::contain(doc, before, phase) {
++            break;
++        }
++        normalize(doc, before);
++    }
++}
++
+ impl Session {
++    /// Whether the page lock holds edits now.
++    pub(crate) fn holds_page(&self) -> bool {
++        self.page_lock && !self.page_lock_exempt
++    }
++
++    /// The page frame under `p` while the page lock holds.
++    pub(crate) fn page_holding(&self, p: figcraft_geom::Point) -> Option<figcraft_geom::Rect> {
++        let ds = self.ds().ok().filter(|_| self.holds_page())?;
++        ds.doc.top_frames(ds.page).into_iter().filter_map(|f| ds.doc.world_bounds(f)).find(|r| r.contains(p))
++    }
++
++    /// [`settle_inside`] for the command `id` that changed the document `before`.
++    pub(crate) fn contain_command(&mut self, id: &str, before: &Option<(Arc<Document>, Vec<NodeId>, NodeId, u64)>) -> Result<()> {
++        let Some((bdoc, _, _, uid)) = before else { return Ok(()) };
++        if !self.holds_page() || REINSTATES.contains(&id) || matches!(id, "file.save" | "file.saveAs" | "version.exitPreview") {
++            return Ok(());
++        }
++        let free = self.free_place;
++        let Some(ds) = self.docs.iter_mut().find(|d| d.uid == *uid) else { return Ok(()) };
++        if Arc::ptr_eq(&ds.doc, bdoc) {
++            return Ok(());
++        }
++        // Text and layout settle first: they decide how big things are.
++        normalize(ds.doc_mut(), bdoc);
++        settle_inside(ds.doc_mut(), bdoc, Phase::Command(id));
++        if free {
++            crate::free::free_adopted(ds.doc_mut(), bdoc)?;
++        }
++        // Pushing against the edge is no edit, so no empty undo step.
++        if *ds.doc == **bdoc || (free && crate::free::only_freed(&ds.doc, bdoc)) {
++            ds.doc = bdoc.clone();
++        }
++        Ok(())
++    }
++
++    /// Holds the open gesture's document inside the page, for edits that write to it directly
++    /// (the text tool, typing, a drag's drop).
++    pub(crate) fn contain_gesture(&mut self, phase: Phase<'_>) {
++        if !self.holds_page() {
++            return;
++        }
++        let free = self.free_place;
++        let Ok(ds) = self.ds_mut() else { return };
++        let Some(start) = ds.interaction.as_ref().map(|it| it.doc.clone()) else { return };
++        if Arc::ptr_eq(&ds.doc, &start) {
++            return;
++        }
++        let was = ds.doc.clone();
++        settle_inside(ds.doc_mut(), &start, phase);
++        if free && phase == Phase::Commit && crate::free::free_adopted(ds.doc_mut(), &start).is_err() {
++            log::warn!("section not freed for a new layer");
++        }
++        if *ds.doc == *was {
++            ds.doc = was;
++        } else {
++            ds.clean_selection();
++            ds.revision += 1;
++        }
++    }
++
++    /// A drag that only moved the selection says by how far ([`Interaction::moved_by`], which the
++    /// canvas draws the dragged layers from): put right after the page stopped one of them.
++    ///
++    /// [`Interaction::moved_by`]: crate::doc_state::Interaction::moved_by
++    pub(crate) fn settle_moved_by(&mut self) {
++        if !self.holds_page() {
++            return;
++        }
++        let Ok(ds) = self.ds_mut() else { return };
++        let Some(it) = ds.interaction.as_mut() else { return };
++        if it.moved_by.is_none() {
++            return;
++        }
++        let offset = |id: &NodeId| {
++            let (a, b) = (it.doc.world_transform(*id).as_coeffs(), ds.doc.world_transform(*id).as_coeffs());
++            (b[4] - a[4], b[5] - a[5])
++        };
++        let mut offsets = ds.selection.iter().map(offset);
++        it.moved_by = offsets.next().filter(|first| offsets.all(|d| (d.0 - first.0).abs() < 1e-9 && (d.1 - first.1).abs() < 1e-9));
++    }
++
+     /// The page lock ([`Session::page_lock`]): refuses an edit of the open file that adds, deletes
+     /// or moves one of its top-level frames (it is rolled back). Undo, redo and the versions put
+     /// back a state the document had, so they are not refused.
+diff --git a/crates/engine/src/session/page_lock/contain.rs b/crates/engine/src/session/page_lock/contain.rs
+new file mode 100644
+index 0000000..3c63d55
+--- /dev/null
++++ b/crates/engine/src/session/page_lock/contain.rs
+@@ -0,0 +1,575 @@
++//! Keeping layers inside the page while the page lock is on: what an edit moved, resized, turned or
++//! added is pulled back to the page frame's edges, never refused. A layer that already stuck out
++//! (a template's decoration) may stay as far out as it was, but goes no further. The page frame
++//! itself keeps its place and size (a hugging one still grows with its content), and a new layer
++//! left outside every page frame goes into the section under it.
++
++use std::collections::{BTreeMap, HashSet};
++
++use figcraft_color::PaintKind;
++use figcraft_doc::{Document, NodeId, NodeKind, Sizing, TextAutoResize};
++use figcraft_geom::Rect;
++
++use crate::cmd::arrange::move_world;
++use crate::cmd::props::resize_node;
++use crate::normalize;
++
++/// Page units a box may differ by and still count as the same.
++const EPS: f64 = 1e-6;
++/// The narrowest a text box is squeezed to at the page's edge before it moves in instead.
++const MIN_TEXT_WIDTH: f64 = 120.0;
++
++/// How the edit was made.
++#[derive(Clone, Copy, PartialEq, Eq)]
++pub(crate) enum Phase<'a> {
++    /// A command: new layers left outside the page frames go into them.
++    Command(&'a str),
++    /// A gesture's live preview: layers stay where they are in the tree until it is let go.
++    Preview { clip_new: bool },
++    /// The end of a gesture.
++    Commit,
++}
++
++/// One layer the edit moved, resized or added.
++struct Item {
++    id: NodeId,
++    page_frame: NodeId,
++    new: bool,
++}
++
++/// The page frames of `before` that `doc` still has, with their page.
++fn page_frames(doc: &Document, before: &Document) -> Vec<(NodeId, NodeId)> {
++    super::top_frames(before).into_iter().filter_map(|f| Some((doc.page_of(f)?, f))).collect()
++}
++
++fn world_box(doc: &Document, id: NodeId) -> Option<Rect> {
++    doc.world_bounds(id)
++}
++
++fn same_linear(a: &[f64; 6], b: &[f64; 6]) -> bool {
++    (0..4).all(|i| (a[i] - b[i]).abs() < EPS)
++}
++
++fn same(a: f64, b: f64) -> bool {
++    (a - b).abs() < EPS
++}
++
++/// Puts the page frames back to the size (and, for a gesture, the place) they had. A hugging frame's
++/// height is left to its content.
++fn keep_page_frames(doc: &mut Document, before: &Document, frames: &[(NodeId, NodeId)], place: bool) {
++    for (page, f) in frames {
++        // A box drawn around the whole page takes the page in: the page comes back out.
++        if doc.node(*f).is_some_and(|n| n.parent != Some(*page)) {
++            let world = doc.world_transform(*f);
++            if doc.reparent(*f, *page, Some(0)).is_err() || doc.set_world_transform(*f, world).is_err() {
++                log::warn!("page frame not put back on the page");
++            }
++        }
++        let (Some(n0), Some(n)) = (before.node(*f), doc.node(*f)) else { continue };
++        let (w0, h0, t0, sizing0) = (n0.width, n0.height, n0.transform, (n0.child_layout.sizing_h, n0.child_layout.sizing_v));
++        let (w, h, t, sizing) = (n.width, n.height, n.transform, (n.child_layout.sizing_h, n.child_layout.sizing_v));
++        let hugs = sizing0.1 == Sizing::Hug;
++        let size_changed = !same(w, w0) || (!hugs && !same(h, h0));
++        if sizing != sizing0
++            && let Some(n) = doc.node_mut(*f)
++        {
++            (n.child_layout.sizing_h, n.child_layout.sizing_v) = sizing0;
++        }
++        if size_changed {
++            // Children pinned to the far side go back with it.
++            if let Err(e) = resize_node(doc, *f, w0, if hugs { h } else { h0 }) {
++                log::warn!("page frame size not put back: {e}");
++            }
++        }
++        if place
++            && t != t0
++            && let Some(n) = doc.node_mut(*f)
++        {
++            n.transform = t0;
++        }
++    }
++}
++
++/// A hugging frame whose layer was dragged off the page keeps its size, so the page doesn't close
++/// up under the pointer (and the layer can go back where it was).
++fn keep_left_frames(doc: &mut Document, before: &Document, frames: &[(NodeId, NodeId)]) {
++    let mut left = Vec::new();
++    for (page, _) in frames {
++        let Some(p) = doc.node(*page) else { continue };
++        for c in &p.children {
++            if let Some(parent) = before.node(*c).and_then(|b| b.parent)
++                && parent != *page
++                && !frames.iter().any(|(_, f)| *f == parent)
++                && in_flow(before, *c)
++            {
++                left.push(parent);
++            }
++        }
++    }
++    for id in left {
++        let (Some(n0), Some(n)) = (before.node(id), doc.node(id)) else { continue };
++        let (w0, h0, w, h) = (n0.width, n0.height, n.width, n.height);
++        let hugs = (n.child_layout.sizing_h == Sizing::Hug, n.child_layout.sizing_v == Sizing::Hug);
++        let shrunk = (hugs.0 && w < w0 - EPS, hugs.1 && h < h0 - EPS);
++        if shrunk.0 || shrunk.1 {
++            set_size(doc, id, if shrunk.0 { w0 } else { w }, if shrunk.1 { h0 } else { h });
++        }
++    }
++}
++
++/// The page frame `id` belongs to: the one it is inside, else the nearest on its page.
++fn frame_of(doc: &Document, frames: &[(NodeId, NodeId)], id: NodeId) -> Option<NodeId> {
++    if let Some((_, f)) = frames.iter().find(|(_, f)| doc.is_ancestor(*f, id)) {
++        return Some(*f);
++    }
++    let page = doc.page_of(id)?;
++    let b = world_box(doc, id)?;
++    let (cx, cy) = (b.center().x, b.center().y);
++    let distance = |f: NodeId| world_box(doc, f).map_or(f64::MAX, |r| (cx - cx.clamp(r.x0, r.x1)).hypot(cy - cy.clamp(r.y0, r.y1)));
++    frames.iter().filter(|(p, _)| *p == page).map(|(_, f)| *f).min_by(|a, b| distance(*a).total_cmp(&distance(*b)))
++}
++
++/// Walks the layers under `id`, collecting the topmost ones the edit changed. `regrouped`: a group
++/// above was scaled, so a layer's own place says nothing about whether it moved.
++fn collect(doc: &Document, before: &Document, frames: &[(NodeId, NodeId)], id: NodeId, regrouped: bool, out: &mut Vec<Item>) {
++    let Some(n) = doc.node(id) else { return };
++    if frames.iter().any(|(_, f)| *f == id) {
++        for c in &n.children {
++            collect(doc, before, frames, *c, regrouped, out);
++        }
++        return;
++    }
++    let item = |new| frame_of(doc, frames, id).map(|page_frame| Item { id, page_frame, new });
++    let Some(b) = before.node(id) else {
++        // A new layer and all in it move as one.
++        out.extend(item(true));
++        return;
++    };
++    let resized = !same(n.width, b.width) || !same(n.height, b.height);
++    let local = resized || n.transform != b.transform || n.parent != b.parent;
++    let (w1, w0) = (doc.world_transform(id).as_coeffs(), before.world_transform(id).as_coeffs());
++    let moved = resized || !same_linear(&w1, &w0) || !same(w1[4], w0[4]) || !same(w1[5], w0[5]);
++    let instance = matches!(n.kind, NodeKind::Instance { .. });
++    let mut regroup = regrouped;
++    if moved && (local || regrouped) {
++        if matches!(n.kind, NodeKind::Group) && (resized || !same_linear(&w1, &w0)) {
++            // A group that was scaled or refitted: what changed in it is what counts.
++            regroup = true;
++        } else {
++            out.extend(item(false));
++            if !resized && same_linear(&w1, &w0) {
++                return;
++            }
++        }
++    }
++    if !instance {
++        for c in &n.children {
++            collect(doc, before, frames, *c, regroup, out);
++        }
++    }
++}
++
++/// Whether the layer is placed by its parent's auto layout.
++fn in_flow(doc: &Document, id: NodeId) -> bool {
++    let Some(n) = doc.node(id) else { return false };
++    !n.child_layout.absolute && n.parent.and_then(|p| doc.node(p)).is_some_and(|p| p.layout.is_some() && p.kind.is_frame_like())
++}
++
++/// The area `id` may take: its page frame, widened on each side by how far it already stuck out.
++fn allowed(doc: &Document, before: &Document, item: &Item) -> Option<Rect> {
++    let page = world_box(doc, item.page_frame)?;
++    let Some((b0, p0)) = (!item.new).then(|| world_box(before, item.id).zip(world_box(before, item.page_frame))).flatten() else {
++        return Some(page);
++    };
++    Some(Rect::new(
++        page.x0 - (p0.x0 - b0.x0).max(0.0),
++        page.y0 - (p0.y0 - b0.y0).max(0.0),
++        page.x1 + (b0.x1 - p0.x1).max(0.0),
++        page.y1 + (b0.y1 - p0.y1).max(0.0),
++    ))
++}
++
++/// Whether the layer's height follows its content, so growing past the bottom is not stopped.
++fn height_follows_content(doc: &Document, before: &Document, id: NodeId) -> bool {
++    let (Some(n), Some(b)) = (doc.node(id), before.node(id)) else { return false };
++    match &n.kind {
++        NodeKind::Text(t) => {
++            matches!(t.auto_resize, TextAutoResize::Height | TextAutoResize::WidthAndHeight) && (n.kind != b.kind || !same(n.width, b.width))
++        }
++        _ => n.layout.is_some() && n.child_layout.sizing_v == Sizing::Hug && !same(n.height, b.height),
++    }
++}
++
++/// How far to move `lo..hi` to be inside `a0..a1`; one too long starts at `a0`.
++fn pull(lo: f64, hi: f64, a0: f64, a1: f64) -> f64 {
++    if lo < a0 - EPS || hi - lo > a1 - a0 + EPS {
++        a0 - lo
++    } else if hi > a1 + EPS {
++        a1 - hi
++    } else {
++        0.0
++    }
++}
++
++/// The shift that brings box `b` inside `a`. Across only for a layer the layout places; `down`:
++/// whether the bottom edge stops it.
++fn shift_into(b: Rect, a: Rect, down: bool) -> (f64, f64) {
++    let dy = if down {
++        pull(b.y0, b.y1, a.y0, a.y1)
++    } else if b.y0 < a.y0 - EPS {
++        a.y0 - b.y0
++    } else {
++        0.0
++    };
++    (pull(b.x0, b.x1, a.x0, a.x1), dy)
++}
++
++fn move_by(doc: &mut Document, id: NodeId, (dx, dy): (f64, f64)) -> bool {
++    if same(dx, 0.0) && same(dy, 0.0) {
++        return false;
++    }
++    move_world(doc, id, dx, dy).is_ok()
++}
++
++/// Gives layer `id` the size `w` x `h`, fixed: text wraps to its width, a hugging or filling frame
++/// stops doing so.
++fn set_size(doc: &mut Document, id: NodeId, w: f64, h: f64) -> bool {
++    let Some(n) = doc.node(id) else { return false };
++    let (ow, oh) = (n.width, n.height);
++    let (narrower, shorter) = (!same(w, ow), !same(h, oh));
++    if !narrower && !shorter {
++        return false;
++    }
++    if let Some(n) = doc.node_mut(id) {
++        if narrower {
++            n.child_layout.sizing_h = Sizing::Fixed;
++        }
++        if shorter {
++            n.child_layout.sizing_v = Sizing::Fixed;
++        }
++        if let NodeKind::Text(t) = &mut n.kind
++            && narrower
++            && t.auto_resize == TextAutoResize::WidthAndHeight
++        {
++            t.auto_resize = TextAutoResize::Height;
++        }
++    }
++    if let Err(e) = resize_node(doc, id, w.max(1.0), if oh > 0.0 { h.max(1.0) } else { h }) {
++        log::warn!("layer not shrunk into the page: {e}");
++        return false;
++    }
++    true
++}
++
++/// Shrinks a layer too big for `a`: text and auto layout frames wrap to its width, everything else
++/// keeps its shape.
++fn shrink_to_fit(doc: &mut Document, id: NodeId, a: Rect, down: bool) -> bool {
++    let (Some(b), Some(n)) = (world_box(doc, id), doc.node(id)) else { return false };
++    let too_wide = b.width() > a.width() + EPS;
++    let too_tall = down && b.height() > a.height() + EPS;
++    if !too_wide && !too_tall {
++        return false;
++    }
++    let (w, h) = (n.width, n.height);
++    let image = n.fills.iter().any(|p| matches!(p.kind, PaintKind::Image(_)));
++    if matches!(n.kind, NodeKind::Text(_)) || (n.layout.is_some() && !image) {
++        return too_wide && set_size(doc, id, a.width(), h);
++    }
++    let kx = if too_wide { a.width() / b.width() } else { 1.0 };
++    let ky = if too_tall { a.height() / b.height() } else { 1.0 };
++    let k = kx.min(ky);
++    set_size(doc, id, w * k, h * k)
++}
++
++/// A resize that crossed an edge stops there: the side that crossed comes in, the other stays. A
++/// resize that kept the shape (a corner, the scale tool) keeps it. `false` when the box is not one
++/// that can be trimmed (turned, or wholly outside).
++fn trim(doc: &mut Document, before: &Document, item: &Item, a: Rect, down: bool) -> Option<bool> {
++    let (b, n) = (world_box(doc, item.id)?, doc.node(item.id)?);
++    let c = doc.world_transform(item.id).as_coeffs();
++    if !(same(c[1], 0.0) && same(c[2], 0.0)) {
++        return None;
++    }
++    let (w, h) = (n.width, n.height);
++    let text = matches!(n.kind, NodeKind::Text(_));
++    let span = |lo: f64, hi: f64, a0: f64, a1: f64| {
++        let (x, y) = (lo.max(a0), hi.min(a1));
++        (y - x >= if hi - lo >= 1.0 { 1.0 } else { 0.0 }).then_some((x, y))
++    };
++    let (mut x0, mut x1) = span(b.x0, b.x1, a.x0, a.x1)?;
++    let (mut y0, mut y1) = if down { span(b.y0, b.y1, a.y0, a.y1)? } else { (b.y0.max(a.y0), b.y0.max(a.y0) + b.height()) };
++    if same(x0, b.x0) && same(x1, b.x1) && same(y0, b.y0) && same(y1, b.y1) {
++        return Some(false);
++    }
++    // A text box squeezed into a sliver moves in instead.
++    if text && x1 - x0 < MIN_TEXT_WIDTH.min(b.width()) {
++        let wide = MIN_TEXT_WIDTH.min(b.width()).min(a.width());
++        x0 = x0.min(a.x1 - wide).max(a.x0);
++        x1 = x0 + wide;
++    }
++    let ratio = |r: Rect| r.width() / r.height();
++    let kept_shape = !text
++        && b.height() > EPS
++        && (item.new && matches!(doc.node(item.id), Some(n) if n.fills.iter().any(|p| matches!(p.kind, PaintKind::Image(_))))
++            || world_box(before, item.id).is_some_and(|b0| b0.height() > EPS && (ratio(b0) - ratio(b)).abs() < 1e-3 * ratio(b)));
++    if kept_shape {
++        let k = ((x1 - x0) / b.width()).min((y1 - y0) / b.height());
++        let (nw, nh) = (b.width() * k, b.height() * k);
++        // Held at the corner away from the edge that was crossed.
++        x0 = if b.x0 < a.x0 - EPS { x1 - nw } else { x0 };
++        y0 = if b.y0 < a.y0 - EPS { y1 - nh } else { y0 };
++        (x1, y1) = (x0 + nw, y0 + nh);
++    }
++    let kx = if b.width() > EPS { (x1 - x0) / b.width() } else { 1.0 };
++    let ky = if b.height() > EPS { (y1 - y0) / b.height() } else { 1.0 };
++    let mut changed = set_size(doc, item.id, w * kx, h * ky);
++    let now = world_box(doc, item.id)?;
++    changed |= move_by(doc, item.id, (x0 - now.x0, y0 - now.y0));
++    Some(changed)
++}
++
++/// How far the layers of the row or column `id` is in reach past the sides of the page, more than
++/// they did before.
++fn row_overshoot(doc: &Document, before: &Document, item: &Item) -> f64 {
++    let Some(parent) = doc.node(item.id).and_then(|n| n.parent).and_then(|p| doc.node(p)) else { return 0.0 };
++    parent
++        .children
++        .iter()
++        .filter(|c| in_flow(doc, **c))
++        .filter_map(|c| {
++            let sibling = Item { id: *c, page_frame: item.page_frame, new: !before.contains(*c) };
++            let (b, a) = (world_box(doc, *c)?, allowed(doc, before, &sibling)?);
++            Some((b.x1 - a.x1).max(a.x0 - b.x0))
++        })
++        .fold(0.0, f64::max)
++}
++
++/// A layer the layout places: the layout decides where it goes and the page grows with it, so only
++/// its width stops at the page's sides.
++fn contain_in_flow(doc: &mut Document, before: &Document, item: &Item, a: Rect) -> bool {
++    let id = item.id;
++    // Widened, new, or gone to another row (which may be narrower, or full).
++    let widened = item.new || before.node(id).zip(doc.node(id)).is_some_and(|(o, n)| !same(o.width, n.width) || o.parent != n.parent);
++    if !widened {
++        return false;
++    }
++    let (Some(b), Some(n)) = (world_box(doc, id), doc.node(id)) else { return false };
++    let (w, h) = (n.width, n.height);
++    if b.width() > a.width() + EPS {
++        return shrink_to_fit(doc, id, a, false);
++    }
++    let over = row_overshoot(doc, before, item);
++    if over <= EPS {
++        return false;
++    }
++    if item.new {
++        // A copy its row has no room for leaves the flow, over the others, inside the page.
++        if let Some(n) = doc.node_mut(id) {
++            n.child_layout.absolute = true;
++        }
++        let shift = shift_into(b, a, false);
++        move_by(doc, id, shift);
++        return true;
++    }
++    set_size(doc, id, (w - over).max(1.0), h)
++}
++
++/// Pulls one layer in that is not moved along with others.
++fn contain_one(doc: &mut Document, before: &Document, item: &Item, phase: Phase<'_>) -> bool {
++    let Some(a) = allowed(doc, before, item) else { return false };
++    let id = item.id;
++    let follows = height_follows_content(doc, before, id);
++    if in_flow(doc, id) {
++        return contain_in_flow(doc, before, item, a);
++    }
++    let resized = !item.new && before.node(id).zip(doc.node(id)).is_some_and(|(o, n)| !same(o.width, n.width) || !same(o.height, n.height));
++    let drawn = item.new && matches!(phase, Phase::Preview { clip_new: true });
++    if (resized || drawn)
++        && let Some(mut changed) = trim(doc, before, item, a, !follows)
++    {
++        // Content that grew past the page's end moves up: nothing hugs a layer outside the layout.
++        if follows && let Some(b) = world_box(doc, id).filter(|b| b.height() <= a.height()) {
++            changed |= move_by(doc, id, (0.0, pull(b.y0, b.y1, a.y0, a.y1)));
++        }
++        return changed;
++    }
++    let turned = !item.new && !same_linear(&doc.world_transform(id).as_coeffs(), &before.world_transform(id).as_coeffs());
++    // A moved layer is never shrunk.
++    let mut changed = (item.new || turned || resized) && shrink_to_fit(doc, id, a, !follows);
++    if let Some(b) = world_box(doc, id) {
++        changed |= move_by(doc, id, shift_into(b, a, !follows || b.height() <= a.height()));
++    }
++    changed
++}
++
++/// Which layers move together and so are pulled in by one shift: moved by the same offset, or new
++/// layers of one parent.
++fn together(doc: &Document, before: &Document, item: &Item) -> Option<(u64, u64, i64, i64)> {
++    if in_flow(doc, item.id) {
++        return None;
++    }
++    let n = doc.node(item.id)?;
++    if item.new {
++        return Some((item.page_frame.0, n.parent.map_or(0, |p| p.0), i64::MIN, i64::MIN));
++    }
++    let b = before.node(item.id)?;
++    let (w1, w0) = (doc.world_transform(item.id).as_coeffs(), before.world_transform(item.id).as_coeffs());
++    (same(n.width, b.width) && same(n.height, b.height) && same_linear(&w1, &w0))
++        .then(|| (item.page_frame.0, 0, ((w1[4] - w0[4]) * 1e4).round() as i64, ((w1[5] - w0[5]) * 1e4).round() as i64))
++}
++
++fn contain_items(doc: &mut Document, before: &Document, items: &[Item], phase: Phase<'_>) -> bool {
++    let mut changed = false;
++    let mut groups: BTreeMap<(u64, u64, i64, i64), Vec<&Item>> = BTreeMap::new();
++    for item in items {
++        match together(doc, before, item) {
++            Some(key) => groups.entry(key).or_default().push(item),
++            None => changed |= contain_one(doc, before, item, phase),
++        }
++    }
++    for group in groups.values() {
++        let [first, ..] = group.as_slice() else { continue };
++        if group.len() == 1 {
++            changed |= contain_one(doc, before, first, phase);
++            continue;
++        }
++        if first.new {
++            for item in group {
++                if let Some(a) = allowed(doc, before, item) {
++                    changed |= shrink_to_fit(doc, item.id, a, true);
++                }
++            }
++        }
++        // One shift for all: the largest any of them needs, so they keep their places to each other.
++        let shifts: Vec<(f64, f64)> = group.iter().filter_map(|i| Some(shift_into(world_box(doc, i.id)?, allowed(doc, before, i)?, true))).collect();
++        let most = |v: Vec<f64>| {
++            let up = v.iter().copied().fold(0.0, f64::max);
++            if up > 0.0 { up } else { v.iter().copied().fold(0.0, f64::min) }
++        };
++        let shift = (most(shifts.iter().map(|s| s.0).collect()), most(shifts.iter().map(|s| s.1).collect()));
++        for item in group {
++            changed |= move_by(doc, item.id, shift);
++        }
++        // A spread wider than the page: each on its own after all.
++        for item in group {
++            changed |= contain_one(doc, before, item, phase);
++        }
++    }
++    changed
++}
++
++/// The section of page frame `frame` a layer at `b` goes into: the one holding its centre, else the
++/// nearest; the frame itself when it has none.
++fn section_for(doc: &Document, frame: NodeId, moving: NodeId, b: Rect) -> NodeId {
++    let c = b.center();
++    let Some(f) = doc.node(frame) else { return frame };
++    let distance = |r: Rect| (c.x - c.x.clamp(r.x0, r.x1)).hypot(c.y - c.y.clamp(r.y0, r.y1));
++    f.children
++        .iter()
++        .filter(|s| **s != moving)
++        .filter_map(|s| doc.node(*s))
++        .filter(|s| s.visible && !s.locked && matches!(s.kind, NodeKind::Frame))
++        .filter_map(|s| Some((s.id, distance(world_box(doc, s.id)?))))
++        .min_by(|a, b| a.1.total_cmp(&b.1))
++        .map_or(frame, |(s, _)| s)
++}
++
++/// Puts layers left outside every page frame (drawn, pasted or dropped beside the page) into one.
++fn adopt(doc: &mut Document, before: &Document, frames: &[(NodeId, NodeId)], phase: Phase<'_>) -> bool {
++    let mut outside = Vec::new();
++    for (page, _) in frames {
++        let Some(p) = doc.node(*page) else { continue };
++        for c in &p.children {
++            if frames.iter().any(|(_, f)| f == c) || outside.contains(c) {
++                continue;
++            }
++            // One that already was beside the page stays there.
++            if before.node(*c).is_some_and(|b| b.parent == Some(*page)) {
++                continue;
++            }
++            outside.push(*c);
++        }
++    }
++    let mut changed = false;
++    for id in outside {
++        let (Some(n), Some(frame)) = (doc.node(id), frame_of(doc, frames, id)) else { continue };
++        let Some(page_box) = world_box(doc, frame) else { continue };
++        if matches!(n.kind, NodeKind::Frame) && before.node(id).is_none() {
++            let copy = frames
++                .iter()
++                .filter_map(|(_, f)| before.node(*f))
++                .any(|p| p.name == n.name && same(p.width, n.width) && (p.height - n.height).abs() < 1.0);
++            // A second page is refused: a command by the lock, a drag by taking the copy away.
++            if copy && !matches!(phase, Phase::Command(_)) {
++                changed |= doc.remove(id).is_ok();
++                continue;
++            }
++            if copy || phase == Phase::Command("node.create") {
++                continue;
++            }
++        }
++        if matches!(n.kind, NodeKind::Section { .. } | NodeKind::Slice) {
++            continue;
++        }
++        let Some(b) = world_box(doc, id) else { continue };
++        let section = section_for(doc, frame, id, b);
++        let world = doc.world_transform(id);
++        if doc.reparent(id, section, None).is_err() || doc.set_world_transform(id, world).is_err() {
++            continue;
++        }
++        changed = true;
++        // In a section with auto layout it keeps its place rather than joining the flow.
++        if doc.node(section).is_some_and(|s| s.layout.is_some())
++            && let Some(n) = doc.node_mut(id)
++        {
++            n.child_layout.absolute = true;
++        }
++        // Into the section where it fits, so a clipping one doesn't hide it.
++        if let Some(s) = world_box(doc, section)
++            && let Some(b) = world_box(doc, id)
++        {
++            let into = s.intersect(page_box);
++            let x = if b.width() <= into.width() { pull(b.x0, b.x1, into.x0, into.x1) } else { 0.0 };
++            let y = if b.height() <= into.height() { pull(b.y0, b.y1, into.y0, into.y1) } else { 0.0 };
++            move_by(doc, id, (x, y));
++        }
++    }
++    changed
++}
++
++/// Pulls back inside the page what the edit from `before` to `doc` moved, resized or added.
++/// Returns whether it changed `doc`.
++pub(crate) fn contain(doc: &mut Document, before: &Document, phase: Phase<'_>) -> bool {
++    let frames = page_frames(doc, before);
++    if frames.is_empty() {
++        return false;
++    }
++    let was: HashSet<NodeId> = frames.iter().map(|(_, f)| *f).collect();
++    let start = doc.clone();
++    keep_page_frames(doc, before, &frames, !matches!(phase, Phase::Command(_)));
++    keep_left_frames(doc, before, &frames);
++    let mut changed = *doc != start;
++    if changed {
++        // The page settles its height before anything is held to it.
++        normalize(doc, before);
++    }
++    let adopts = !matches!(phase, Phase::Preview { .. });
++    if adopts {
++        // Into the page first, then pulled in as part of it.
++        changed |= adopt(doc, before, &frames, phase);
++    }
++    let pages: HashSet<NodeId> = frames.iter().map(|(p, _)| *p).collect();
++    let mut items = Vec::new();
++    for page in pages {
++        let Some(p) = doc.node(page) else { continue };
++        for c in &p.children {
++            // A new top frame is left for the lock to refuse.
++            let refused = !was.contains(c) && !before.contains(*c) && adopts && doc.node(*c).is_some_and(|n| matches!(n.kind, NodeKind::Frame));
++            if !refused {
++                collect(doc, before, &frames, *c, false, &mut items);
++            }
++        }
++    }
++    changed |= contain_items(doc, before, &items, phase);
++    changed
++}
+diff --git a/crates/engine/src/session/page_lock/contain_tests.rs b/crates/engine/src/session/page_lock/contain_tests.rs
+new file mode 100644
+index 0000000..99a5d82
+--- /dev/null
++++ b/crates/engine/src/session/page_lock/contain_tests.rs
+@@ -0,0 +1,459 @@
++//! Nothing leaves the page: each way of moving, resizing or adding a layer stops at its edges.
++
++use base64::Engine as _;
++use figcraft_doc::{NodeId, NodeKind};
++use figcraft_geom::Rect;
++use serde_json::{Value, json};
++
++use crate::Session;
++use crate::params::id_of;
++use crate::tools::{PointerEvent, PointerKind, ToolId};
++
++const PAGE: Rect = Rect::new(0.0, 0.0, 1000.0, 800.0);
++
++fn id(v: Value) -> NodeId {
++    id_of(&v["id"]).unwrap()
++}
++
++fn rect(s: &mut Session, parent: NodeId, (x, y, w, h): (f64, f64, f64, f64)) -> NodeId {
++    id(s.execute("shape.rectangle", &json!({"x": x, "y": y, "width": w, "height": h, "parent": parent})).unwrap())
++}
++
++/// A locked session with a 1000×800 page frame holding one rectangle.
++fn page() -> (Session, NodeId, NodeId) {
++    let mut s = Session::new();
++    let page = id(s.execute("frame.create", &json!({"name": "Page", "x": 0, "y": 0, "width": 1000, "height": 800})).unwrap());
++    let r = rect(&mut s, page, (100.0, 100.0, 200.0, 100.0));
++    s.execute("select.none", &json!({})).unwrap();
++    s.page_lock = true;
++    (s, page, r)
++}
++
++fn bounds(s: &Session, i: NodeId) -> Rect {
++    s.doc().unwrap().world_bounds(i).unwrap()
++}
++
++#[track_caller]
++fn inside(s: &Session, i: NodeId) {
++    let b = bounds(s, i);
++    assert!(b.x0 >= -1e-6 && b.y0 >= -1e-6 && b.x1 <= PAGE.x1 + 1e-6 && b.y1 <= PAGE.y1 + 1e-6, "outside the page: {b:?}");
++}
++
++/// Whether text can be measured here: without any font, the text tests have nothing to check.
++fn fonts() -> bool {
++    figcraft_text::scan_system_fonts();
++    let mut s = Session::new();
++    let t = id(s.execute("text.create", &json!({"text": "글이 있는 한 줄"})).unwrap());
++    bounds(&s, t).width() > 20.0
++}
++
++fn selected(s: &Session) -> NodeId {
++    s.selection()[0]
++}
++
++fn event(s: &mut Session, kind: PointerKind, (x, y): (f64, f64), alt: bool) {
++    s.pointer(&PointerEvent { alt, cmd: true, ..PointerEvent::at(kind, x, y, 1.0) }).unwrap();
++}
++
++/// Drags from `from` to `to`, looking at the selection half way there too.
++#[track_caller]
++fn drag(s: &mut Session, from: (f64, f64), to: (f64, f64), alt: bool) {
++    event(s, PointerKind::Down, from, alt);
++    event(s, PointerKind::Move, to, alt);
++    for i in s.selection() {
++        inside(s, i);
++    }
++    event(s, PointerKind::Up, to, alt);
++}
++
++fn undo_restores(s: &mut Session, before: &figcraft_doc::Document) {
++    s.execute("edit.undo", &json!({})).unwrap();
++    assert!(s.doc().unwrap() == before, "one undo puts the page back");
++}
++
++#[test]
++fn a_drag_stops_at_every_side_and_undoes_in_one_step() {
++    for to in [(2000.0, 150.0), (-900.0, 150.0), (200.0, 3000.0), (200.0, -900.0)] {
++        let (mut s, page, r) = page();
++        s.execute("select.set", &json!({"ids": [r]})).unwrap();
++        let before = s.doc().unwrap().clone();
++        drag(&mut s, (200.0, 150.0), to, false);
++        inside(&s, r);
++        assert_ne!(bounds(&s, r), Rect::new(100.0, 100.0, 300.0, 200.0), "it moved to the edge: {to:?}");
++        assert!(s.doc().unwrap().is_ancestor(page, r), "still on the page");
++        assert_eq!(bounds(&s, r).size(), figcraft_geom::Size::new(200.0, 100.0), "moved, not squeezed");
++        undo_restores(&mut s, &before);
++    }
++}
++
++#[test]
++fn layers_dragged_together_keep_their_places_to_each_other() {
++    let (mut s, page, a) = page();
++    s.page_lock = false;
++    let b = rect(&mut s, page, (400.0, 100.0, 100.0, 100.0));
++    s.page_lock = true;
++    s.execute("select.set", &json!({"ids": [a, b]})).unwrap();
++    drag(&mut s, (200.0, 150.0), (2000.0, 150.0), false);
++    assert_eq!(bounds(&s, b).x1, 1000.0);
++    assert_eq!(bounds(&s, b).x0 - bounds(&s, a).x0, 300.0);
++}
++
++#[test]
++fn an_alt_drag_copy_stops_at_the_edge() {
++    let (mut s, _, r) = page();
++    let before = s.doc().unwrap().clone();
++    drag(&mut s, (200.0, 150.0), (2000.0, 2000.0), true);
++    let copy = selected(&s);
++    assert_ne!(copy, r);
++    inside(&s, copy);
++    assert_eq!(bounds(&s, r), Rect::new(100.0, 100.0, 300.0, 200.0));
++    undo_restores(&mut s, &before);
++}
++
++#[test]
++fn a_resize_handle_stops_at_the_edge() {
++    let (mut s, _, r) = page();
++    let before = s.doc().unwrap().clone();
++    s.execute("select.set", &json!({"ids": [r]})).unwrap();
++    drag(&mut s, (300.0, 200.0), (1700.0, 1500.0), false);
++    assert_eq!(bounds(&s, r), Rect::new(100.0, 100.0, 1000.0, 800.0));
++    undo_restores(&mut s, &before);
++}
++
++#[test]
++fn numbers_typed_in_the_panel_stop_at_the_edge() {
++    let (mut s, _, r) = page();
++    for props in [json!({"x": 5000}), json!({"y": -300}), json!({"width": 5000}), json!({"height": 5000}), json!({"rotation": 90})] {
++        s.execute("node.set", &json!({"id": r, "props": props})).unwrap();
++        inside(&s, r);
++    }
++}
++
++#[test]
++fn turning_by_a_command_stays_on_the_page() {
++    let (mut s, page, _) = page();
++    let top = rect(&mut s, page, (100.0, 0.0, 200.0, 100.0));
++    let before = s.doc().unwrap().clone();
++    s.execute("node.set", &json!({"id": top, "props": {"rotation": 90}})).unwrap();
++    inside(&s, top);
++    undo_restores(&mut s, &before);
++}
++
++#[test]
++fn arrow_keys_stop_at_the_edge_without_an_empty_undo_step() {
++    let (mut s, _, r) = page();
++    let before = s.doc().unwrap().clone();
++    s.execute("select.set", &json!({"ids": [r]})).unwrap();
++    for _ in 0..40 {
++        s.execute("transform.nudge", &json!({"dx": -1, "dy": 0, "big": true})).unwrap();
++        inside(&s, r);
++    }
++    assert_eq!(bounds(&s, r).x0, 0.0);
++    let steps = s.undo_labels(100).len();
++    s.execute("transform.nudge", &json!({"dx": -1, "dy": 0})).unwrap();
++    assert_eq!(s.undo_labels(100).len(), steps, "a key pressed against the edge is no step");
++    for _ in 0..steps - before_steps() {
++        s.execute("edit.undo", &json!({})).unwrap();
++    }
++    assert_eq!(bounds(&s, r), before.world_bounds(r).unwrap());
++}
++
++/// The steps `page` itself leaves in the history.
++fn before_steps() -> usize {
++    page().0.undo_labels(100).len()
++}
++
++#[test]
++fn a_paste_far_from_the_page_lands_on_it() {
++    let (mut s, page, r) = page();
++    s.execute("select.set", &json!({"ids": [r]})).unwrap();
++    s.execute("edit.copy", &json!({})).unwrap();
++    s.execute("select.none", &json!({})).unwrap();
++    s.execute("view.set", &json!({"cx": 9000, "cy": 9000})).unwrap();
++    let before = s.doc().unwrap().clone();
++    s.execute("edit.paste", &json!({})).unwrap();
++    let copy = selected(&s);
++    assert_ne!(copy, r);
++    inside(&s, copy);
++    assert!(s.doc().unwrap().is_ancestor(page, copy), "into the page frame");
++    undo_restores(&mut s, &before);
++}
++
++#[test]
++fn a_duplicate_at_the_edge_stays_on_the_page() {
++    let (mut s, page, _) = page();
++    let edge = rect(&mut s, page, (800.0, 700.0, 200.0, 100.0));
++    s.execute("select.set", &json!({"ids": [edge]})).unwrap();
++    let before = s.doc().unwrap().clone();
++    s.execute("edit.duplicate", &json!({})).unwrap();
++    inside(&s, selected(&s));
++    undo_restores(&mut s, &before);
++    s.execute("select.set", &json!({"ids": [edge]})).unwrap();
++    for _ in 0..3 {
++        s.execute("edit.duplicate", &json!({})).unwrap();
++        inside(&s, selected(&s));
++    }
++}
++
++#[test]
++fn a_copy_its_row_has_no_room_for_stays_on_the_page() {
++    let (mut s, page, r) = page();
++    s.page_lock = false;
++    s.execute("edit.delete", &json!({"ids": [r]})).unwrap();
++    let row = id(s.execute("frame.create", &json!({"x": 0, "y": 0, "width": 1000, "height": 200, "parent": page})).unwrap());
++    let cards: Vec<NodeId> = (0..3).map(|i| rect(&mut s, row, (f64::from(i) * 320.0, 0.0, 300.0, 200.0))).collect();
++    s.execute("layout.add", &json!({"ids": [row]})).unwrap();
++    s.execute("node.set", &json!({"id": row, "props": {"layoutMode": "horizontal", "gap": 20, "padding": 0, "sizingH": "fixed", "width": 1000}}))
++        .unwrap();
++    s.page_lock = true;
++    s.execute("select.set", &json!({"ids": [cards[0]]})).unwrap();
++    s.execute("edit.duplicate", &json!({})).unwrap();
++    for i in s.doc().unwrap().node(row).unwrap().children.clone() {
++        inside(&s, i);
++    }
++}
++
++#[test]
++fn drawing_past_the_edge_stops_there() {
++    let (mut s, page, _) = page();
++    for tool in [ToolId::Rectangle, ToolId::Ellipse, ToolId::Frame, ToolId::Line] {
++        s.set_tool(tool);
++        let before = s.doc().unwrap().clone();
++        drag(&mut s, (900.0, 700.0), (1500.0, 1200.0), false);
++        let new = selected(&s);
++        inside(&s, new);
++        assert!(s.doc().unwrap().is_ancestor(page, new));
++        assert!(bounds(&s, new).x0 >= 899.0, "{tool:?} starts where the drag did: {:?}", bounds(&s, new));
++        undo_restores(&mut s, &before);
++    }
++}
++
++#[test]
++fn drawing_beside_the_page_lands_on_it() {
++    for tool in [ToolId::Rectangle, ToolId::Frame, ToolId::Text] {
++        let (mut s, page, _) = page();
++        s.set_tool(tool);
++        event(&mut s, PointerKind::Down, (1500.0, 100.0), false);
++        event(&mut s, PointerKind::Move, (1700.0, 300.0), false);
++        event(&mut s, PointerKind::Up, (1700.0, 300.0), false);
++        let new = selected(&s);
++        if tool == ToolId::Text {
++            s.execute("text.edit.insert", &json!({"text": "안녕하세요"})).unwrap();
++            s.execute("text.edit.end", &json!({})).unwrap();
++        }
++        inside(&s, new);
++        assert!(s.doc().unwrap().is_ancestor(page, new), "{tool:?} went into the page frame");
++        assert_eq!(s.doc().unwrap().top_frames(s.page().unwrap()), vec![page]);
++    }
++}
++
++#[test]
++fn typing_wraps_at_the_edge_and_the_page_keeps_it() {
++    assert!(fonts());
++    let (mut s, _, _) = page();
++    s.set_tool(ToolId::Text);
++    event(&mut s, PointerKind::Down, (700.0, 400.0), false);
++    event(&mut s, PointerKind::Up, (700.0, 400.0), false);
++    let text = selected(&s);
++    s.execute("text.edit.insert", &json!({"text": "페이지보다 훨씬 긴 글을 한 줄로 계속 적어 내려갑니다 ".repeat(6)})).unwrap();
++    inside(&s, text);
++    s.execute("text.edit.end", &json!({})).unwrap();
++    inside(&s, text);
++    let b = bounds(&s, text);
++    assert!(b.height() > 40.0 && b.width() >= 100.0, "wrapped onto more lines: {b:?}");
++}
++
++#[test]
++fn a_picture_wider_than_the_page_shrinks_keeping_its_shape() {
++    let (mut s, page, _) = page();
++    let mut png = Vec::new();
++    image::RgbaImage::new(40, 10).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
++    let data = base64::engine::general_purpose::STANDARD.encode(png);
++    let before = s.doc().unwrap().clone();
++    let made = id(s.execute("file.placeImage", &json!({"data": data, "x": 1500, "y": 50, "width": 4000, "height": 1000})).unwrap());
++    inside(&s, made);
++    assert!(s.doc().unwrap().is_ancestor(page, made));
++    let b = bounds(&s, made);
++    assert!((b.width() / b.height() - 4.0).abs() < 1e-6, "{b:?}");
++    undo_restores(&mut s, &before);
++}
++
++#[test]
++fn a_decoration_already_past_the_edge_stays_but_goes_no_further() {
++    let (mut s, page, r) = page();
++    s.page_lock = false;
++    let decoration = rect(&mut s, page, (-30.0, 300.0, 100.0, 100.0));
++    s.page_lock = true;
++    s.execute("node.set", &json!({"id": r, "props": {"x": 120}})).unwrap();
++    assert_eq!(bounds(&s, decoration).x0, -30.0, "another layer's edit leaves it");
++    s.execute("node.set", &json!({"id": decoration, "props": {"y": 320}})).unwrap();
++    assert_eq!(bounds(&s, decoration).x0, -30.0, "moving it along the edge leaves it out");
++    s.execute("node.set", &json!({"id": decoration, "props": {"x": -200}})).unwrap();
++    assert_eq!(bounds(&s, decoration).x0, -30.0, "no further out");
++}
++
++#[test]
++fn the_page_frame_keeps_its_size_and_place() {
++    let (mut s, page, _) = page();
++    let _ = s.execute("node.set", &json!({"id": page, "props": {"width": 3000}}));
++    let _ = s.execute("node.set", &json!({"id": page, "props": {"height": 90}}));
++    assert!(s.execute("node.set", &json!({"id": page, "props": {"rotation": 30}})).is_err());
++    assert_eq!(bounds(&s, page), PAGE);
++    s.execute("select.set", &json!({"ids": [page]})).unwrap();
++    for (from, to) in [((1000.0, 800.0), (1400.0, 900.0)), ((1008.0, 808.0), (700.0, 1100.0))] {
++        event(&mut s, PointerKind::Down, from, false);
++        event(&mut s, PointerKind::Move, to, false);
++        assert_eq!(bounds(&s, page), PAGE, "while dragging");
++        event(&mut s, PointerKind::Up, to, false);
++        assert_eq!(bounds(&s, page), PAGE);
++    }
++}
++
++#[test]
++fn text_growing_taller_grows_the_hugging_page() {
++    assert!(fonts());
++    let (mut s, page, r) = page();
++    s.page_lock = false;
++    s.execute("edit.delete", &json!({"ids": [r]})).unwrap();
++    let text = id(s.execute("text.create", &json!({"x": 0, "y": 0, "characters": "한 줄", "parent": page})).unwrap());
++    s.execute("node.set", &json!({"id": text, "props": {"width": 200}})).unwrap();
++    s.execute("node.set", &json!({"id": text, "props": {"textAutoResize": "height"}})).unwrap();
++    s.execute("layout.add", &json!({"ids": [page]})).unwrap();
++    s.execute("node.set", &json!({"id": page, "props": {"layoutMode": "vertical", "sizingV": "hug", "padding": 0}})).unwrap();
++    s.page_lock = true;
++    let before = bounds(&s, page).height();
++    s.execute("node.set", &json!({"id": text, "props": {"characters": "긴 글 ".repeat(200)}})).unwrap();
++    assert!(bounds(&s, page).height() > before, "the page grew: {before} -> {:?}", bounds(&s, text));
++    assert!(bounds(&s, text).y1 <= bounds(&s, page).y1 + 1e-6);
++    assert!(matches!(s.doc().unwrap().node(text).unwrap().kind, NodeKind::Text(_)));
++}
++
++#[test]
++fn the_rotate_handle_stays_on_the_page() {
++    let (mut s, page, _) = page();
++    let top = rect(&mut s, page, (100.0, 0.0, 200.0, 40.0));
++    s.execute("select.set", &json!({"ids": [top]})).unwrap();
++    let before = s.doc().unwrap().clone();
++    event(&mut s, PointerKind::Down, (310.0, 50.0), false);
++    event(&mut s, PointerKind::Move, (200.0, 140.0), false);
++    assert_ne!(s.doc().unwrap().node(top).unwrap().transform, before.node(top).unwrap().transform, "turned");
++    inside(&s, top);
++    event(&mut s, PointerKind::Up, (200.0, 140.0), false);
++    inside(&s, top);
++    undo_restores(&mut s, &before);
++}
++
++#[test]
++fn aligning_stays_on_the_page() {
++    let (mut s, page, r) = page();
++    for command in ["align.right", "align.bottom", "align.left", "align.top"] {
++        s.execute(command, &json!({"ids": [r]})).unwrap();
++        inside(&s, r);
++        assert!(s.doc().unwrap().is_ancestor(page, r));
++    }
++}
++
++/// A locked page as templates are built: a hugging vertical page, one hugging auto layout section
++/// and two rectangles in it.
++fn built_page() -> (Session, NodeId, NodeId, Vec<NodeId>) {
++    let (mut s, page, r) = page();
++    s.page_lock = false;
++    s.execute("edit.delete", &json!({"ids": [r]})).unwrap();
++    let section = id(s.execute("frame.create", &json!({"x": 0, "y": 0, "width": 1000, "height": 400, "parent": page})).unwrap());
++    let kids: Vec<NodeId> = (0..2).map(|i| rect(&mut s, section, (20.0, 20.0 + f64::from(i) * 120.0, 200.0, 100.0))).collect();
++    for (frame, sizing) in [(section, "hug"), (page, "hug")] {
++        s.execute("layout.add", &json!({"ids": [frame]})).unwrap();
++        let props = json!({"layoutMode": "vertical", "gap": 10, "padding": 20, "sizingH": "fixed", "width": 1000, "sizingV": sizing});
++        s.execute("node.set", &json!({"id": frame, "props": props})).unwrap();
++    }
++    s.execute("select.none", &json!({})).unwrap();
++    s.page_lock = true;
++    (s, page, section, kids)
++}
++
++#[track_caller]
++fn on_built_page(s: &Session, page: NodeId, i: NodeId) {
++    let (b, p) = (bounds(s, i), bounds(s, page));
++    assert!(b.x0 >= p.x0 - 1e-6 && b.y0 >= p.y0 - 1e-6 && b.x1 <= p.x1 + 1e-6 && b.y1 <= p.y1 + 1e-6, "outside the page {p:?}: {b:?}");
++    assert!(s.doc().unwrap().is_ancestor(page, i), "off the page frame");
++}
++
++#[test]
++fn a_built_page_keeps_its_layers_through_drags() {
++    for to in [(3000.0, 90.0), (120.0, 3000.0)] {
++        let (mut s, page, _, kids) = built_page();
++        s.execute("select.set", &json!({"ids": [kids[0]]})).unwrap();
++        let before = s.doc().unwrap().clone();
++        let from = bounds(&s, kids[0]).center();
++        event(&mut s, PointerKind::Down, from.into(), false);
++        event(&mut s, PointerKind::Move, to, false);
++        event(&mut s, PointerKind::Up, to, false);
++        on_built_page(&s, page, kids[0]);
++        on_built_page(&s, page, kids[1]);
++        undo_restores(&mut s, &before);
++    }
++}
++
++#[test]
++fn the_only_layer_of_a_hugging_section_dragged_off_does_not_collapse_it() {
++    let (mut s, page, section, kids) = built_page();
++    s.page_lock = false;
++    s.execute("edit.delete", &json!({"ids": [kids[1]]})).unwrap();
++    s.page_lock = true;
++    s.execute("select.set", &json!({"ids": [kids[0]]})).unwrap();
++    let height = bounds(&s, section).height();
++    let before = s.doc().unwrap().clone();
++    let from = bounds(&s, kids[0]).center();
++    event(&mut s, PointerKind::Down, from.into(), false);
++    event(&mut s, PointerKind::Move, (3000.0, from.y), false);
++    event(&mut s, PointerKind::Up, (3000.0, from.y), false);
++    on_built_page(&s, page, kids[0]);
++    assert_eq!(bounds(&s, section).height(), height, "the section keeps its size");
++    assert_eq!(bounds(&s, kids[0]).x1, 1000.0);
++    undo_restores(&mut s, &before);
++}
++
++#[test]
++fn a_built_page_keeps_resized_drawn_pasted_and_placed_layers() {
++    let (mut s, page, _, kids) = built_page();
++    s.execute("select.set", &json!({"ids": [kids[0]]})).unwrap();
++    let before = s.doc().unwrap().clone();
++    let b = bounds(&s, kids[0]);
++    event(&mut s, PointerKind::Down, (b.x1, b.y1), false);
++    event(&mut s, PointerKind::Move, (3000.0, b.y1), false);
++    event(&mut s, PointerKind::Up, (3000.0, b.y1), false);
++    on_built_page(&s, page, kids[0]);
++    assert_eq!(bounds(&s, kids[0]).x1, 1000.0);
++    undo_restores(&mut s, &before);
++
++    s.execute("node.set", &json!({"id": kids[0], "props": {"width": 5000}})).unwrap();
++    on_built_page(&s, page, kids[0]);
++    undo_restores(&mut s, &before);
++
++    s.set_tool(ToolId::Rectangle);
++    let p = bounds(&s, page);
++    event(&mut s, PointerKind::Down, (900.0, p.y1 - 50.0), false);
++    event(&mut s, PointerKind::Move, (1500.0, p.y1 + 500.0), false);
++    event(&mut s, PointerKind::Up, (1500.0, p.y1 + 500.0), false);
++    let drawn = selected(&s);
++    on_built_page(&s, page, drawn);
++    undo_restores(&mut s, &before);
++    s.set_tool(ToolId::Move);
++
++    s.execute("select.set", &json!({"ids": [kids[0]]})).unwrap();
++    s.execute("edit.copy", &json!({})).unwrap();
++    s.execute("select.none", &json!({})).unwrap();
++    s.execute("view.set", &json!({"cx": 9000, "cy": 9000})).unwrap();
++    s.execute("edit.paste", &json!({})).unwrap();
++    on_built_page(&s, page, selected(&s));
++    undo_restores(&mut s, &before);
++
++    let mut png = Vec::new();
++    image::RgbaImage::new(40, 10).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
++    let data = base64::engine::general_purpose::STANDARD.encode(png);
++    let made = id(s.execute("file.placeImage", &json!({"data": data, "x": 1500, "y": 50, "width": 4000, "height": 1000})).unwrap());
++    on_built_page(&s, page, made);
++    let b = bounds(&s, made);
++    assert!((b.width() / b.height() - 4.0).abs() < 1e-6, "{b:?}");
++    undo_restores(&mut s, &before);
++}
+diff --git a/crates/engine/src/session/undo.rs b/crates/engine/src/session/undo.rs
+index 6bca658..4d9690b 100644
+--- a/crates/engine/src/session/undo.rs
++++ b/crates/engine/src/session/undo.rs
+@@ -1,6 +1,6 @@
+ use super::{
+     Arc, BatchScope, BatchStep, DocState, Document, EngineError, HistoryEntry, Interaction, NodeId, PREVIEW_READ_ONLY, Result, Session, UiRequest,
+-    Value, cmd, components, figcraft_collab, json, normalize, textpreview,
++    Value, cmd, components, figcraft_collab, json, normalize, page_lock, textpreview,
+ };
+ 
+ /// Why undo and redo of a live session's file are refused inside a batch.
+@@ -145,6 +145,8 @@ impl Session {
+         f: impl FnOnce(&mut Document, &mut Vec<NodeId>) -> Result<()>,
+         props: Option<&serde_json::Map<String, Value>>,
+     ) -> Result<()> {
++        let holds = self.holds_page();
++        let clip_new = matches!(self.tool.gesture, crate::canvas::tools::Gesture::Draw { .. });
+         let ds = self.ds_mut()?;
+         let Some(it) = ds.interaction.clone() else { return Err(EngineError::NoGesture) };
+         let mut doc = (*it.doc).clone();
+@@ -159,6 +161,9 @@ impl Session {
+                 components::mirror_variant_edits(&mut doc, &it.doc, edit);
+             }
+             normalize(&mut doc, &it.doc);
++            if holds {
++                page_lock::settle_inside(&mut doc, &it.doc, page_lock::Phase::Preview { clip_new });
++            }
+             // The same preview again (a handle held still) keeps the document: a new one would
+             // re-render the canvas for nothing.
+             if doc == *ds.doc && sel == ds.selection {
+@@ -180,6 +185,11 @@ impl Session {
+ 
+     /// Finish the gesture of document `uid` (open or not, shown or not) as one undo step.
+     pub(crate) fn commit_interaction_in(&mut self, uid: u64) -> Result<()> {
++        // What a drop or a direct edit left outside the page goes back in, in the same undo step.
++        if self.ds().is_ok_and(|d| d.uid == uid) {
++            self.contain_gesture(page_lock::Phase::Commit);
++        }
++        self.drop_idle_release(uid);
+         let Some(ds) = self.docs.iter_mut().find(|d| d.uid == uid) else { return Ok(()) };
+         let Some(it) = ds.interaction.take() else { return Ok(()) };
+         let (uid, page) = (ds.uid, ds.page);
+diff --git a/crates/ui-egui/locales/en.toml b/crates/ui-egui/locales/en.toml
+index 58aa5d3..5f9ce8f 100644
+--- a/crates/ui-egui/locales/en.toml
++++ b/crates/ui-egui/locales/en.toml
+@@ -14,6 +14,8 @@ name = "English"
+ "Typography|simple" = "Typography"
+ "Text|simple" = "Text"
+ "Image|simple" = "Image"
++"Alt text|simple" = "Alt text"
++"Design|simple" = "Design"
+ "Rectangle|simple" = "Rectangle"
+ "Ellipse|simple" = "Ellipse"
+ "Polygon|simple" = "Polygon"
+@@ -28,8 +30,19 @@ name = "English"
+ "Opacity|simple" = "Opacity"
+ "Add fill|simple" = "Add fill"
+ "Add stroke|simple" = "Add stroke"
++"Scale|simple" = "Scale"
++"Custom|simple" = "Custom"
+ "Add link" = "Add link"
+ "Pick text, a picture or a shape to change it here." = "Pick text, a picture or a shape to change it here."
++"Very thin" = "Very thin"
++"Fill the box" = "Fill the box"
++"Color code" = "Color code"
++"Thinner" = "Thinner"
++"Normal weight" = "Normal weight"
++"Slightly bold" = "Slightly bold"
++"Fairly bold" = "Fairly bold"
++"Very bold" = "Very bold"
++"Heaviest" = "Heaviest"
+ "% of all commits" = "% of all commits"
+ "(no longer published)" = "(no longer published)"
+ "({n} warnings: some entries were skipped)" = { one = "({n} warning: some entries were skipped)", other = "({n} warnings: some entries were skipped)" }
+diff --git a/crates/ui-egui/locales/ko.toml b/crates/ui-egui/locales/ko.toml
+index 21fd3c7..2109b4d 100644
+--- a/crates/ui-egui/locales/ko.toml
++++ b/crates/ui-egui/locales/ko.toml
+@@ -16,10 +16,12 @@ status = "draft — needs native review"
+ "Typography|simple" = "글"
+ "Text|simple" = "글"
+ "Image|simple" = "사진"
+-"Rectangle|simple" = "도형"
+-"Ellipse|simple" = "도형"
+-"Polygon|simple" = "도형"
+-"Star|simple" = "도형"
++"Alt text|simple" = "사진 설명"
++"Design|simple" = "꾸미기"
++"Rectangle|simple" = "네모"
++"Ellipse|simple" = "동그라미"
++"Polygon|simple" = "세모"
++"Star|simple" = "별"
+ "Line|simple" = "선"
+ "Arrow|simple" = "화살표"
+ "Frame|simple" = "상자"
+@@ -30,8 +32,20 @@ status = "draft — needs native review"
+ "Opacity|simple" = "투명도"
+ "Add fill|simple" = "색 추가"
+ "Add stroke|simple" = "테두리 추가"
++"Scale|simple" = "크게·작게"
++"Custom|simple" = "색 고르기"
+ "Add link" = "링크 넣기"
+ "Pick text, a picture or a shape to change it here." = "글, 사진, 도형을 고르면 여기서 바꿀 수 있어요."
++"Very thin" = "아주 얇게"
++"Fill the box" = "채우기"
++"Color code" = "색 번호"
++"Thinner" = "얇게"
++"Normal weight" = "보통"
++"Slightly bold" = "약간 굵게"
++"Fairly bold" = "조금 굵게"
++"Very bold" = "더 굵게"
++"Heaviest" = "가장 굵게"
++"See all {n} colors" = { other = "색 {n}개 모두 보기" }
+ "% of all commits" = "전체 커밋 중 %"
+ "(no longer published)" = "(게시 중단됨)"
+ "({n} warnings: some entries were skipped)" = { other = "(경고 {n}개: 일부 항목을 건너뜀)" }
+diff --git a/crates/ui-egui/src/app/frame.rs b/crates/ui-egui/src/app/frame.rs
+index b54344d..b003777 100644
+--- a/crates/ui-egui/src/app/frame.rs
++++ b/crates/ui-egui/src/app/frame.rs
+@@ -367,6 +367,9 @@ impl FigApp {
+         egui::Area::new(egui::Id::unique("mobile_panel_buttons")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
+             for (side, icon, name) in
+                 [(MobilePanel::Left, icons::Icon::Layers, i18n::tr("Layers")), (MobilePanel::Right, icons::Icon::Panels, i18n::tr("Design"))]
++                    .into_iter()
++                    // Simple mode has no layers or assets panel to open (`crate::simple`).
++                    .filter(|(side, ..)| !crate::simple::on() || *side != MobilePanel::Left)
+             {
+                 let open = self.ui.mobile_panel == Some(side);
+                 let (r, resp) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), egui::Sense::click());
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index 7a90d52..7880eaa 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -551,6 +551,15 @@ fn pointer_event(app: &FigApp, kind: PointerKind, pos: Pos2, m: &egui::Modifiers
+     }
+ }
+ 
++/// Holds the view to the page in simple mode (`last`: the view before it was last moved).
++pub(crate) fn keep_in_view(app: &mut FigApp, last: Option<&figcraft_engine::ViewState>) {
++    if crate::simple::on()
++        && let Ok(ds) = app.session.ds_mut()
++    {
++        crate::simple::keep_page_in_view(&mut ds.view, &ds.doc, ds.page, last);
++    }
++}
++
+ /// Run one canvas pass: update the viewport size and first-fit zoom; handle pointer/key input
+ /// and accessibility; draw the drop overlay, guides, live pointer and preedit; request/poll
+ /// renders and upload the texture; draw the page background and last texture; then draw overlays,
+@@ -604,6 +613,9 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+             // A join link's layer (`&node=`) was selected before the canvas had a size: fit that.
+             if first && !(std::mem::take(&mut ds.fit_selection_when_sized) && ds.zoom_to_selection()) {
+                 ds.zoom_to_fit();
++                if crate::simple::on() {
++                    crate::simple::open_at_top(&mut ds.view, &ds.doc, ds.page);
++                }
+             }
+         }
+         if in_place {
+@@ -613,12 +625,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+             kept_in_place = Some((ds.uid, dx, dy));
+         }
+     }
+-    // Simple mode: the page frame stays on screen sideways ([`crate::simple::keep_page_in_view`]).
+-    if crate::simple::on()
+-        && let Ok(ds) = app.session.ds_mut()
+-    {
+-        crate::simple::keep_page_in_view(&mut ds.view, &ds.doc, ds.page);
+-    }
++    // Simple mode: the page frame stays on screen ([`crate::simple::keep_page_in_view`]).
++    keep_in_view(app, None);
+     // Not a move of the user's: following a person or an agent goes on.
+     if let Some((uid, dx, dy)) = kept_in_place {
+         app.session.view_kept_in_place(uid, dx, dy);
+@@ -639,6 +647,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+     }
+     // A label rename the press took the keyboard from commits first, not into a move it begins.
+     crate::frame_labels::commit_released_rename(app, &ctx);
++    let last_view = app.session.ds().ok().map(|ds| ds.view.clone());
+     // An embed's canvas ([`crate::view_only`]) is only looked around in.
+     let own_cursor = if app.ui.view_only.is_some() {
+         input::navigate(app, ui, &resp);
+@@ -646,6 +655,8 @@ pub fn show(app: &mut FigApp, ui: &mut Ui, worker: &mut Worker) {
+     } else {
+         input(app, ui, &resp)
+     };
++    // Again after the pointer and keys moved it, so no frame shows the page gone.
++    keep_in_view(app, last_view.as_ref());
+     // A browser names no dragged file until the drop, so documents there still say "import", or
+     // in Dev Mode show the Dev Mode note, though they open when dropped.
+     let documents = ctx.input(|i| i.raw.hovered_files.iter().all(|f| f.path.as_deref().is_some_and(crate::is_document)));
+diff --git a/crates/ui-egui/src/canvas/handles.rs b/crates/ui-egui/src/canvas/handles.rs
+index 6c8798e..bab8e27 100644
+--- a/crates/ui-egui/src/canvas/handles.rs
++++ b/crates/ui-egui/src/canvas/handles.rs
+@@ -454,6 +454,10 @@ fn dragged_value(app: &FigApp, value: f64, delta: f64, snap: bool) -> f64 {
+ }
+ 
+ fn al_zones(app: &FigApp) -> Option<Zones> {
++    // Simple mode shows nothing of auto layout (`crate::simple`).
++    if crate::simple::on() {
++        return None;
++    }
+     let ds = app.session.ds().ok()?;
+     if ds.selection.len() != 1 || ds.text_edit.is_some() || ds.vector_edit.is_some() {
+         return None;
+diff --git a/crates/ui-egui/src/canvas/input.rs b/crates/ui-egui/src/canvas/input.rs
+index 70c921b..0cc068f 100644
+--- a/crates/ui-egui/src/canvas/input.rs
++++ b/crates/ui-egui/src/canvas/input.rs
+@@ -610,7 +610,14 @@ pub fn open_context_menu(app: &mut FigApp, pos: Pos2, deep: bool) {
+         // A locked layer is picked too: the menu's Lock/Unlock then unlocks it.
+         let opts = figcraft_doc::geometry::HitOpts { deep, locked: true };
+         let hit = app.session.hit_pick_opts(&doc, page, p, 2.0 / zoom, opts);
+-        let target = label.or_else(|| hit.map(|leaf| figcraft_doc::geometry::select_target(&doc, leaf, &sel, deep)));
++        // Simple mode picks what a left click would: the buried text or picture, not its section.
++        let target = label.or_else(|| {
++            if app.session.free_place && !deep {
++                app.session.free_pick(&doc, page, p, 2.0 / zoom)
++            } else {
++                hit.map(|leaf| figcraft_doc::geometry::select_target(&doc, leaf, &sel, deep))
++            }
++        });
+         if let Some(target) = target
+             && !sel.contains(&target)
+         {
+diff --git a/crates/ui-egui/src/canvas/overlays.rs b/crates/ui-egui/src/canvas/overlays.rs
+index 1bb29e6..530766d 100644
+--- a/crates/ui-egui/src/canvas/overlays.rs
++++ b/crates/ui-egui/src/canvas/overlays.rs
+@@ -489,6 +489,8 @@ fn dimensions_label(doc: &Document, sel: &[NodeId], w: f64, h: f64) -> String {
+         }),
+         _ => None,
+     };
++    // Simple mode names no layout modes, only sizes (`crate::simple`).
++    let sizing = sizing.filter(|_| !crate::simple::on());
+     let axis = |v: f64, s: Option<Sizing>| match s {
+         Some(s @ (Sizing::Hug | Sizing::Fill)) => crate::panels::layout_panel::sizing_name(s).to_owned(),
+         _ => fmt(v),
+diff --git a/crates/ui-egui/src/control.rs b/crates/ui-egui/src/control.rs
+index d9bfe63..1c4d8e8 100644
+--- a/crates/ui-egui/src/control.rs
++++ b/crates/ui-egui/src/control.rs
+@@ -1725,6 +1725,10 @@ fn handle_method(app: &mut FigApp, ctx: &Context, method: &str, p: &Value) -> Re
+             app.session.page_lock_exempt = true;
+             let r = in_document(app, p, |s| s.execute_as(agent, cmd, &params).map_err(|e| e.to_string()));
+             app.session.page_lock_exempt = false;
++            // The host moves the view within the same limits as the pointer.
++            if r.is_ok() && cmd.starts_with("view.") {
++                crate::canvas::keep_in_view(app, None);
++            }
+             // Like clicking a tab, explicitly selecting a file moves the presenter out of the foreground.
+             if r.is_ok() && app.session.document_selection_revision() != selection_before {
+                 crate::tabs::pause_present(app);
+diff --git a/crates/ui-egui/src/i18n/tests.rs b/crates/ui-egui/src/i18n/tests.rs
+index 3272076..b7b5041 100644
+--- a/crates/ui-egui/src/i18n/tests.rs
++++ b/crates/ui-egui/src/i18n/tests.rs
+@@ -20,6 +20,8 @@ const SIMPLE_WORDS: &[&str] = &[
+     "Typography",
+     "Text",
+     "Image",
++    "Alt text",
++    "Design",
+     "Rectangle",
+     "Ellipse",
+     "Polygon",
+@@ -34,6 +36,8 @@ const SIMPLE_WORDS: &[&str] = &[
+     "Opacity",
+     "Add fill",
+     "Add stroke",
++    "Scale",
++    "Custom",
+ ];
+ 
+ fn dynamic_keys() -> BTreeSet<String> {
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index 35e0164..bdffd02 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -927,14 +927,22 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
+                 if !has_sel && app.session.ds().is_ok_and(|d| d.selected_guide().is_some()) {
+                     entries.splice(0..0, [(tr("Remove guide"), "guide.remove"), ("-", "")]);
+                 }
++                // Simple mode drops what it doesn't offer, then the lines left with nothing between.
++                if crate::simple::on() {
++                    entries.retain(|e| e.1.is_empty() || (e.1 != COPY_AS && crate::simple::allows(e.1)));
++                    entries.dedup_by(|a, b| a.0 == "-" && b.0 == "-");
++                    while entries.first().is_some_and(|e| e.0 == "-") {
++                        entries.remove(0);
++                    }
++                    while entries.last().is_some_and(|e| e.0 == "-") {
++                        entries.pop();
++                    }
++                }
+                 for (label, id) in &entries {
+                     if *label == "-" {
+                         separator(ui);
+                         continue;
+                     }
+-                    if crate::simple::on() && (*id == COPY_AS || (!id.is_empty() && !crate::simple::allows(id))) {
+-                        continue;
+-                    }
+                     if *id == COPY_AS {
+                         let copy_items = [
+                             (tr("Copy as CSS"), "edit.copyAsCss"),
+diff --git a/crates/ui-egui/src/menus/select_layer.rs b/crates/ui-egui/src/menus/select_layer.rs
+index e8f6c9c..c51f948 100644
+--- a/crates/ui-egui/src/menus/select_layer.rs
++++ b/crates/ui-egui/src/menus/select_layer.rs
+@@ -18,7 +18,8 @@ pub fn open_select_layer(ctx: &egui::Context, open: bool) {
+ /// click (locked ones with a padlock), nested ones indented, the selected ones checked; shown
+ /// only with more than one layer under the pointer. Returns whether one was picked.
+ pub(super) fn select_layer_menu(app: &mut FigApp, ui: &mut Ui, pos: egui::Pos2, t: &Tokens) -> bool {
+-    if !app.canvas.rect.contains(pos) {
++    // Simple mode has no layer list: the names are the template's own, in English.
++    if crate::simple::on() || !app.canvas.rect.contains(pos) {
+         return false;
+     }
+     let p = app.to_page(pos);
+diff --git a/crates/ui-egui/src/panels/right.rs b/crates/ui-egui/src/panels/right.rs
+index b408899..83334d4 100644
+--- a/crates/ui-egui/src/panels/right.rs
++++ b/crates/ui-egui/src/panels/right.rs
+@@ -219,7 +219,8 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+     let mut x = tabs.min.x + 8.0;
+     for (tab, label) in [(RightTab::Design, tr("Design")), (RightTab::Prototype, tr("Prototype"))]
+         .into_iter()
+-        .filter(|(tab, _)| !crate::simple::on() || *tab == RightTab::Design)
++        // Simple mode has the one panel, so no tab to name it.
++        .filter(|_| !crate::simple::on())
+     {
+         let galley = ui.painter().layout_no_wrap(label.into(), semibold(11.0), t.text);
+         let r = Rect::from_min_size(pos2(x, tabs.center().y - 12.0), vec2(galley.size().x + 16.0, 24.0));
+@@ -265,6 +266,10 @@ pub fn right_panel(app: &mut FigApp, ui: &mut Ui) {
+                 ui.close();
+             }
+         }
++        // Simple mode zooms only: no pixel preview, grids, rulers or outlines.
++        if crate::simple::on() {
++            return;
++        }
+         ui.separator();
+         let Ok(v) = app.session.ds().map(|d| d.view.clone()) else { return };
+         for (label, scale) in [(tr("Pixel preview 1x"), 1u8), (tr("Pixel preview 2x"), 2)] {
+@@ -587,9 +592,11 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
+     let t = Tokens::get(ui.ctx());
+     let named = named_component(doc, sel);
+     let label = header_label(doc, sel, named);
+-    let is_frame = sel.len() == 1 && sel.first().and_then(|i| doc.node(*i)).is_some_and(|n| matches!(n.kind, NodeKind::Frame));
++    // Simple mode shows the name alone: no type menu, frame buttons or quick actions.
++    let simple = crate::simple::on();
++    let is_frame = !simple && sel.len() == 1 && sel.first().and_then(|i| doc.node(*i)).is_some_and(|n| matches!(n.kind, NodeKind::Frame));
+     // Frames and groups convert into each other from the type menu.
+-    let is_group = !sel.is_empty() && crate::selection_cache::every(doc, sel, |n| matches!(n.kind, NodeKind::Group));
++    let is_group = !simple && !sel.is_empty() && crate::selection_cache::every(doc, sel, |n| matches!(n.kind, NodeKind::Group));
+     let kind_items = |app: &mut FigApp, ui: &mut Ui, frame: bool| {
+         for (to_frame, label, cmd) in [(true, tr("Frame"), "object.convertToFrame"), (false, tr("Group"), "object.convertToGroup")] {
+             if menu_check(ui, to_frame == frame, label, "") {
+@@ -700,7 +707,7 @@ fn header(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId]) {
+     let current = figcraft_engine::booleans::shown_op(doc, sel);
+     // A component or component set already selected has nothing to create (#892).
+     let can_create = figcraft_engine::cmd::component::can_create(doc, sel);
+-    for (icon, label, cmd) in actions.into_iter().rev().filter(|a| a.2 != "component.create" || can_create) {
++    for (icon, label, cmd) in actions.into_iter().rev().filter(|a| !simple && (a.2 != "component.create" || can_create)) {
+         // With several layers the component button is a dropdown: a small chevron sits beside its icon.
+         let dropdown = cmd == "component.create" && sel.len() > 1;
+         let bw = if dropdown { 34.0 } else { 24.0 };
+@@ -924,6 +931,10 @@ fn position_fields(app: &mut FigApp, ui: &mut Ui, doc: &Arc<Document>, sel: &[No
+     let pv = position_values(ui.ctx(), doc, sel);
+     let col = widgets::col_width(ui.available_width());
+     align_row(app, ui, AlignTarget::Layers(sel), pv.can_align, pv.align_blocked, col);
++    // Simple mode places with the pointer and the arrows: no coordinates or rotation to type.
++    if crate::simple::on() {
++        return;
++    }
+     position_row(app, ui, sel, &pv, col);
+     rotation_row(app, ui, sel, pv.rot, col);
+     if pv.in_frame && !crate::simple::on() {
+diff --git a/crates/ui-egui/src/panels/right/paints.rs b/crates/ui-egui/src/panels/right/paints.rs
+index 040e92c..249e56d 100644
+--- a/crates/ui-egui/src/panels/right/paints.rs
++++ b/crates/ui-egui/src/panels/right/paints.rs
+@@ -18,12 +18,9 @@ pub(super) fn appearance(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[N
+     let visible = common(doc, sel, |n| n.visible).unwrap_or(true);
+     // Simple mode has no blend mode (an expert's setting; see the blend row below).
+     let simple = crate::simple::on();
+-    let mut buttons = vec![
+-        (if visible { Icon::Eye } else { Icon::EyeOff }, crate::shortcuts::tip(tr("Show/Hide"), "object.toggleVisible")),
+-        (Icon::Variable, tr("Apply variable to visibility")),
+-    ];
++    let mut buttons = vec![(if visible { Icon::Eye } else { Icon::EyeOff }, crate::shortcuts::tip(tr("Show/Hide"), "object.toggleVisible"))];
+     if !simple {
+-        buttons.push((Icon::Blend, tr("Blend mode")));
++        buttons.extend([(Icon::Variable, tr("Apply variable to visibility")), (Icon::Blend, tr("Blend mode"))]);
+     }
+     let hdr = widgets::section_header(ui, tr("Appearance"), &buttons, false);
+     if hdr == Some(0) {
+@@ -99,7 +96,7 @@ pub(super) fn appearance(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[N
+             // Polygons, stars and boolean groups have no corners of their own: the button opens only
+             // Corner smoothing.
+             let tip = if indep_ok { tr("Individual corners") } else { tr("Corner smoothing") };
+-            if smooth_ok && icons::button(ui, Icon::IndependentCorners, 24.0, open, tip).clicked() {
++            if smooth_ok && !simple && icons::button(ui, Icon::IndependentCorners, 24.0, open, tip).clicked() {
+                 ui.data_mut(|d| d.insert_temp(Id::unique("indep_corners"), !open));
+             }
+         }
+@@ -667,7 +664,9 @@ pub(crate) fn paints(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeI
+                 field_w,
+             );
+             app.field_of(&ids, "strokeWeight", e, |_, n| n.stroke.weight, |v| json!(v.max(0.0)));
+-            if sided {
++            // Simple mode has neither per-side strokes nor the advanced stroke settings.
++            if crate::simple::on() {
++            } else if sided {
+                 // The two buttons are one group on the row's right edge: 24 each, 4 between them.
+                 widgets::tight_end(ui, |ui| {
+                     let sides_btn = icons::button(ui, Icon::IndependentCorners, 24.0, false, tr("Individual strokes"));
+@@ -852,7 +851,9 @@ fn paint_row(
+     };
+     let resp = row_target(ui, 32.0, highlight, |ui| {
+         // A fill row has a third button (hide from exports), 28 more with its gap.
+-        let w = ui.available_width() - 60.0 - if fills { 28.0 } else { 0.0 } - if animated { 32.0 } else { 0.0 };
++        // Simple mode has no "hide from exports".
++        let exports = fills && !crate::simple::on();
++        let w = ui.available_width() - 60.0 - if exports { 28.0 } else { 0.0 } - if animated { 32.0 } else { 0.0 };
+         let (sresp, e) = widgets::paint_field(ui, Id::unique(("swatch", fills, i)), Id::unique(("pop", fills, i)), &display, w, |child, text_r| {
+             let r = child.max_rect();
+             // The variable bound to this paint's colour (its key on the layers: `fill` or `fills/<i>/color`).
+@@ -944,8 +945,8 @@ fn paint_row(
+         }
+         // The row's buttons are one group on the grid: 24 each, 4 between them. A fill's first
+         // one keeps it on the canvas but out of exports: pressed while it is.
+-        let (export, toggle, remove) = widgets::tight_end_n(ui, if fills { 3 } else { 2 }, |ui| {
+-            let export = fills.then(|| {
++        let (export, toggle, remove) = widgets::tight_end_n(ui, if exports { 3 } else { 2 }, |ui| {
++            let export = exports.then(|| {
+                 let label = tr("Hide from exports");
+                 let r = icons::button(ui, Icon::Export, 24.0, !p.show_in_export, label);
+                 crate::a11y::toggle(&r, label, !p.show_in_export);
+diff --git a/crates/ui-egui/src/panels/selection_colors.rs b/crates/ui-egui/src/panels/selection_colors.rs
+index 3dd4e51..c6adfcb 100644
+--- a/crates/ui-egui/src/panels/selection_colors.rs
++++ b/crates/ui-egui/src/panels/selection_colors.rs
+@@ -202,6 +202,10 @@ pub fn section(app: &mut FigApp, ui: &mut Ui, doc: &Arc<Document>, ids: &[NodeId
+                             });
+                             app.field_run_named(Some(edit), "Opacity", "selection.setPaint", |_| json!({"targets": group.targets, "paint": paint}));
+                         }
++                        // Simple mode changes the colour only.
++                        if crate::simple::on() {
++                            return;
++                        }
+                         widgets::tight_end_n(ui, if linked_name.is_some() { 3 } else { 2 }, |ui| {
+                             let styles = icons::button(ui, Icon::Styles, 24.0, false, tr("Color styles"));
+                             if styles.clicked() {
+diff --git a/crates/ui-egui/src/panels/typography.rs b/crates/ui-egui/src/panels/typography.rs
+index 7209145..efbfbfd 100644
+--- a/crates/ui-egui/src/panels/typography.rs
++++ b/crates/ui-egui/src/panels/typography.rs
+@@ -150,8 +150,11 @@ pub fn typography(app: &mut FigApp, ui: &mut Ui, doc: &Document, sel: &[NodeId])
+     let styles = target_styles(doc, &ids, range);
+     let apply_style = |app: &mut FigApp, key: &str, v: Value| commit_text(app, &ids, range, json!({ key: v }));
+ 
+-    let hdr =
+-        widgets::section_header(ui, tr("Typography"), &[(Icon::Variable, tr("Apply variable to text")), (Icon::Styles, tr("Text styles"))], false);
++    let mut buttons = Vec::new();
++    if !crate::simple::on() {
++        buttons.extend([(Icon::Variable, tr("Apply variable to text")), (Icon::Styles, tr("Text styles"))]);
++    }
++    let hdr = widgets::section_header(ui, tr("Typography"), &buttons, false);
+     if hdr == Some(0) {
+         crate::variable_ui::open_at_pointer(ui, &ids, "characters", VariableType::String);
+     }
+diff --git a/crates/ui-egui/src/panels/typography/fields.rs b/crates/ui-egui/src/panels/typography/fields.rs
+index 79165c9..263b496 100644
+--- a/crates/ui-egui/src/panels/typography/fields.rs
++++ b/crates/ui-egui/src/panels/typography/fields.rs
+@@ -30,7 +30,7 @@ pub(super) fn font_rows(
+     // One of the two field columns of the section's grid.
+     let half = widgets::col_width(ui.available_width());
+     row(ui, 32.0, |ui| {
+-        let resp = font_dropdown(app, ui, ids, "fontStyle", fstyle.as_deref(), half, editing);
++        let resp = font_dropdown(app, ui, ids, "fontStyle", fstyle.as_deref().map(style_name), half, editing);
+         let fam = family.clone();
+         menu_popup(&resp).width(200.0).show(|ui| {
+             if !editing && apply_variable_item(ui, ids, "fontStyle", &resp) {
+@@ -45,7 +45,7 @@ pub(super) fn font_rows(
+                     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                         for s in list {
+                             let mark = if fstyle.as_deref() == Some(s.as_str()) { "✓ " } else { "   " };
+-                            let (clicked, hovered) = menu_item_hover(ui, &format!("{mark}{s}"));
++                            let (clicked, hovered) = menu_item_hover(ui, &format!("{mark}{}", style_name(&s)));
+                             if clicked {
+                                 apply_style(app, "fontStyle", json!(s));
+                                 ui.close();
+@@ -111,7 +111,27 @@ pub(super) fn font_rows(
+     });
+ }
+ 
+-/// Paragraph spacing, resizing, alignment and the Type settings popover.
++/// A font style's name as the panel shows it: its weight in everyday words in simple mode. The
++/// style itself keeps the font's name.
++fn style_name(style: &str) -> &str {
++    if !crate::simple::on() {
++        return style;
++    }
++    match style.replace(' ', "").as_str() {
++        "Thin" | "ExtraLight" => tr("Very thin"),
++        "Light" => tr("Thinner"),
++        "Regular" => tr("Normal weight"),
++        "Medium" => tr("Slightly bold"),
++        "SemiBold" => tr("Fairly bold"),
++        "Bold" => tr("Bold"),
++        "ExtraBold" => tr("Very bold"),
++        "Black" => tr("Heaviest"),
++        _ => style,
++    }
++}
++
++/// Paragraph spacing, resizing, alignment and the Type settings popover. Simple mode has only the
++/// sideways alignment.
+ pub(super) fn paragraph_rows(
+     app: &mut FigApp,
+     ui: &mut Ui,
+@@ -125,7 +145,8 @@ pub(super) fn paragraph_rows(
+     // Paragraph spacing + resizing.
+     let ps = common(doc, ids, |n| n.kind.text().map(|t| t.paragraph_spacing.to_bits())).flatten().map(f64::from_bits);
+     let resize = common(doc, ids, |n| n.kind.text().map(|t| t.auto_resize)).flatten();
+-    row(ui, 32.0, |ui| {
++    let simple = crate::simple::on();
++    let spacing_and_resizing = |app: &mut FigApp, ui: &mut Ui| {
+         let ps_label = ps.map(trim_num).unwrap_or_else(|| tr(MIXED).into());
+         let field =
+             SpacingField { field: "paragraphSpacing", id: Id::unique("ty_ps"), glyph: LeadGlyph::ParagraphSpacing, tip: tr("Paragraph spacing") };
+@@ -146,7 +167,10 @@ pub(super) fn paragraph_rows(
+             let v = ["widthAndHeight", "height", "none", "truncate"].get(i).copied().unwrap_or("none");
+             app.set_props(ids, json!({"textAutoResize": v}));
+         }
+-    });
++    };
++    if !simple {
++        row(ui, 32.0, |ui| spacing_and_resizing(app, ui));
++    }
+ 
+     // Alignment + Type settings.
+     let align = common(doc, ids, |n| n.kind.text().map(|t| (t.align_h, t.align_v))).flatten();
+@@ -167,6 +191,9 @@ pub(super) fn paragraph_rows(
+             let v = ["left", "center", "right", "justified"].get(i).copied().unwrap_or("left");
+             app.set_props(ids, json!({"textAlign": v}));
+         }
++        if simple {
++            return;
++        }
+         let items = [(Icon::TextTop, tr("Align top")), (Icon::TextMiddle, tr("Align middle")), (Icon::TextBottom, tr("Align bottom"))];
+         let active = align.map(|(_, v)| match v {
+             TextAlignV::Top => 0,
+diff --git a/crates/ui-egui/src/simple.rs b/crates/ui-egui/src/simple.rs
+index 04dc9c5..a5e8e24 100644
+--- a/crates/ui-egui/src/simple.rs
++++ b/crates/ui-egui/src/simple.rs
+@@ -10,13 +10,12 @@ use std::cell::Cell;
+ use figcraft_engine::ViewState;
+ use figcraft_engine::catalog::{MENU, SEP};
+ 
+-/// The commands simple mode offers, by catalog id: the tools (Move, with Scale to resize; Frame;
+-/// Text; the shapes), placing a picture, selecting, copy, paste, duplicate, delete, undo, redo and
+-/// framing the selection.
++/// The commands simple mode offers, by catalog id: the tools (Move, with Scale to resize; Text;
++/// the shapes), placing a picture, selecting, copy, paste, duplicate, delete, undo and redo. No
++/// frame tool: frames are the templates' boxes, not something to draw.
+ pub const ALLOWED: &[&str] = &[
+     "tool.move",
+     "tool.scale",
+-    "tool.frame",
+     "tool.text",
+     "tool.rectangle",
+     "tool.line",
+@@ -33,7 +32,6 @@ pub const ALLOWED: &[&str] = &[
+     "edit.delete",
+     "edit.undo",
+     "edit.redo",
+-    "object.frameSelection",
+ ];
+ 
+ thread_local! {
+@@ -64,20 +62,55 @@ pub fn refuses(id: &str) -> bool {
+ /// Whether a menu (`File`) or submenu (`Edit/Copy as`) has an item simple mode offers.
+ pub fn path_visible(path: &str) -> bool {
+     !on()
+-        || MENU.iter().any(|m| {
+-            m.label != SEP && allows(m.id) && (m.menu == path || m.menu.strip_prefix(path).is_some_and(|rest| rest.starts_with('/')))
+-        })
++        || MENU
++            .iter()
++            .any(|m| m.label != SEP && allows(m.id) && (m.menu == path || m.menu.strip_prefix(path).is_some_and(|rest| rest.starts_with('/'))))
+ }
+ 
+-/// Simple mode keeps the page's frames on screen across the width: the view moves up and down and
+-/// zooms, but a sideways move stops where the page's side would leave the canvas. With no frame on
+-/// the page, the view is left as it is. Called once a frame, after the view has moved.
+-pub fn keep_page_in_view(view: &mut ViewState, doc: &figcraft_doc::Document, page: figcraft_doc::NodeId) {
+-    let frames = doc.top_frames(page);
+-    let Some(r) = doc.bounds_of(&frames) else { return };
+-    // The centre `cx` keeps the frame inside the canvas when `cx - half <= r.x1` and `r.x0 <= cx + half`.
+-    let half = view.vw / (2.0 * view.zoom.max(1e-9));
+-    let (lo, hi) = (r.x1 - half, r.x0 + half);
+-    // A frame wider than the canvas cannot fit: centre on it.
+-    view.cx = if lo > hi { (r.x0 + r.x1) / 2.0 } else { view.cx.clamp(lo, hi) };
++/// The space left past the page's edges, in screen points.
++const EDGE: f64 = 32.0;
++/// The furthest simple mode zooms in, unless fitting the page's width takes more.
++const MAX_ZOOM: f64 = 4.0;
++
++/// The page's frames' box and the zoom that fits its width, when the page has a frame.
++fn page_box(view: &ViewState, doc: &figcraft_doc::Document, page: figcraft_doc::NodeId) -> Option<(figcraft_geom::Rect, f64)> {
++    let r = doc.bounds_of(&doc.top_frames(page))?;
++    Some((r, (view.vw - 2.0 * EDGE).max(50.0) / r.width().max(1.0)))
++}
++
++/// Simple mode keeps the page's frames on screen: zooming out stops at half the size that fits the
++/// page's width, zooming in at [`MAX_ZOOM`], and a move stops where the page's edge (and a little
++/// space) reaches the canvas's: a page longer or wider than the canvas fills it, a smaller one stays
++/// inside it. `last` is the view as it was before the move, so zooming at a limit doesn't drift.
++/// With no frame on the page, the view is left as it is. Called after the view has moved.
++pub fn keep_page_in_view(view: &mut ViewState, doc: &figcraft_doc::Document, page: figcraft_doc::NodeId, last: Option<&ViewState>) {
++    let Some((r, fit)) = page_box(view, doc, page) else { return };
++    let min = (0.5 * fit.min(1.0)).max(ViewState::MIN_ZOOM);
++    let zoom = view.zoom.clamp(min, MAX_ZOOM.max(fit).min(ViewState::MAX_ZOOM));
++    if (zoom - view.zoom).abs() > 1e-12 {
++        if let Some(last) = last.filter(|l| (l.zoom - zoom).abs() < 1e-9) {
++            (view.cx, view.cy) = (last.cx, last.cy);
++        }
++        view.zoom = zoom;
++    }
++    let z = view.zoom.max(1e-9);
++    // The centre lies between the two that put an edge of the page at its edge of the canvas.
++    let keep = |c: f64, lo: f64, hi: f64, span: f64, after: f64| {
++        let (a, b) = (lo - EDGE / z + span / 2.0, hi + after / z - span / 2.0);
++        c.clamp(a.min(b), a.max(b))
++    };
++    view.cx = keep(view.cx, r.x0, r.x1, view.vw / z, EDGE);
++    // The bottom toolbar floats over the canvas: the page's end scrolls up past it.
++    view.cy = keep(view.cy, r.y0, r.y1, view.vh / z, EDGE + view.bottom_inset.max(0.0));
++}
++
++/// A file just opened shows a page too long to read whole from its top, as wide as fits.
++pub fn open_at_top(view: &mut ViewState, doc: &figcraft_doc::Document, page: figcraft_doc::NodeId) {
++    let Some((r, fit)) = page_box(view, doc, page) else { return };
++    let zoom = fit.min(1.0).max(ViewState::MIN_ZOOM);
++    if r.height() * zoom > view.vh - 2.0 * EDGE {
++        view.zoom = zoom;
++        view.cx = r.center().x;
++        view.cy = r.y0 + (view.vh / 2.0 - EDGE) / zoom;
++    }
+ }
+diff --git a/crates/ui-egui/src/simple_tests.rs b/crates/ui-egui/src/simple_tests.rs
+index bbad50d..1ffe148 100644
+--- a/crates/ui-egui/src/simple_tests.rs
++++ b/crates/ui-egui/src/simple_tests.rs
+@@ -2,7 +2,7 @@
+ 
+ use figcraft_engine::catalog::{MENU, SEP};
+ 
+-use crate::simple::{ALLOWED, allows, path_visible, refuses, set};
++use crate::simple::{ALLOWED, allows, keep_page_in_view, path_visible, refuses, set};
+ 
+ #[test]
+ fn everything_is_offered_while_simple_mode_is_off() {
+@@ -53,3 +53,110 @@ fn each_allowed_id_is_a_real_menu_item_or_command() {
+     }
+ }
+ 
++
++#[test]
++fn simple_mode_has_no_frame_tool() {
++    set(true);
++    assert!(refuses("tool.frame"));
++    assert!(refuses("object.frameSelection"));
++    assert!(allows("tool.text"));
++    set(false);
++}
++
++#[test]
++fn a_right_click_picks_the_buried_text_or_the_section_under_it() {
++    use serde_json::{Value, json};
++    set(true);
++    let mut s = figcraft_engine::Session::new();
++    let made = |v: Value| figcraft_doc::NodeId(v["id"].as_u64().unwrap());
++    let frame = |s: &mut figcraft_engine::Session, parent: Option<figcraft_doc::NodeId>, x: f64, w: f64, h: f64| {
++        made(s.execute("frame.create", &json!({"x": x, "y": x, "width": w, "height": h, "parent": parent})).unwrap())
++    };
++    let page = frame(&mut s, None, 0.0, 800.0, 600.0);
++    let section = frame(&mut s, Some(page), 0.0, 800.0, 600.0);
++    let card = frame(&mut s, Some(section), 40.0, 300.0, 200.0);
++    let title = made(s.execute("text.create", &json!({"x": 20, "y": 20, "text": "Title", "parent": card})).unwrap());
++    s.execute("select.none", &json!({})).unwrap();
++    s.free_place = true;
++    let mut app = crate::FigApp::new(s, Box::new(crate::NoServices));
++    app.canvas.rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 800.0));
++    let view = &mut app.session.ds_mut().unwrap().view;
++    (view.vw, view.vh, view.cx, view.cy, view.zoom) = (1200.0, 800.0, 600.0, 400.0, 1.0);
++    let at = app.session.doc().unwrap().world_bounds(title).unwrap().center();
++    crate::canvas::open_context_menu(&mut app, egui::pos2(at.x as f32, at.y as f32), false);
++    assert_eq!(app.session.selection(), [title]);
++    crate::canvas::open_context_menu(&mut app, egui::pos2(700.0, 500.0), false);
++    assert_eq!(app.session.selection(), [section]);
++    set(false);
++}
++
++/// A page frame of `w`×`h` and a view of an 800×600 canvas on it.
++fn page_view(w: f64, h: f64) -> (figcraft_engine::Session, figcraft_engine::ViewState) {
++    let mut s = figcraft_engine::Session::new();
++    s.execute("frame.create", &serde_json::json!({"x": 0, "y": 0, "width": w, "height": h})).unwrap();
++    s.execute("view.set", &serde_json::json!({"vw": 800, "vh": 600, "zoom": 1, "cx": 0, "cy": 0})).unwrap();
++    let view = s.ds().unwrap().view.clone();
++    (s, view)
++}
++
++/// The part of the page `view` shows, as `(across, down)` lengths in page units.
++fn seen(view: &figcraft_engine::ViewState, w: f64, h: f64) -> (f64, f64) {
++    let across = |c: f64, span: f64, len: f64| (c + span / 2.0).min(len) - (c - span / 2.0).max(0.0);
++    (across(view.cx, view.vw / view.zoom, w), across(view.cy, view.vh / view.zoom, h))
++}
++
++#[test]
++fn the_page_stays_in_view_however_far_the_view_goes() {
++    for (w, h) in [(1440.0, 6000.0), (1440.0, 300.0), (390.0, 3000.0)] {
++        let (s, start) = page_view(w, h);
++        let ds = s.ds().unwrap();
++        for zoom in [0.001, 0.3, 1.0, 3.0, 100.0] {
++            for (cx, cy) in [(-1e6, -1e6), (1e6, 1e6), (-1e6, 1e6), (700.0, 150.0)] {
++                let mut view = figcraft_engine::ViewState { zoom, cx, cy, ..start.clone() };
++                keep_page_in_view(&mut view, &ds.doc, ds.page, None);
++                let (sw, sh) = seen(&view, w, h);
++                // All of the page that way, or a canvas full of it less the space past its edges.
++                assert!(sw * view.zoom >= (w * view.zoom).min(view.vw - 40.0) - 1.0, "{w}x{h} at {zoom} {cx},{cy}: {view:?}");
++                assert!(sh * view.zoom >= (h * view.zoom).min(view.vh - 40.0) - 1.0, "{w}x{h} at {zoom} {cx},{cy}: {view:?}");
++                assert!(w * view.zoom >= (0.4 * view.vw).min(w * 0.4), "not too small: {view:?}");
++                assert!(view.zoom <= 4.0 + 1e-9);
++            }
++        }
++    }
++}
++
++#[test]
++fn a_zoomed_in_page_still_pans_to_its_sides() {
++    let (s, mut view) = page_view(1440.0, 6000.0);
++    let ds = s.ds().unwrap();
++    (view.zoom, view.cx) = (2.0, 100.0);
++    keep_page_in_view(&mut view, &ds.doc, ds.page, None);
++    let left = view.cx;
++    view.cx = 1300.0;
++    keep_page_in_view(&mut view, &ds.doc, ds.page, None);
++    assert!(left < 300.0 && view.cx > 1100.0, "{left} {}", view.cx);
++}
++
++#[test]
++fn zooming_past_a_limit_does_not_move_the_view() {
++    let (s, mut view) = page_view(1440.0, 6000.0);
++    let ds = s.ds().unwrap();
++    (view.zoom, view.cx, view.cy) = (0.001, 720.0, 3000.0);
++    keep_page_in_view(&mut view, &ds.doc, ds.page, None);
++    let at_limit = view.clone();
++    let mut further = figcraft_engine::ViewState { zoom: at_limit.zoom / 2.0, cy: 3500.0, ..at_limit.clone() };
++    keep_page_in_view(&mut further, &ds.doc, ds.page, Some(&at_limit));
++    assert_eq!((further.zoom, further.cx, further.cy), (at_limit.zoom, at_limit.cx, at_limit.cy));
++}
++
++#[test]
++fn a_long_page_opens_at_its_top() {
++    let (s, mut view) = page_view(1440.0, 9000.0);
++    let ds = s.ds().unwrap();
++    crate::simple::open_at_top(&mut view, &ds.doc, ds.page);
++    let top = view.cy - view.vh / 2.0 / view.zoom;
++    assert!(top < 0.0 && top > -100.0, "{view:?}");
++    let opened = view.clone();
++    keep_page_in_view(&mut view, &ds.doc, ds.page, None);
++    assert_eq!(view, opened);
++}
+diff --git a/crates/ui-egui/src/toolbar.rs b/crates/ui-egui/src/toolbar.rs
+index 6f6b08e..6d81a19 100644
+--- a/crates/ui-egui/src/toolbar.rs
++++ b/crates/ui-egui/src/toolbar.rs
+@@ -125,9 +125,8 @@ const PEN: Group = Group::tools(
+ 
+ const GROUPS: &[Group] = &[MOVE, FRAME, SHAPE, PEN, TEXT, COMMENT];
+ 
+-/// Simple mode's toolbar (`crate::simple`): Move with Scale, Frame, the shapes and Text.
++/// Simple mode's toolbar (`crate::simple`): Move with Scale, the shapes and Text.
+ const S_MOVE: Group = Group::tools("move", tr_noop("Move tools"), &[(ToolId::Move, Icon::Move), (ToolId::Scale, Icon::Scale)]);
+-const S_FRAME: Group = Group::tools("frame", tr_noop("Frame tools"), &[(ToolId::Frame, Icon::Frame)]);
+ const S_SHAPE: Group = Group::tools(
+     "shape",
+     tr_noop("Shape tools"),
+@@ -141,7 +140,7 @@ const S_SHAPE: Group = Group::tools(
+     ],
+ );
+ const S_TEXT: Group = Group::tools("text", tr_noop("Text"), &[(ToolId::Text, Icon::Text)]);
+-const SIMPLE_GROUPS: &[Group] = &[S_MOVE, S_FRAME, S_SHAPE, S_TEXT];
++const SIMPLE_GROUPS: &[Group] = &[S_MOVE, S_SHAPE, S_TEXT];
+ 
+ /// Developer Mode's toolbar: the design file's, with the Annotation tool after Comment.
+ const DEV_GROUPS: &[Group] =
+diff --git a/crates/ui-egui/src/widgets/colorpicker.rs b/crates/ui-egui/src/widgets/colorpicker.rs
+index 5754846..43dba97 100644
+--- a/crates/ui-egui/src/widgets/colorpicker.rs
++++ b/crates/ui-egui/src/widgets/colorpicker.rs
+@@ -565,7 +565,12 @@ fn model_fields(ui: &mut Ui, c: Color) -> Option<(Color, bool)> {
+         ui.spacing_mut().item_spacing.x = 4.0;
+         // "LCH" and "OKLCH" need a wider dropdown; their fields and alpha give up the room.
+         let wide = matches!(MODELS.get(model).copied(), Some("LCH" | "OKLCH"));
+-        let resp = widgets::start_dropdown(ui, MODELS.get(model).copied().unwrap_or("Hex"), if wide { 66.0 } else { 52.0 }, None);
++        let mut shown = MODELS.get(model).copied().unwrap_or("Hex");
++        let simple_code = crate::simple::on() && shown == "Hex";
++        if simple_code {
++            shown = tr("Color code");
++        }
++        let resp = widgets::start_dropdown(ui, shown, if wide || simple_code { 66.0 } else { 52.0 }, None);
+         crate::right::menu_popup(&resp).show(|ui| {
+             for (i, m) in MODELS.iter().enumerate() {
+                 if crate::right::menu_item(ui, m, "") {
+@@ -1096,10 +1101,14 @@ fn blend_row(ui: &mut Ui, app: &mut FigApp, target: &PickerTarget, paint: &mut P
+ fn image_controls(app: &mut FigApp, ui: &mut Ui, target: &PickerTarget, paint: &mut Paint, mut img: ImagePaint, t: &Tokens) {
+     super::video_fill::controls(app, ui, target, &img, t);
+     widgets::start_row(ui, 16.0, |ui| {
+-        let resp = widgets::start_dropdown(ui, tr(&format!("{:?}", img.scale_mode)), 100.0, None);
++        // Simple mode's "색" is the word for a layer's fill, not for how a picture fills its box.
++        let simple = crate::simple::on();
++        let filling = if simple { tr("Fill the box") } else { tr("Fill") };
++        let shown = if img.scale_mode == ImageScaleMode::Fill { filling.to_string() } else { tr(&format!("{:?}", img.scale_mode)).to_string() };
++        let resp = widgets::start_dropdown(ui, &shown, 100.0, None);
+         crate::right::menu_popup(&resp).show(|ui| {
+             for (l, m) in [
+-                (tr("Fill"), ImageScaleMode::Fill),
++                (filling, ImageScaleMode::Fill),
+                 (tr("Fit"), ImageScaleMode::Fit),
+                 (tr("Crop"), ImageScaleMode::Crop),
+                 (tr("Tile"), ImageScaleMode::Tile),
+@@ -1128,10 +1137,12 @@ fn image_controls(app: &mut FigApp, ui: &mut Ui, target: &PickerTarget, paint: &
+         Some("") => tr("Embedded profile"),
+         Some(name) => name,
+     };
+-    widgets::start_row(ui, 16.0, |ui| {
+-        let text = trf("Color profile: {name}", &[("name", &source)]);
+-        ui.add(egui::Label::new(egui::RichText::new(text).font(regular(11.0)).color(t.text_secondary)).truncate());
+-    });
++    if !crate::simple::on() {
++        widgets::start_row(ui, 16.0, |ui| {
++            let text = trf("Color profile: {name}", &[("name", &source)]);
++            ui.add(egui::Label::new(egui::RichText::new(text).font(regular(11.0)).color(t.text_secondary)).truncate());
++        });
++    }
+     image_presets(app, ui, target, paint, img.filters);
+     let adjustments = [tr("Exposure"), tr("Contrast"), tr("Saturation"), tr("Temperature"), tr("Tint"), tr("Highlights"), tr("Shadows")];
+     let column = adjustment_label_width(ui, &adjustments);
+@@ -1404,7 +1415,13 @@ fn show_picker(app: &mut FigApp, ctx: &egui::Context) {
+     let mut pop = app.ui.picker_popover.take().unwrap_or_else(|| Popover::with_id(window_id(), tr("Custom")).pad(0.0));
+     // Beside the title, Libraries opens the style browser in the picker's place for the paints a
+     // style can go on.
+-    pop.tab = libraries_tab(app, &target).then(|| tr("Libraries").to_string());
++    // Simple mode picks a colour and no more: no libraries, paint types, blend mode or contrast.
++    let simple = crate::simple::on();
++    pop.tab = (!simple && libraries_tab(app, &target)).then(|| tr("Libraries").to_string());
++    if simple {
++        let image = matches!(paint.kind, PaintKind::Image(_));
++        pop.title = if image { tr("Image") } else { tr("Custom") }.to_string();
++    }
+     // Sampling a colour from the canvas — the eyedropper this picker's own button started, or the
+     // colour it just sampled — is the press, not a press outside: neither may close the picker.
+     let picking = app.session.tool.pick_only || app.session.tool.picked.is_some();
+@@ -1427,7 +1444,7 @@ fn show_picker(app: &mut FigApp, ctx: &egui::Context) {
+             set_color(app, &target, &mut paint, c, stop_id(), ui);
+         }
+         // Paint type.
+-        if !matches!(
++        if !simple && !matches!(
+             target,
+             PickerTarget::Effect { .. }
+                 | PickerTarget::Grid { .. }
+@@ -1440,7 +1457,7 @@ fn show_picker(app: &mut FigApp, ctx: &egui::Context) {
+             paint_type_row(ui, app, &target, &mut paint);
+         }
+         // The paint's own blend mode, with the paints and layers under it.
+-        if !matches!(
++        if !simple && !matches!(
+             target,
+             PickerTarget::Effect { .. }
+                 | PickerTarget::Grid { .. }
+@@ -1554,7 +1571,8 @@ fn show_picker(app: &mut FigApp, ctx: &egui::Context) {
+             if done {
+                 finish(app);
+             }
+-            if matches!(paint.kind, PaintKind::Solid { .. })
++            if !simple
++                && matches!(paint.kind, PaintKind::Solid { .. })
+                 && let Some((id, at)) = contrast_layer(app, &target)
+                 && contrast_row(app, ui, id, at, &t)
+             {
