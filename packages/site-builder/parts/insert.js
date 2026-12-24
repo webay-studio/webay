@@ -101,7 +101,8 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       const props = { fills: node.fill ? [node.fill] : [] };
       if (node.stroke) props.stroke = node.stroke;
       if (node.radius) props.cornerRadius = node.radius;
-      if (node.locked) props.locked = true;
+      // 사진 덮개: 잠가 두어 눌러도 아래 사진이 골라지게. 레이어 목록에서 알아보게 이름도 붙인다
+      if (node.locked) Object.assign(props, { locked: true, name: node.name });
       const made = await run('shape.rectangle', { parent: parentId, x: px, y: py, width: node.w, height: node.h, props }, node.name);
       if (!made?.id) return;
       stats.rects += 1;
