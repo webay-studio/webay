@@ -27,7 +27,7 @@ export interface SampleSet {
 export interface SampleData {
   sets: SampleSet[];
   /** 학원 이름을 줄여 쓴 예시 문장 (전체 이름은 들어 있지 않다) */
-  aliasLines: { name: string; text: string }[];
+  aliasLines: { name: string; alias: string; text: string }[];
 }
 
 /** 내 학원 관리에 저장된 정보 */
@@ -50,12 +50,12 @@ const tidy = (s: string) =>
 /** 줄바꿈까지 빈칸으로 본 글 (문장 전체를 견줄 때) */
 export const flatText = (s: string) => tidy(s).replace(/\n/g, ' ');
 
-/** 글자 사이의 줄바꿈과 낱말 사이 빈칸 차이를 허용하는 모양 */
-function loose(value: string, breaks: boolean): string {
+/** 글자 사이의 줄바꿈(breaks)을 허용하는 모양. space 는 낱말 사이 빈칸의 자리 */
+function loose(value: string, breaks: boolean, space = '\\s*'): string {
   let out = '';
   let prev = ' ';
   for (const c of flatText(value)) {
-    if (c === ' ') out += '\\s*';
+    if (c === ' ') out += space;
     else {
       if (breaks && prev !== ' ') out += '\\n?';
       out += esc(c);
@@ -65,7 +65,8 @@ function loose(value: string, breaks: boolean): string {
   return out;
 }
 
-const nameRe = (name: string) => new RegExp(`(?<![\\p{L}\\p{N}])${loose(name, true)}`, 'u');
+/** 띄어 쓰는 예시 이름('첫걸음 학원')을 붙여 쓴 것('첫걸음학원')은 다른 이름이다 */
+const nameRe = (name: string, space = '\\s+') => new RegExp(`(?<![\\p{L}\\p{N}])${loose(name, true, space)}`, 'u');
 /** 하이픈·빈칸은 무시하고, 더 긴 번호의 일부는 뺀다 */
 const phoneRe = (digits: string) =>
   new RegExp(`(?<!\\d)(?<!\\d[${DASH}])${[...digits].join(`[\\s${DASH}.()]*`)}(?![${DASH}]?\\d)`, 'u');
@@ -75,7 +76,7 @@ type Compiled = {
   names: { value: string; re: RegExp; sets: SampleSet[] }[];
   phones: { value: string; digits: string; re: RegExp; sets: SampleSet[] }[];
   addresses: { value: string; re: RegExp }[];
-  aliasLines: Map<string, { value: string; sets: SampleSet[] }>;
+  aliasLines: Map<string, { value: string; alias: string; sets: SampleSet[] }>;
 };
 
 const compiled = new WeakMap<SampleData, Compiled>();
@@ -101,7 +102,7 @@ function compile(data: SampleData): Compiled {
     names: [...names].map(([value, sets]) => ({ value, re: nameRe(value), sets })),
     phones: [...phones].map(([digits, row]) => ({ ...row, digits, re: phoneRe(digits) })),
     addresses: [...addresses].map((value) => ({ value, re: addressRe(value) })),
-    aliasLines: new Map(data.aliasLines.map((l) => [flatText(l.text), { value: l.name, sets: names.get(l.name) ?? [] }])),
+    aliasLines: new Map(data.aliasLines.map((l) => [flatText(l.text), { value: l.name, alias: l.alias, sets: names.get(l.name) ?? [] }])),
   };
   compiled.set(data, hit);
   return hit;
@@ -112,7 +113,9 @@ const otherPhone = (own: OwnInfo, sets: SampleSet[]) =>
   !!digitsOf(own.phone) && !sets.some((s) => s.phones.some((p) => digitsOf(p) === digitsOf(own.phone)));
 const otherAddress = (own: OwnInfo, sets: SampleSet[]) =>
   !!own.address.trim() && !MARK.test(own.address) && !sets.some((s) => s.addresses.some((a) => addressRe(a).test(own.address)));
-const ownName = (own: OwnInfo, re: RegExp, sets: SampleSet[]) => re.test(tidy(own.name)) && otherPhone(own, sets) && otherAddress(own, sets);
+/** 저장해 둔 이름에 그 이름이 들어 있나 (여기서는 띄어쓰기 차이를 따지지 않는다) */
+const ownName = (own: OwnInfo, name: string, sets: SampleSet[]) =>
+  nameRe(name, '\\s*').test(tidy(own.name)) && otherPhone(own, sets) && otherAddress(own, sets);
 const ownPhone = (own: OwnInfo, digits: string, sets: SampleSet[]) =>
   digitsOf(own.phone) === digits && !!own.name.trim() && !sets.some((s) => flatText(s.name) === flatText(own.name)) && otherAddress(own, sets);
 
@@ -121,9 +124,10 @@ type Hit = { kind: SampleKind; value: string };
 /** 글 한 덩이에 남은 예시 값 */
 function textHits(block: string, c: Compiled, own: OwnInfo): Hit[] {
   const hits: Hit[] = [];
-  for (const n of c.names) if (n.re.test(block) && !ownName(own, n.re, n.sets)) hits.push({ kind: 'name', value: n.value });
+  for (const n of c.names) if (n.re.test(block) && !ownName(own, n.value, n.sets)) hits.push({ kind: 'name', value: n.value });
   const line = c.aliasLines.get(flatText(block));
-  if (line && !ownName(own, nameRe(line.value), line.sets)) hits.push({ kind: 'name', value: line.value });
+  // 줄인 이름이 진짜 이름인 학원('머묾')도 있다
+  if (line && !ownName(own, line.value, line.sets) && !ownName(own, line.alias, line.sets)) hits.push({ kind: 'name', value: line.value });
   for (const p of c.phones) if (p.re.test(block) && !ownPhone(own, p.digits, p.sets)) hits.push({ kind: 'phone', value: p.value });
   const found = c.addresses.filter((a) => a.re.test(block));
   for (const a of found) hits.push({ kind: 'address', value: a.value });

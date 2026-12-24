@@ -18,7 +18,8 @@ export function sampleValues() {
     const walk = (n) => {
       const text = typeof n.text === 'string' ? n.text : '';
       // 낱말 하나뿐인 글은 직접 적은 것과 가를 수 없다
-      if (!text.includes(name) && /\s/.test(text.trim()) && aliases.some((a) => text.includes(a))) aliasLines.push({ name, text });
+      const alias = aliases.find((a) => text.includes(a));
+      if (alias && !text.includes(name) && /\s/.test(text.trim())) aliasLines.push({ name, alias, text });
       (n.kids ?? []).forEach(walk);
     };
     part.sections.forEach((s) => walk(s.root));

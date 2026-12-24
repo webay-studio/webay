@@ -96,6 +96,19 @@ describe('판단 규칙: 직접 적은 것을 예시로 보지 않는다', () =>
     expect(kinds('<body><p>새봄</p><p>학원</p></body>')).toEqual([]);
   });
 
+  it('띄어 쓰는 예시 이름을 붙여 쓴 것은 다른 이름이다', () => {
+    for (const t of ['첫걸음학원', '길목학원', '또박학원', '오솔길학원']) expect(kinds(p(t)), t).toEqual([]);
+    for (const t of ['첫걸음 학원', '첫걸음\n학원', '첫걸음<br>학원']) expect(kinds(p(t)), t).toEqual(['name']);
+  });
+
+  it('줄인 이름이 진짜 이름인 학원은 내 정보를 적어 두면 통과한다', () => {
+    const mine: OwnInfo = { name: '머묾', phone: '02-2600-1234', address: '서울 양천구 목동로 1' };
+    const file = read('c08.json');
+    expect(scan(page(file, { ...filled, ...mine }), mine)).toEqual([]);
+    expect(kinds(p('머묾의 수업 방식'), { ...mine, phone: '' })).toEqual(['name']);
+    expect(kinds(p('머묾의 수업 방식'), { ...mine, address: '' })).toEqual(['name']);
+  });
+
   it('줄여 쓴 이름은 예시 문장 그대로일 때만', () => {
     expect(kinds(p('머묾의 수업 방식'))).toEqual(['name']);
     expect(kinds(p('머묾의<br>수업 방식'))).toEqual(['name']);
