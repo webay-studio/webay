@@ -330,9 +330,20 @@ export function extractSection(arg) {
   // 칸의 stroke 를 빼고, 그 줄 굵기만큼의 얇은 사각형을 칸 위에 따로 얹는다(세로로 쌓이는 한 칸 위·아래라 겹치지 않는다).
   // 옆으로 넘겨보는 칸(사진 줄 등): 칸 밖 내용은 잘라 둔다. 안 그러면 올린 페이지가 옆으로 길게 넘친다
   const scroller = (el) => el.scrollWidth > el.clientWidth + 4 && getComputedStyle(el).overflowX !== 'visible';
+  // 손으로 넘기는 사진 줄(overflow auto·scroll)은 올린 페이지에서 '밖 자르기'가 안 된다 → 보이는 만큼만 담는다
+  const cut = (nodes, right) => nodes.flatMap((n) => {
+    if (n.rect.x >= right - 8) return [];
+    const over = n.rect.x + n.rect.w > right + 1;
+    if (over && n.k === 'text') return [];
+    const out = over ? { ...n, rect: { ...n.rect, w: right - n.rect.x } } : n;
+    return [out.kids ? { ...out, kids: cut(out.kids, right) } : out];
+  });
   const build = (el) => {
     const node = buildRaw(el);
-    if (node?.k === 'frame' && scroller(el)) node.clip = true;
+    if (node?.k === 'frame' && scroller(el)) {
+      node.clip = true;
+      if (/auto|scroll/.test(getComputedStyle(el).overflowX)) node.kids = cut(node.kids, node.rect.x + node.rect.w);
+    }
     if (!node || !node.stroke) return node;
     const cs1 = getComputedStyle(el);
     const side = (k) => parseFloat(cs1['border' + k + 'Width']) || 0;
