@@ -1,4 +1,4 @@
-// 저장소 인터페이스. 구현은 두 가지: FileStore(로컬·테스트), BlobStore(Vercel Blob 운영).
+// 저장소 인터페이스. 구현: FileStore(로컬·테스트), SupabaseStore(Supabase Storage, 운영), BlobStore(Vercel Blob).
 // 키는 '/' 로 나눈 경로 문자열이다 (예: sites/<사용자>/site.json). 키에 '..' 나 절대경로는 쓸 수 없다.
 
 export type StoreBody = Uint8Array | string;

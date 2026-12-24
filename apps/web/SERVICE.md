@@ -53,9 +53,19 @@ pnpm --filter @webay/web start
   - `slug.ts` — 주소 규칙과 금지어 (`www`, `admin` 등)
   - `serve.ts`, `host.ts` — 공개 파일 찾기, 주소에서 이름 뽑기
   - `academy/` — 내 학원 관리 자료·로직. 자료 접근은 `repository.ts`(AcademyRepo) 한 곳, 상담 전달은 `InquirySink`
-  - `store/` — 저장소 (`STORE=file` 기본, 운영은 `STORE=blob`)
+  - `store/` — 파일 저장소 (사진·미리보기·공개 파일·편집 초안). 고르는 법은 아래
 - `public/editor/` — 편집 화면 (정적 파일). `/my` 안의 iframe 으로 열려요. 뒷단은 `/api/editor/*` 로 불러요.
 - `../../packages/site-builder/` — 블록을 조립해 정적 HTML 을 만드는 곳. 편집 화면의 디자인·블록 정의도 여기서 와요.
+
+### 파일 저장소 고르기
+
+| 종류 | 언제 |
+| --- | --- |
+| `file` | 로컬·테스트 기본 (`apps/web/.data/`) |
+| `supabase` | Vercel 운영(`VERCEL_ENV=production`)에 Supabase 설정이 있으면 자동. 비공개 버킷 `webay-files` |
+| `blob` | `STORE=blob` 을 적었을 때만 (Vercel Blob. 무료 한도가 작아 지금은 쓰지 않아요) |
+
+`STORE` 환경변수를 적으면 그 값을 따라요. `supabase` 는 버킷을 먼저 만들어야 해요 ([SUPABASE_SETUP.md](./SUPABASE_SETUP.md) ⑧).
 
 ## 3. 테스트
 

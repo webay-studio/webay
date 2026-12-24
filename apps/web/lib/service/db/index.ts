@@ -3,6 +3,7 @@
 //   · 서버 키와 NEXT_PUBLIC_SUPABASE_URL 이 둘 다 있으면 Supabase, 아니면 파일(또는 STORE) 위 json.
 //   · 키 값은 코드에 두지 않고 환경변수에서만 읽는다.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { supabaseConfig } from '../config';
 import { getStore } from '../store';
 import { StoreRecords } from './store-records';
 import { SupabaseRecords } from './supabase-records';
@@ -11,15 +12,9 @@ import type { Records } from './types';
 export * from './types';
 export { StoreRecords, recordKeys } from './store-records';
 export { SupabaseRecords } from './supabase-records';
+export { supabaseConfig };
 
 type Env = Record<string, string | undefined>;
-
-/** 서버 키와 URL 이 다 있을 때만 값을 준다. 없으면 null (그러면 파일 기록을 쓴다). */
-export function supabaseConfig(env: Env = process.env): { url: string; key: string } | null {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key = env.SUPABASE_SECRET_KEY?.trim() || env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  return url && key ? { url, key } : null;
-}
 
 let client: SupabaseClient | undefined;
 let override: Records | undefined;
