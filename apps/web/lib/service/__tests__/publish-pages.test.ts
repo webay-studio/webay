@@ -275,6 +275,44 @@ describe('중간에 실패해도 공개본이 열린다', () => {
   });
 });
 
+describe('예전 공개의 모양표', () => {
+  it('직전 첫 화면의 모양표는 한 번 더 남기고, 그보다 오래된 것은 지운다', async () => {
+    const e = await env();
+    await saveTwoPages(e);
+    await legacy(e);
+    const cssNow = async () => /href="(style-[0-9a-f]+\.css)"/.exec((await open(e.store, '')).text)![1];
+    const recolor = async (color: string) => {
+      const docs = (await e.records.getDocs(U))!;
+      await e.records.putDocs(U, { ...docs, site: { ...docs.site, 스타일: { ...(docs.site.스타일 as object), 대표색: color } } });
+      await legacy(e);
+    };
+    const first = await cssNow();
+    await recolor('#123456');
+    const second = await cssNow();
+    expect(second).not.toBe(first);
+    expect((await open(e.store, first)).status).toBe(200);
+    await recolor('#654321');
+    expect((await open(e.store, first)).status).toBe(404);
+    expect((await open(e.store, second)).status).toBe(200);
+    // 새 공개를 사이에 끼워도 하위 페이지가 쓰던 모양표를 남긴다
+    const third = await cssNow();
+    await publishNew(e, 'upload-0001', '새화면');
+    await recolor('#0f766e');
+    expect((await open(e.store, third)).status).toBe(200);
+  });
+
+  it('예전 이름(style.css)으로 공개돼 있던 사이트도 직전 모양표가 남는다', async () => {
+    const e = await env();
+    await saveTwoPages(e);
+    await e.store.put(keys.published(SLUG, 'style.css'), 'body{}');
+    await e.store.put(keys.published(SLUG, 'index.html'), '<link rel="stylesheet" href="style.css">');
+    await legacy(e);
+    expect((await open(e.store, 'style.css')).status).toBe(200);
+    await legacy(e);
+    expect((await open(e.store, 'style.css')).status).toBe(404);
+  });
+});
+
 describe('느린 저장소', () => {
   const many = Array.from({ length: 40 }, (_, i) => asset(i + 10));
 

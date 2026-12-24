@@ -7,10 +7,11 @@ import { isHosted, rootDomain } from './config';
 import { prepareForPublish } from './academy/publicize';
 import { attachSubdomain, type AttachResult } from './domains';
 import { ApiError } from './errors';
+import { subPageFiles } from './figcraft-pages';
 import { mimeOf } from './files';
 import { bestEffort, mapLimit, STORE_PARALLEL } from './parallel';
 import { clearPublishMode, NEW_EDITOR_CODE, NEW_EDITOR_MESSAGE, publishedByFigcraft } from './publish-mode';
-import type { Store } from './store/types';
+import { textOf, type Store } from './store/types';
 import { keys, loadState, readMeta, safeRender } from './sites';
 import { slugProblem } from './slug';
 
@@ -60,6 +61,22 @@ function versionStyle(files: Record<string, string>): Record<string, string> {
 }
 
 /**
+ * 지금 공개된 화면이 쓰는 모양표 이름. 다시 공개한 뒤에도 방문자는 잠시 직전 index.html(serve.ts 의 캐시)을 볼 수 있어,
+ * 그 모양표는 이번 청소에서 한 번 더 남긴다. 첫 화면이 새 편집 화면의 것이면 하위 페이지에서 찾는다.
+ */
+async function liveStyle(store: Store, slug: string): Promise<string | null> {
+  const styleOf = async (rel: string) => {
+    const body = await store.get(keys.published(slug, rel));
+    return body ? (/href="(style(?:-[0-9a-f]+)?\.css)"/.exec(textOf(body))?.[1] ?? null) : null;
+  };
+  const first = await styleOf('index.html');
+  if (first) return first;
+  const prefix = keys.publishedPrefix(slug);
+  const [sub] = subPageFiles((await store.list(prefix)).map((key) => key.slice(prefix.length)));
+  return sub ? styleOf(sub) : null;
+}
+
+/**
  * 저장본을 공개한다. 그리기 → 주소 차지 → 사진 → 하위 페이지 → 도메인 연결 → index.html → 기록 → 청소 순서.
  * index.html 을 마지막에 바꾸므로 중간에 실패해도 공개된 첫 화면은 그대로이고, 다시 누르면 된다.
  * 마지막 공개가 새 편집 화면이었으면 confirm 없이는 409 (예전 디자인으로 덮어쓰기 때문).
@@ -82,6 +99,9 @@ export async function publishSite(store: Store, records: Records, u: string, slu
 
   const files = versionStyle(r.files);
   const names = new Set<string>(Object.keys(files));
+  // 파일을 덮어쓰기 전에 읽는다
+  const previousStyle = await liveStyle(store, slug);
+  if (previousStyle) names.add(previousStyle);
   const write = (name: string, body: string | Uint8Array) => store.put(keys.published(slug, name), body, mimeOf(name));
   // 사진은 이 사용자의 것만 복사한다
   const imgPrefix = keys.imagesPrefix(u);
