@@ -14,9 +14,9 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # 커밋본(HEAD)을 보낸다. 작업 폴더를 tar 로 그대로 보내면 macOS 의 한글 폴더 이름(NFD)이 달라져 예시를 못 찾는다(빈 미리보기). 그래서 먼저 commit 한다.
-git -C "$WEBAY" archive HEAD packages/site-builder | tar -x -C "$TMP"
+git -C "$WEBAY" archive HEAD packages/site-builder apps/web/public/figcraft/fonts | tar -x -C "$TMP"
 mkdir -p "$TMP/harness" && cp "$HERE/thumb-render.mjs" "$TMP/harness/"
-tar -C "$TMP" -cf - packages harness | ssh "$HOST" "rm -rf /home/psedu/$RUN && mkdir -p /home/psedu/$RUN && tar -C /home/psedu/$RUN -xf -"
+tar -C "$TMP" -cf - packages apps harness | ssh "$HOST" "rm -rf /home/psedu/$RUN && mkdir -p /home/psedu/$RUN && tar -C /home/psedu/$RUN -xf -"
 ssh "$HOST" "docker create --name $RUN --memory=3g --cpus=2 node:24-bookworm sh -c '
   set -e
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends chromium webp fonts-noto-cjk ca-certificates >/dev/null

@@ -110,7 +110,8 @@ export const slackWidth = (w) => Math.ceil(w * 1.06);
 export function absorbTextSlack(node) {
   const L = node.layout;
   const kids = node.kids ?? [];
-  if (!L || L.mode !== 'horizontal' || kids.length < 2) return node;
+  // 색·테두리가 있는 칸(버튼)은 정보줄이 아니다: 여백을 지우면 글이 테두리에 붙는다
+  if (!L || L.mode !== 'horizontal' || kids.length < 2 || node.fill || node.stroke) return node;
   const [pt, pr, pb, pl] = L.pad ?? [0, 0, 0, 0];
   const main = L.align?.main ?? 'min';
   let pad;

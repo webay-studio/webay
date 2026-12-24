@@ -1,5 +1,6 @@
 // 새 편집 화면의 공개: 편집기가 내보낸 HTML·사진을 이 사용자의 주소에 올린다 (/api/figcraft/upload).
 import { batchAssets, type Asset } from './batch';
+import { whenIdle } from './one-step';
 import { errorText } from './useDraftSave';
 
 type Figcraft = { execute(cmd: string, params?: unknown): Promise<any> };
@@ -27,6 +28,7 @@ export async function publishFigcraft(
   if (!fc) return { ok: false, error: '편집 화면이 아직 준비되지 않았어요. 잠시 뒤 다시 눌러 주세요.' };
   try {
     onProgress('페이지를 만드는 중이에요…');
+    await whenIdle(fc);
     const out = (await fc.execute('file.exportSiteHtml')) as { html: string; assets: Asset[] };
     const uploadId = crypto.randomUUID();
     const batches = batchAssets(out.assets ?? []);

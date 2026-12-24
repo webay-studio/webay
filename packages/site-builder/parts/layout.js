@@ -103,7 +103,9 @@ export function toPart(raw, opts = {}) {
   if (raw.fill) base.fill = raw.fill;
   if (raw.stroke) base.stroke = raw.stroke;
   if (raw.radius) base.radius = r1(raw.radius);
-  if (raw.k === 'text') return { ...base, text: raw.text, font: raw.font, links: raw.links ?? [] };
+  if (raw.clip) base.clip = true;
+  if (raw.locked) base.locked = true;
+  if (raw.k === 'text') return { ...base, text: raw.text, font: raw.font, links: raw.links ?? [], ...(raw.lines ? { lines: true } : {}) };
   if (raw.k === 'image') return { ...base, src: raw.src, href: raw.href };
   if (raw.k === 'rect') return { ...base, href: raw.href };
   return { ...frameNode(raw, opts), ...base, k: 'frame', href: raw.href };
@@ -128,6 +130,11 @@ function frameNode(raw, opts) {
     }
   }
   const rows = clusterRows(kids);
+  // 키 큰 칸 때문에 한 줄로 묶였지만 위아래로 쌓인 칸이 있으면(제목·설명 옆 화살표) 가로로 늘어놓을 수 없다 → 잰 자리에 둔다
+  const stacked = (a, b) => Math.min(a.rect.x + a.rect.w, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x) > Math.min(a.rect.w, b.rect.w) * 0.5;
+  if (rows.length === 1 && kids.some((a, i) => kids.slice(i + 1).some((b) => stacked(a, b)))) {
+    return { layout: null, kids: kids.map((c) => ({ ...toPart(c, opts), x: r1(c.rect.x - raw.rect.x), y: r1(c.rect.y - raw.rect.y) })) };
+  }
   const inner = raw.rect;
   let mode, children, cells = false;
   if (rows.length === 1) {
@@ -193,6 +200,8 @@ export function sizeH(c, part, mode, innerW) {
     return full ? 'fill' : 'fixed';
   }
   if (part.k === 'frame') {
+    // 넘겨보는 칸은 보이는 폭을 지킨다 (감싸면 안의 사진 전부만큼 넓어진다)
+    if (part.clip) return c.rect.w >= innerW * 0.97 ? 'fill' : 'fixed';
     if (full) return 'fill';
     // 감싸기(hug)인 줄에 고정 폭 줄 칸이 있으면 올릴 때 칸 폭이 %로 바뀌어 줄이 칸 합보다 좁아진다 → 잰 폭을 준다
     const fixedRowKids = (part.kids ?? []).some((k) => k.k === 'frame' && k.layout && k.sizingH === 'fixed');

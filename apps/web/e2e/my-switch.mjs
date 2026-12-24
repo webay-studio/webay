@@ -92,6 +92,18 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   const T = (id) => page.locator(`[data-testid="${id}"]`);
   await page.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
+  // 첫 방문 채우기는 효과 없이 한 번에: 편집기가 뜬 뒤 화면이 가려진 시간(늦어도 5초에 보인다) 안에 끝나야 한다
+  const fillMs = await page.evaluate(() => new Promise((done) => {
+    let ready = 0;
+    const tick = () => {
+      if (!ready && document.querySelector('[data-testid="editor3-canvas"]')?.contentWindow?.figcraft) ready = performance.now();
+      if (ready && /넣었어요/.test(document.querySelector('[data-testid="editor3-panel-note"]')?.textContent ?? '')) return done(Math.round(performance.now() - ready));
+      setTimeout(tick, 30);
+    };
+    tick();
+  }));
+  log(`첫 방문 채우기: 편집기가 뜬 뒤 ${fillMs}ms`);
+  assert.ok(fillMs < 5000, `첫 방문 채우기가 늦어요: ${fillMs}ms`);
   await page.waitForFunction(() => /저장됨/.test(document.querySelector('[data-testid="editor3-draft-status"]')?.textContent ?? ''), null, { timeout: 180000 });
   const exported = await page.evaluate(() => document.querySelector('[data-testid="editor3-canvas"]').contentWindow.figcraft.execute('file.exportSiteHtml'));
   const textOnly = exported.html.replace(/<[^>]+>/g, '').replace(/\s+/g, '');

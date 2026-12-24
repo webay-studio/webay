@@ -69,13 +69,14 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
     if (r) stats.links += 1;
   };
 
-  const place = async (node, parentId, px, py, inCellRow = false) => {
+  const place = async (node, parentId, px, py, inCellRow = false, centered = false) => {
     if (node.k === 'frame') {
       const props = { sizingH: node.sizingH ?? 'fixed', sizingV: node.sizingV ?? 'fixed' };
       // 배경이 없으면 채우기를 비운다 (frame.create 는 기본 흰 채우기를 준다)
       props.fills = node.fill ? [node.fill] : [];
       if (node.stroke) props.stroke = node.stroke;
       if (node.radius) props.cornerRadius = node.radius;
+      if (node.clip) props.clip = true;
       if (node.layout) {
         props.layout = node.layout.mode;
         props.gap = node.layout.gap;
@@ -92,13 +93,24 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       const kids = node.kids ?? [];
       const cellRow = node.layout?.mode === 'horizontal' && !node.layout.gap && kids.length > 1
         && kids.every((k) => k.k === 'text' && k.sizingH === 'fixed' && !k.noSlack);
-      for (const kid of kids) await place(kid, made.id, kid.x ?? 0, kid.y ?? 0, cellRow);
+      const centers = node.layout?.mode === 'vertical' && node.layout.align?.cross === 'center';
+      // 칸마다 6% 여유를 주면 줄 폭을 넘는 줄은 마지막 메뉴 글이 잘린다('학부모 공지·상') → 잰 칸 폭 그대로, 마지막 글만 글 폭만큼
+      const room = (node.w ?? 0) - (node.layout?.pad?.[1] ?? 0) - (node.layout?.pad?.[3] ?? 0);
+      const tight = cellRow && kids.reduce((sum, k) => sum + slackWidth(k.w), 0) > room + 1;
+      for (const [i, k] of kids.entries()) {
+        // 여러 줄로 꺾이는 마지막 글(표의 설명 칸)은 한 줄로 펴지면 안 되므로 잰 폭 그대로
+        const single = !String(k.text).includes('\n') && (k.h ?? 0) <= (k.font?.lh || (k.font?.size ?? 16) * 1.4) * 1.6;
+        const kid = !tight ? k : i === kids.length - 1 && single ? { ...k, sizingH: 'hug' } : { ...k, exact: true };
+        await place(kid, made.id, kid.x ?? 0, kid.y ?? 0, cellRow, centers);
+      }
       return made.id;
     }
     if (node.k === 'rect') {
       const props = { fills: node.fill ? [node.fill] : [] };
       if (node.stroke) props.stroke = node.stroke;
       if (node.radius) props.cornerRadius = node.radius;
+      // 사진 덮개: 잠가 두어 눌러도 아래 사진이 골라지게. 레이어 목록에서 알아보게 이름도 붙인다
+      if (node.locked) Object.assign(props, { locked: true, name: node.name });
       const made = await run('shape.rectangle', { parent: parentId, x: px, y: py, width: node.w, height: node.h, props }, node.name);
       if (!made?.id) return;
       stats.rects += 1;
@@ -116,17 +128,23 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
         letterSpacing: f.ls || 0,
         textAlign: f.align ?? 'left',
       };
-      const made = await run('text.create', { parent: parentId, text: node.text, x: px, y: py, props }, node.name);
+      // 굳힌 칸(noSlack)의 한 줄 글은 잰 폭 그대로라, 편집기 글 폭이 1px 만 넓어도 끝 글자가 다음 줄로 넘어가 잘린다
+      // ('전화 상/담', '1단/계'). 몇 px 여유를 주되 가운데·오른쪽 맞춤 글은 자리가 안 밀리게 그만큼 왼쪽에서 시작한다
+      const oneLine = !String(node.text ?? '').includes('\n') && (node.h ?? 0) <= (f.lh || (f.size ?? 16) * 1.4) * 1.6;
+      const spare = node.noSlack && oneLine ? Math.max(2, slackWidth(node.w) - node.w) : 0;
+      const back = f.align === 'center' ? spare / 2 : f.align === 'right' ? spare : 0;
+      const made = await run('text.create', { parent: parentId, text: node.text, x: px - back, y: py, props }, node.name);
       if (!made?.id) return;
       stats.texts += 1;
       // 고정 폭: 줄이 바뀌는 높이는 글이 정한다 (390 으로 줄이면 자연스럽게 줄바꿈)
       // 한 줄 글은 글 폭만큼(줄 안 바뀜), 칸을 채우는 글은 칸 폭, 여러 줄 글은 줄 폭을 고정하고 높이는 글이 정한다
-      const sizing = node.sizingH === 'hug' || (!node.noSlack && !inCellRow && shortLabelNeedsHug(node))
+      // 그림대로 줄을 끊은 왼쪽 맞춤 제목(lines)은 글 폭만큼: 칸 폭에서 한 글자가 더 넘어가지 않게
+      const sizing = node.sizingH === 'hug' || (node.lines && ((f.align ?? 'left') === 'left' || (f.align === 'center' && centered))) || (!node.noSlack && !inCellRow && shortLabelNeedsHug(node))
         ? { sizingH: 'hug', textAutoResize: 'widthAndHeight' }
         : node.sizingH === 'fill'
           ? { sizingH: 'fill', textAutoResize: 'height' }
           // 칸 폭에 살짝 여유(6%)를 둬서 브라우저 글꼴 폭 차이로 긴 글 단어가 줄 끝에서 쪼개지지 않게 한다
-          : { sizingH: 'fixed', width: node.noSlack ? node.w : slackWidth(node.w), textAutoResize: 'height' };
+          : { sizingH: 'fixed', width: node.exact ? node.w : node.noSlack ? node.w + spare : slackWidth(node.w), textAutoResize: 'height' };
       await run('node.set', { id: made.id, props: sizing }, node.name);
       for (const l of node.links ?? []) {
         if (!hasHref(l.href)) continue;

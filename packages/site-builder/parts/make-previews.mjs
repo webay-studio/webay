@@ -1,23 +1,20 @@
-// 빌드 때 1회: 디자인 59개의 섹션을 1440 폭으로 그려, 섹션마다 작은 webp 미리보기를 만든다 (부품 패널의 그림).
+// 빌드 때 1회: 디자인 59개의 예시 홈(design-home.mjs)을 1440 폭으로 그려, 섹션마다 작은 webp 미리보기를 만든다 (부품 패널의 그림).
 // 사용: node packages/site-builder/parts/make-previews.mjs [--only c01,c02] [--out apps/web/public/builder/previews] [--width 360]
 // 결과: <out>/<디자인id>/<순번>.webp (순번 = 페이지 안 섹션 번호 si). 실패는 <out>/_failures.json 에 적는다.
-// 그리는 방법은 make-parts.mjs 와 같다(같은 샘플 학원·같은 디자인). 변환은 cwebp 로 한다 (CWEBP 환경변수로 경로를 바꿀 수 있다).
+// 그리는 방법은 make-parts.mjs 와 같다(같은 디자인 예시 홈). 변환은 cwebp 로 한다 (CWEBP 환경변수로 경로를 바꿀 수 있다).
 // 개발 서버에서 돌린다 (packages/site-builder/parts/run-previews-dev.sh). 맥에서 무겁게 돌리지 않는다.
-import { mkdir, writeFile, readFile, copyFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import { DESIGN_FILES, applyDesign } from '../editor/designs.js';
-import { renderSite } from '../src/render.js';
+import { registeredDesigns, settle, writeDesignHome } from './design-home.mjs';
 import { loadChromium } from './make-parts.mjs';
 
 const run = promisify(execFile);
 const HERE = dirname(fileURLToPath(import.meta.url));
-const SITE_ROOT = resolve(HERE, '..');
-const REPO_ROOT = resolve(SITE_ROOT, '../..');
-const SAMPLE = join(SITE_ROOT, 'samples/첫화면');
+const REPO_ROOT = resolve(HERE, '../../..');
 const RENDER_W = 1440;
 
 const args = process.argv.slice(2);
@@ -27,17 +24,6 @@ const OUT = resolve(argOf('--out', join(REPO_ROOT, 'apps/web/public/builder/prev
 const WIDTH = Number(argOf('--width', '360'));
 const QUALITY = String(argOf('--quality', process.env.WEBP_Q ?? '60'));
 const CWEBP = process.env.CWEBP ?? 'cwebp';
-
-/** 애니메이션(흐림 → 선명)을 끄고 사진을 전부 읽게 한다 (그림이 옅거나 빈 칸으로 나오지 않게) */
-export async function settle(page) {
-  await page.addStyleTag({ content: '*,*::before,*::after{opacity:1!important;transform:none!important;transition:none!important;animation:none!important}' });
-  await page.evaluate(async () => {
-    document.querySelectorAll('img').forEach((i) => { i.loading = 'eager'; i.decoding = 'sync'; });
-    await Promise.all([...document.images].map((i) => (i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; }))));
-  });
-  await page.evaluate(() => document.fonts && document.fonts.ready);
-  await page.waitForTimeout(400);
-}
 
 /** 섹션 si 의 칸들을 감싸는 자리(페이지 좌표). 보이는 칸이 없으면 null */
 export async function sectionClip(page, si) {
@@ -55,14 +41,8 @@ export async function sectionClip(page, si) {
 
 /** 디자인 하나를 그려 섹션마다 PNG 를 찍는다. [{ si, png }] 와 빈 섹션 목록을 돌려준다. */
 export async function shootDesign(browser, design, scratch) {
-  const site = JSON.parse(await readFile(join(SAMPLE, '사이트.json'), 'utf8'));
-  const academy = JSON.parse(await readFile(join(SAMPLE, '학원.json'), 'utf8'));
-  const next = applyDesign(site, design, { 영역순서: true, 지워도됨: true });
-  const { files } = renderSite(next, academy, { mark: true });
   const dir = join(scratch, design.id);
-  await mkdir(join(dir, 'images'), { recursive: true });
-  for (const [name, content] of Object.entries(files)) await writeFile(join(dir, name), content);
-  for (const f of await readdir(join(SAMPLE, 'images'))) await copyFile(join(SAMPLE, 'images', f), join(dir, 'images', f));
+  const { inputHash } = await writeDesignHome(design, dir, { mark: true });
 
   const page = await browser.newPage({ viewport: { width: RENDER_W, height: 900 } });
   try {
@@ -84,7 +64,7 @@ export async function shootDesign(browser, design, scratch) {
         failures.push({ si, reason: String(e?.message ?? e).slice(0, 200) });
       }
     }
-    return { shots, failures };
+    return { shots, failures, inputHash };
   } finally {
     await page.close();
   }
@@ -107,11 +87,16 @@ async function main() {
   await mkdir(scratch, { recursive: true });
   await mkdir(OUT, { recursive: true });
   const failures = [];
+  // 목록 그림·부품과 같은 예시로 찍었는지 확인하는 지문 (test/design-parts.test.js)
+  const hashFile = join(OUT, '_hashes.json');
+  const hashes = await readFile(hashFile, 'utf8').then(JSON.parse).catch(() => ({}));
   let count = 0;
   try {
-    for (const design of DESIGN_FILES.filter((d) => d.등록 && (!only || only.includes(d.id)))) {
+    for (const design of registeredDesigns(only)) {
       try {
-        const { shots, failures: sectionFails } = await shootDesign(browser, design, scratch);
+        const { shots, failures: sectionFails, inputHash } = await shootDesign(browser, design, scratch);
+        hashes[design.id] = inputHash;
+        await rm(join(OUT, design.id), { recursive: true, force: true }); // 섹션 순번이 바뀌어도 옛 그림이 남지 않게
         for (const f of sectionFails) failures.push({ design: design.id, ...f });
         for (const { si, png } of shots) {
           await toWebp(png, join(OUT, design.id, `${si}.webp`), scratch);
@@ -127,6 +112,7 @@ async function main() {
     await browser.close();
   }
   await writeFile(join(OUT, '_failures.json'), JSON.stringify(failures, null, 2));
+  await writeFile(hashFile, JSON.stringify(hashes, null, 1) + '\n');
   await rm(scratch, { recursive: true, force: true });
   console.log(`previews=${count} failures=${failures.length}`);
 }

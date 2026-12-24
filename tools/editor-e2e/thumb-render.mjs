@@ -1,6 +1,6 @@
 // 소개 화면 디자인 썸네일(59장)과 확인용 모아 보기 그림을 만든다. 개발 서버 docker 안에서 돈다(맥 금지).
 // 사용: node tools/editor-e2e/thumb-render.mjs --sb <packages/site-builder 폴더> --out <결과 폴더> [--mode all|thumbs|cards|sheets]
-//  - thumbs : 디자인별 홈 미리보기(예시 학원 한 벌 입힌 것)를 1100×688 로 찍어 960×600 webp 로 만든다 (cwebp 필요). <out>/thumbs/<id>.webp
+//  - thumbs : packages/site-builder/scripts/shot-designs.mjs 로 목록 그림(1440×900 첫 화면 → 960×600 webp)을 만든다. <out>/thumbs/<id>.webp
 //  - cards  : 썸네일을 소개 화면 카드 실제 크기(266px 폭, 16:10)로 한 장에 모은다. <out>/sheets/cards-sheet.jpg
 //  - sheets : 1440·390 폭 홈 미리보기를 8~12개씩 묶은 그림. <out>/sheets/1440-sheet-N.jpg, 390-sheet-N.jpg
 //  - names  : id · 학원 이름 · 메인 제목(화면의 첫 h1) 을 <out>/names.json 에 적는다.
@@ -25,7 +25,7 @@ const { designPreviews } = await import(pathToFileURL(join(SB, 'editor', 'core.j
 const { DESIGNS } = await import(pathToFileURL(join(SB, 'editor', 'designs.js')).href);
 const { exampleOf } = await import(pathToFileURL(join(SB, 'editor', 'examples.js')).href);
 
-const THUMB_W = 1100, THUMB_H = 688;          // 16:10 — 960×600 으로 줄인다
+const THUMB_W = 1100, THUMB_H = 688;          // debug 모드의 화면 크기
 const SHEET_W = [1440, 390], SHEET_H = { 1440: 900, 390: 844 };
 const CARD_W = 266;                            // 소개 화면 카드 실제 폭 (1120 컨테이너, 4열, 간격 18)
 
@@ -89,42 +89,22 @@ if (MODE === 'debug') {
   }
   await writeFile(join(OUT, 'debug.json'), JSON.stringify(report, null, 1));
 }
-// 장면 설정(디자인별, 카드 한 장에서 학원이 알아보이게). w: 찍는 폭(기본 1100). y·hh: 머리글(0~hh)을 위에 붙이고 y 아래 본문을 이어 붙인다
-// (큰 사진·제목이 첫 화면 아래에 있을 때). 근거: 전체 길이 그림에서 확인 (T-256)
-const SCENES = { c28: { y: 520, hh: 126 }, c40: { y: 700, hh: 81 } };
-const thumbShot = async (page, id, W, H) => {
-  const sc = SCENES[id] ?? {};
-  const png = join(tmpShots, `${id}.png`);
-  if (!sc.y) { await page.screenshot({ path: png, clip: { x: 0, y: 0, width: W, height: H } }); return png; }
-  const hh = sc.hh, bh = H - hh;
-  // 뷰포트를 y+bh 높이로 잡아 두었으므로(아래 loop) 클립이 화면 안에 들어간다
-  await page.screenshot({ path: join(tmpShots, `${id}-head.png`), clip: { x: 0, y: 0, width: W, height: hh } });
-  await page.screenshot({ path: join(tmpShots, `${id}-body.png`), clip: { x: 0, y: sc.y, width: W, height: bh } });
-  const comp = join(tmpShots, `${id}-comp.html`);
-  await writeFile(comp, `<!doctype html><body style="margin:0;width:${W}px;height:${H}px;position:relative;overflow:hidden">` +
-    `<img src="${id}-head.png" style="position:absolute;left:0;top:0;width:${W}px;height:${hh}px">` +
-    `<img src="${id}-body.png" style="position:absolute;left:0;top:${hh}px;width:${W}px;height:${bh}px"></body>`);
-  const cp = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 2 });
-  await cp.goto('file://' + comp, { waitUntil: 'load' });
-  await cp.screenshot({ path: png, clip: { x: 0, y: 0, width: W, height: H } });
-  await cp.close();
-  return png;
-};
 try {
-  if (MODE === 'all' || MODE === 'thumbs' || MODE === 'names') {
+  if (MODE === 'all' || MODE === 'thumbs') {
+    // 목록 그림은 부품·미리보기와 같은 예시 홈에서 찍는 shot-designs 한 곳에서만 만든다 (T-358: 따로 찍으면 눌렀을 때 내용이 달라진다)
+    execFileSync(process.execPath, [join(SB, 'scripts', 'shot-designs.mjs'), '--mode', 'thumb', '--out', thumbsDir], {
+      stdio: 'inherit',
+      env: { ...process.env, CHROME, PLAYWRIGHT_CORE: require.resolve('playwright-core') },
+    });
+  }
+  if (MODE === 'all' || MODE === 'names') {
     for (const id of ids) {
-      const W = SCENES[id]?.w ?? THUMB_W, H = Math.round(W * 10 / 16);
-      const VH = SCENES[id]?.y ? SCENES[id].y + H - SCENES[id].hh : H;
-      const page = await openDoc(id, W, VH, 2);
+      const page = await openDoc(id, 1440, 900);
       const h1 = await page.evaluate(() => {
         const t = (s) => document.querySelector(s)?.innerText.replace(/\s+/g, ' ').trim() ?? '';
         return t('h1') || t('h2') || t('h3');
       });
       names.push({ id, 학원이름: nameOf(id), 메인제목: h1 });
-      if (MODE !== 'names') {
-        const png = await thumbShot(page, id, W, H);
-        execFileSync('cwebp', ['-quiet', '-q', process.env.WEBP_Q ?? '82', '-resize', '960', '600', png, '-o', join(thumbsDir, `${id}.webp`)]);
-      }
       await page.close();
     }
     await writeFile(join(OUT, 'names.json'), JSON.stringify(names, null, 2) + '\n');

@@ -7,7 +7,10 @@ export type FrameId = number | string;
 /** parts-io 가 기억하는 페이지 틀 id 를 읽고 쓰는 곳 */
 export type FrameMemory = { get: () => any; set: (id: any) => void };
 export type StepFailure = { name: string; cmd: string; reason: string };
-type Step = { command: string; params: any };
+export type Step = { command: string; params: any };
+/** 받아 적은 명령을 실행하는 방법. 기본은 command.batch 한 번. 결과는 command.batch 와 같은 모양이어야 한다. */
+export type Play = (fc: Figcraft, label: string, steps: Step[]) => Promise<any[]>;
+const atOnce: Play = (fc, label, commands) => fc.execute('command.batch', { label, onError: 'continue', commands });
 
 const isRef = (v: unknown): v is { $step: number } => typeof v === 'object' && v !== null && '$step' in v;
 const recorders = new WeakSet<object>();
@@ -18,6 +21,37 @@ const queues = new WeakMap<object, Promise<unknown>>();
 
 /** 묶어 넣는 중인가. 그동안 기억한 페이지 틀 id 는 아직 없는 틀을 가리킬 수 있으니 밖에서 바꾸지 않는다. */
 export const isStepping = (fc: object): boolean => (running.get(fc) ?? 0) > 0;
+
+// ── 그려 보이는 중 ──
+// 템플릿을 하나씩 그려 보이는 동안 편집기 문서는 덜 된 상태다. 자동 저장·휴대폰 화면·공개는 끝날 때까지 기다린다.
+const drawing = new WeakMap<object, { done: Promise<void>; finish: () => void }>();
+const generations = new WeakMap<object, number>();
+export const isDrawing = (fc: object): boolean => drawing.has(fc);
+/** 지금까지 그려 보인 횟수. 무언가를 읽는 동안 값이 바뀌었으면 덜 된 화면을 읽었을 수 있다. */
+export const drawGeneration = (fc: object): number => generations.get(fc) ?? 0;
+export async function whenIdle(fc: object): Promise<void> {
+  while (drawing.has(fc)) await drawing.get(fc)!.done;
+}
+/** 그려 보이기 시작. 돌려준 함수를 부르면 끝. */
+export function startDrawing(fc: object): () => void {
+  let finish = () => {};
+  const done = new Promise<void>((ok) => (finish = ok));
+  drawing.set(fc, { done, finish });
+  generations.set(fc, drawGeneration(fc) + 1);
+  return () => {
+    drawing.delete(fc);
+    finish();
+  };
+}
+const beforeDrawing = new Set<() => Promise<unknown>>();
+/** 그려 보이기 직전에 할 일 (남은 편집을 먼저 저장). 돌려준 함수로 뺀다. */
+export function onBeforeDrawing(fn: () => Promise<unknown>): () => void {
+  beforeDrawing.add(fn);
+  return () => void beforeDrawing.delete(fn);
+}
+export async function prepareDrawing(): Promise<void> {
+  for (const fn of beforeDrawing) await fn().catch(() => undefined);
+}
 
 /** 기억한 틀이 아직 있으면 그것, 없으면(되돌리기 등) 지금 페이지의 틀. 틀이 하나도 없으면 null */
 export async function findPageFrame(fc: Figcraft, known: FrameId | null): Promise<FrameId | null> {
@@ -31,7 +65,7 @@ export async function findPageFrame(fc: Figcraft, known: FrameId | null): Promis
   return (frames.find((n) => n.name === '페이지') ?? frames[0])?.id ?? null;
 }
 
-async function record(fc: Figcraft, label: string, frame: FrameMemory, build: (step: Figcraft) => Promise<void>): Promise<StepFailure[]> {
+async function record(fc: Figcraft, label: string, frame: FrameMemory, build: (step: Figcraft) => Promise<void>, play: Play): Promise<StepFailure[]> {
   const steps: Step[] = [];
   const step: Figcraft = {
     execute: async (command, params: any) => {
@@ -48,7 +82,7 @@ async function record(fc: Figcraft, label: string, frame: FrameMemory, build: (s
   if (!steps.length) return [];
   // 끝나면 아무것도 고르지 않은 채로 (마지막에 만든 것이 골라진 채 남지 않게)
   steps.push({ command: 'select.set', params: { ids: [] } });
-  const results: any[] = await fc.execute('command.batch', { label, onError: 'continue', commands: steps });
+  const results: any[] = await play(fc, label, steps);
 
   const made = frame.get();
   if (isRef(made)) frame.set(results[made.$step]?.ok ? results[made.$step].result.id : null);
@@ -61,7 +95,13 @@ async function record(fc: Figcraft, label: string, frame: FrameMemory, build: (s
  * build 안에서 step 으로 보낸 명령을 모두 되돌리기 한 번으로 실행하고, 실패한 명령을 돌려준다.
  * build 가 던지면 아무것도 바뀌지 않는다. 이미 묶는 중인 step 으로 부르면 그 묶음에 함께 적는다.
  */
-export async function inPageStep(fc: Figcraft, label: string, frame: FrameMemory, build: (step: Figcraft) => Promise<void>): Promise<StepFailure[]> {
+export async function inPageStep(
+  fc: Figcraft,
+  label: string,
+  frame: FrameMemory,
+  build: (step: Figcraft) => Promise<void>,
+  play: Play = atOnce,
+): Promise<StepFailure[]> {
   if (recorders.has(fc)) {
     await build(fc);
     return [];
@@ -73,7 +113,7 @@ export async function inPageStep(fc: Figcraft, label: string, frame: FrameMemory
     try {
       before = await findPageFrame(fc, before);
       frame.set(before);
-      return await record(fc, label, frame, build);
+      return await record(fc, label, frame, build, play);
     } catch (e) {
       frame.set(before);
       throw e;

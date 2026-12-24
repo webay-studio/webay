@@ -9,19 +9,18 @@
 // 결과: <SHOTS>/result-<디자인>-<화면>.json, 캡처: editor3-{before,after,published,original,inserted}-…png
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
-import { mkdtemp, rm, readFile, writeFile, mkdir, readdir, copyFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { renderSite } from '../../../packages/site-builder/src/render.js';
-import { DESIGN_FILES, applyDesign } from '../../../packages/site-builder/editor/designs.js';
+import { writeDesignHome } from '../../../packages/site-builder/parts/design-home.mjs';
+import { DESIGN_FILES } from '../../../packages/site-builder/editor/designs.js';
 import { showPhone } from './lib/editor-kit.mjs';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SITE = path.resolve(WEB, '../../packages/site-builder');
 const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '../../shots/t294'));
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const NO_INSERT = process.env.NO_INSERT === '1';
@@ -39,7 +38,7 @@ const freePort = () => new Promise((ok, no) => {
 });
 
 /** 화면에 보이는 글 덩이·사진·링크 수와 가로 넘침 */
-const measure = (page) => page.evaluate(() => {
+const measure = (page, academyName) => page.evaluate((academyName) => {
   const seen = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const text = document.body.innerText.replace(/\s+/g, '');
   return {
@@ -51,25 +50,19 @@ const measure = (page) => page.evaluate(() => {
     svgs: [...document.querySelectorAll('svg')].filter(seen).length,
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
-    // 머리글 로고 글('새봄학원')의 가로 자리 (문서 순서로 처음 나오는 잎 글 = 머리글)
+    // 머리글 로고 글(예시 학원 이름)의 가로 자리 (문서 순서로 처음 나오는 잎 글 = 머리글)
     logoX: (() => {
-      const el = [...document.querySelectorAll('body *')].find((e) => e.children.length === 0 && e.textContent.trim() === '새봄학원' && e.getBoundingClientRect().width > 0);
+      const el = [...document.querySelectorAll('body *')].find((e) => e.children.length === 0 && e.textContent.trim() === academyName && e.getBoundingClientRect().width > 0);
       return el ? Math.round(el.getBoundingClientRect().left * 10) / 10 : null;
     })(),
   };
-});
+}, academyName);
 
-/** 원본: 부품을 만든 것과 같은 방식으로 디자인을 샘플 학원에 입혀 그린다. */
+/** 원본: 부품을 만든 것과 같은 예시 홈(디자인별 예시, parts/design-home.mjs)을 그린다. */
 async function renderOriginal(dir, DESIGN) {
-  const sample = path.join(SITE, 'samples/첫화면');
-  const site = JSON.parse(await readFile(path.join(sample, '사이트.json'), 'utf8'));
-  const academy = JSON.parse(await readFile(path.join(sample, '학원.json'), 'utf8'));
   const design = DESIGN_FILES.find((d) => d.id === DESIGN);
-  const { files } = renderSite(applyDesign(site, design, { 영역순서: true, 지워도됨: true }), academy, {});
-  await mkdir(path.join(dir, 'images'), { recursive: true });
-  for (const [name, content] of Object.entries(files)) await writeFile(path.join(dir, name), content);
-  for (const f of await readdir(path.join(sample, 'images'))) await copyFile(path.join(sample, 'images', f), path.join(dir, 'images', f));
-  return pathToFileURL(path.join(dir, 'index.html')).href;
+  const home = await writeDesignHome(design, dir);
+  return { url: pathToFileURL(path.join(dir, 'index.html')).href, name: home.sample.name };
 }
 
 assert.ok(existsSync(path.join(WEB, 'public/figcraft/index.html')), 'figcraft 빌드가 없어요 (fetch-figcraft.sh)');
@@ -268,9 +261,9 @@ try {
         await page.mouse.down();
         const [cx, cy] = [frame.x + frame.width / 2, frame.y + frame.height / 2];
         await page.mouse.move(cx, cy, { steps: 12 });
-        // 자리 선은 편집 화면 자리를 읽은 뒤의 첫 움직임에 나온다. 사람 손처럼 조금씩 움직이며 기다린다
+        // 편집 화면 자리를 늦게 읽어도, 마우스를 멈춘 채로 자리 선이 나온다
         const line = page.locator(`${T('editor3-drop-line')}, ${T('drop-line')}`);
-        for (let i = 0; i < 30 && !(await line.count()); i++) { await sleep(100); await page.mouse.move(cx, cy + (i % 2) * 2); }
+        for (let i = 0; i < 30 && !(await line.count()); i++) await sleep(100);
         assert.ok((await line.count()) > 0, '끌 때 놓일 자리 선이 보여야 해요');
         await page.mouse.up();
         await waitNote(/넣었어요|넣지 못했어요|안에 놓아요|안에 놓아야/);
@@ -337,7 +330,7 @@ try {
 
       // 원본 비교는 1440 에서만 (시간이 오래 걸린다)
       if (WIDTH === 1440) {
-        const original = await renderOriginal(path.join(dataDir, `orig-${DESIGN}`), DESIGN);
+        const { url: original, name: academyName } = await renderOriginal(path.join(dataDir, `orig-${DESIGN}`), DESIGN);
         const result = {};
         for (const [name, url] of [['orig', original], ['pub', link]]) {
           for (const width of [1440, 390]) {
@@ -348,7 +341,7 @@ try {
             for (let y = 0; y < 12000; y += 700) { await p.evaluate((v) => window.scrollTo(0, v), y); await sleep(60); }
             await p.evaluate(() => window.scrollTo(0, 0));
             await sleep(800);
-            result[`${name}${width}`] = await measure(p);
+            result[`${name}${width}`] = await measure(p, academyName);
             if (name === 'pub' && width === 390) {
               const wide = await p.evaluate(() => [...document.querySelectorAll('body *')]
                 .filter((e) => e.getBoundingClientRect().right > 391)

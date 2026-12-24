@@ -12,8 +12,8 @@ RUN="t274-previews-$(date +%H%M%S)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-git -C "$WEBAY" archive HEAD packages/site-builder | tar -x -C "$TMP"
-tar -C "$TMP" -cf - packages | ssh "$HOST" "rm -rf /home/psedu/$RUN && mkdir -p /home/psedu/$RUN/work && tar -C /home/psedu/$RUN/work -xf -"
+git -C "$WEBAY" archive HEAD packages/site-builder apps/web/public/figcraft/fonts | tar -x -C "$TMP"
+tar -C "$TMP" -cf - packages apps | ssh "$HOST" "rm -rf /home/psedu/$RUN && mkdir -p /home/psedu/$RUN/work && tar -C /home/psedu/$RUN/work -xf -"
 ssh "$HOST" "docker create --name $RUN --memory=3g --cpus=2 node:24-bookworm sh -c '
   set -e
   apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends chromium webp fonts-noto-cjk ca-certificates >/dev/null

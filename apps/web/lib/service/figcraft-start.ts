@@ -2,7 +2,7 @@
 // loadState 는 쓰지 않는다: 저장본·사진을 고쳐 쓰거나(healSaved) 새로 만들기(resetSite) 때문에,
 // 새 편집 화면을 여는 것만으로 예전 내용이 바뀌면 안 된다.
 import { readFile } from 'node:fs/promises';
-import { DESIGNS, FIRST_SCREEN, matchDesign, pristineSource, exampleFilePath } from '@webay/site-builder';
+import { DESIGNS, FIRST_SCREEN, matchDesign, pristineSource, exampleFilePath, exampleOf, academyPristine } from '@webay/site-builder';
 import type { Records } from './db';
 import type { Store } from './store/types';
 import { isSafeFileName, mimeOf } from './files';
@@ -20,6 +20,8 @@ export interface StartProfile {
   sns: string[];
   /** 올려 둔 로고 (예시 로고는 넘기지 않는다). data 는 base64. */
   logo: { type: string; data: string } | null;
+  /** 손대지 않은 예시 학원 정보 그대로인 계정: 화면은 템플릿 그림의 예시 내용 그대로 넣는다 */
+  example?: boolean;
 }
 
 export interface StartInfo {
@@ -73,6 +75,28 @@ async function isSampleImage(name: string, bytes: Uint8Array): Promise<boolean> 
   return false;
 }
 
+/**
+ * 예시를 고치다 만 계정에 남아 있는 예시 값은 본인 값이 아니다: 그대로 넣으면 다른 디자인에 그 학원 이름·번호가 찍힌다.
+ * 비워 두면 편집 화면이 안내 글로 바꾼다.
+ */
+async function ownValues(academy: Doc): Promise<{ name: string; phone: string; address: string; hours: string }> {
+  const examples = [
+    (await readSampleDocs()).academy as Doc,
+    ...(DESIGNS as DesignRow[]).map((d) => (exampleOf(d.id) as { academy: Doc } | null)?.academy).filter((a): a is Doc => !!a),
+  ];
+  const sampled = examples.find((a) => text(a.이름) === text(academy.이름));
+  const name = sampled ? '' : text(academy.이름);
+  const phone = text(academy.전화);
+  const address = text(academy.주소);
+  const hours = text(academy.운영시간);
+  return {
+    name,
+    phone: examples.some((a) => text(a.전화) === phone) ? '' : phone,
+    address: address.includes('(예시 주소)') || examples.some((a) => text(a.주소) === address) ? '' : address,
+    hours: sampled && text(sampled.운영시간) === hours ? '' : hours,
+  };
+}
+
 export async function readStart(store: Store, records: Records, u: string): Promise<StartInfo> {
   const none: StartInfo = { userId: u, profile: null, design: null };
   const saved = await records.getDocs(u);
@@ -92,10 +116,9 @@ export async function readStart(store: Store, records: Records, u: string): Prom
     userId: u,
     design,
     profile: {
-      name: text(academy.이름),
-      phone: text(academy.전화),
-      address: text(academy.주소),
-      hours: text(academy.운영시간),
+      ...(academyPristine(academy)
+        ? { example: true, name: text(academy.이름), phone: text(academy.전화), address: text(academy.주소), hours: text(academy.운영시간) }
+        : await ownValues(academy)),
       kakao: realLink(academy.카카오채널),
       sns,
       logo: await readLogo(store, u, academy.로고),

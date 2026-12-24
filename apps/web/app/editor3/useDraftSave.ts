@@ -5,6 +5,7 @@
 // 복원: 초안 기록과 조각을 받아 file.open 으로 연 뒤, 처음 떠 있던 빈 문서는 닫는다. 페이지 틀 id·주소 이름도 되돌린다.
 // 복원이 실패하면 자동 저장을 멈춘다 (빈 편집 화면이 초안을 덮어쓰지 않게).
 import { useEffect, useRef, useState } from 'react';
+import { isDrawing, onBeforeDrawing, whenIdle } from './one-step';
 import { getPageFrameId, setPageFrameId } from './parts-io';
 
 type Figcraft = { execute(cmd: string, params?: unknown): Promise<any> };
@@ -196,6 +197,11 @@ export function useDraftSave({
     setState('saving');
     const slugAtStart = slugRef.current;
     try {
+      // 템플릿을 그려 보이는 중인 화면은 저장하지 않는다 (덜 된 화면이 초안이 되지 않게)
+      if (isDrawing(fc)) {
+        setState('idle');
+        return;
+      }
       const out = (await fc.execute('file.saveAs', { data: true })) as { name?: string; data: string };
       const b64 = out.data;
       const rev = crypto.randomUUID();
@@ -267,7 +273,7 @@ export function useDraftSave({
     const tick = async (force = false) => {
       if (!restoredOk.current || busy.current) return;
       const fc = getRef.current();
-      if (!fc) return;
+      if (!fc || isDrawing(fc)) return;
       let rows: DocRow[];
       try {
         rows = await listDocs(fc);
@@ -300,6 +306,7 @@ export function useDraftSave({
       if (busy.current) return false;
       const fc = getRef.current();
       if (!fc) return false;
+      await whenIdle(fc);
       let dirty = pending.current;
       try {
         dirty = !!(await listDocs(fc)).find((d) => d.active)?.dirty || dirty;
@@ -313,6 +320,13 @@ export function useDraftSave({
     }
     return true;
   };
+
+  // 템플릿을 그려 보이기 전에 남은 편집을 먼저 저장한다 (그리는 동안 창을 닫아도 직전 내용이 남게)
+  const flushRef = useRef(flush);
+  useEffect(() => {
+    flushRef.current = flush;
+  });
+  useEffect(() => onBeforeDrawing(() => flushRef.current()), []);
 
   // 저장되지 않은 내용이 있으면 탭을 닫기 전에 확인한다
   useEffect(() => {
