@@ -70,7 +70,7 @@ export function SiteEditorArea() {
   // 옆 패널(템플릿·부품)의 상태 글과 고르고 있는 탭
   const [panelNote, setPanelNote] = useState('');
   const [tab, setTab] = useState<'template' | 'parts'>('template');
-  // 옆 휴대폰 화면(PhonePreview)을 켜 둘지. 단추 줄에서 끄고 켠다.
+  // 옆 휴대폰 화면(PhonePreview)을 켜 둘지. 처음 값은 끔이고 단추 줄에서 켜고 끈다.
   const [phoneOn, setPhoneOn] = usePhoneOn();
   // 미리보기 창 (창 안에서 컴퓨터·휴대폰을 고른다).
   const [previewOpen, setPreviewOpen] = useState(false);

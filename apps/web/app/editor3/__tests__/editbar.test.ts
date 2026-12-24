@@ -91,19 +91,19 @@ describe('휴대폰 칸 켜고 끄기', () => {
     expect(after.zoom).toBe(1);
     expect(viewTop({ ...after, vw: 1472, vh: 800 })).toBe(viewTop(before));
   });
-  it('기억한 값이 없거나 저장소를 못 읽으면 켬', () => {
+  it('기억한 값이 없거나 저장소를 못 읽으면 끔, 켠 기억은 지킨다', () => {
     const data = new Map<string, string>();
     const store = () => ({ getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) });
     const broken = () => {
       throw new Error('저장소 막힘');
     };
-    expect(readPhoneOn(store)).toBe(true);
+    expect(readPhoneOn(store)).toBe(false);
     savePhoneOn(false, store);
     expect(data.get(PHONE_KEY)).toBe('off');
     expect(readPhoneOn(store)).toBe(false);
     savePhoneOn(true, store);
     expect(readPhoneOn(store)).toBe(true);
-    expect(readPhoneOn(broken)).toBe(true);
+    expect(readPhoneOn(broken)).toBe(false);
     expect(() => savePhoneOn(false, broken)).not.toThrow();
   });
 });
