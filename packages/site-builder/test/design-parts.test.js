@@ -131,3 +131,12 @@ test('굳힌 칸의 한 줄 글은 여유 폭을 두고, 가운데 글은 가운
   assert.deepEqual(widths, [46, 46]);
   assert.deepEqual(created, [8.5, 10]);
 });
+
+test('칸이 꽉 찬 메뉴 줄은 여유 폭을 쌓지 않는다 (마지막 글이 잘리지 않게)', async () => {
+  const calls = [];
+  let id = 0;
+  const text = (t, w) => ({ k: 'text', name: t, text: t, w, h: 20, sizingH: 'fixed', font: { size: 14, lh: 20 } });
+  await insertPart(async (cmd, params) => { calls.push([cmd, params]); return { id: ++id }; }, { k: 'frame', name: 'fold-menu', w: 300, h: 20, layout: { mode: 'horizontal', gap: 0, pad: [0, 0, 0, 0] }, kids: [text('식단·안전', 100), text('선생님 소개', 100), text('학부모 공지·상담', 100)] }, { parent: 0 });
+  const sizes = calls.filter(([c, p]) => c === 'node.set' && p.props.sizingH && p.props.textAutoResize).map(([, p]) => p.props.width ?? p.props.sizingH);
+  assert.deepEqual(sizes, [100, 100, 'hug']);
+});

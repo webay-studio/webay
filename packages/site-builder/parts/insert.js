@@ -94,7 +94,15 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       const cellRow = node.layout?.mode === 'horizontal' && !node.layout.gap && kids.length > 1
         && kids.every((k) => k.k === 'text' && k.sizingH === 'fixed' && !k.noSlack);
       const centers = node.layout?.mode === 'vertical' && node.layout.align?.cross === 'center';
-      for (const kid of kids) await place(kid, made.id, kid.x ?? 0, kid.y ?? 0, cellRow, centers);
+      // 칸마다 6% 여유를 주면 줄 폭을 넘는 줄은 마지막 메뉴 글이 잘린다('학부모 공지·상') → 잰 칸 폭 그대로, 마지막 글만 글 폭만큼
+      const room = (node.w ?? 0) - (node.layout?.pad?.[1] ?? 0) - (node.layout?.pad?.[3] ?? 0);
+      const tight = cellRow && kids.reduce((sum, k) => sum + slackWidth(k.w), 0) > room + 1;
+      for (const [i, k] of kids.entries()) {
+        // 여러 줄로 꺾이는 마지막 글(표의 설명 칸)은 한 줄로 펴지면 안 되므로 잰 폭 그대로
+        const single = !String(k.text).includes('\n') && (k.h ?? 0) <= (k.font?.lh || (k.font?.size ?? 16) * 1.4) * 1.6;
+        const kid = !tight ? k : i === kids.length - 1 && single ? { ...k, sizingH: 'hug' } : { ...k, exact: true };
+        await place(kid, made.id, kid.x ?? 0, kid.y ?? 0, cellRow, centers);
+      }
       return made.id;
     }
     if (node.k === 'rect') {
@@ -136,7 +144,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
         : node.sizingH === 'fill'
           ? { sizingH: 'fill', textAutoResize: 'height' }
           // 칸 폭에 살짝 여유(6%)를 둬서 브라우저 글꼴 폭 차이로 긴 글 단어가 줄 끝에서 쪼개지지 않게 한다
-          : { sizingH: 'fixed', width: node.noSlack ? node.w + spare : slackWidth(node.w), textAutoResize: 'height' };
+          : { sizingH: 'fixed', width: node.exact ? node.w : node.noSlack ? node.w + spare : slackWidth(node.w), textAutoResize: 'height' };
       await run('node.set', { id: made.id, props: sizing }, node.name);
       for (const l of node.links ?? []) {
         if (!hasHref(l.href)) continue;
