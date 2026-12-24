@@ -91,8 +91,8 @@ async function ownValues(academy: Doc): Promise<{ name: string; phone: string; a
   const hours = text(academy.운영시간);
   return {
     name,
-    phone: /-555-0\d{3}$/.test(phone) || phone === '02-123-4567' ? '' : phone,
-    address: address.includes('(예시 주소)') || address.startsWith('서울시 가나구 다라로') ? '' : address,
+    phone: examples.some((a) => text(a.전화) === phone) ? '' : phone,
+    address: address.includes('(예시 주소)') || examples.some((a) => text(a.주소) === address) ? '' : address,
     hours: sampled && text(sampled.운영시간) === hours ? '' : hours,
   };
 }

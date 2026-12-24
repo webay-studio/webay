@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { SAMPLE, PROFILE_LOGO_SRC, fillHref, fillText, isCellRow, personalizeNode, type Fill } from '../personalize';
+import { SAMPLE, PROFILE_LOGO_SRC, fillHref, fillText, isCellRow, personalizeNode, type Fill, type Sample } from '../personalize';
 import type { PartFile, PartNode } from '../parts-io';
 
 const fill: Fill = {
@@ -15,10 +15,11 @@ const fill: Fill = {
 };
 
 const PARTS = fileURLToPath(new URL('../../../public/builder/parts/', import.meta.url));
-const designFiles = readdirSync(PARTS).filter((f) => f.endsWith('.json') && f !== 'index.json' && !f.startsWith('_') && f !== 'library.json');
+const designFiles = readdirSync(PARTS).filter((f) => f.endsWith('.json') && !['index.json', 'library.json', 'legacy-index.json'].includes(f) && !f.startsWith('_'));
+const read = (f: string) => JSON.parse(readFileSync(PARTS + f, 'utf8')) as PartFile;
 
 describe('템플릿의 보기 학원 값 바꾸기', () => {
-  it('보기 값이 템플릿을 만든 예시(첫화면)와 같다', () => {
+  it('보기 값이 레거시 부품을 만든 예시(첫화면)와 같다', () => {
     const sample = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../../packages/site-builder/samples/첫화면/학원.json', import.meta.url)), 'utf8'));
     expect([SAMPLE.name, SAMPLE.phones[0], SAMPLE.addresses[0], SAMPLE.hours, SAMPLE.logo]).toEqual([sample.이름, sample.전화, sample.주소, sample.운영시간, sample.로고]);
   });
@@ -62,7 +63,10 @@ describe('템플릿의 보기 학원 값 바꾸기', () => {
       }
       (a.kids ?? []).forEach((k: any, i: number) => walk(k, b.kids[i], f));
     };
-    for (const f of designFiles) for (const s of (JSON.parse(readFileSync(PARTS + f, 'utf8')) as PartFile).sections ?? []) walk(s.root, personalizeNode(s.root, long), f);
+    for (const f of designFiles) {
+      const file = read(f);
+      for (const s of file.sections) walk(s.root, personalizeNode(s.root, long, file.sample), f);
+    }
     expect(rows).toBeGreaterThan(0);
     expect(flipped).toEqual([]);
   });
@@ -72,20 +76,72 @@ describe('템플릿의 보기 학원 값 바꾸기', () => {
     expect((personalizeNode(row, { ...fill, hours: '' }) as any).kids).toEqual([]);
   });
 
-  it('모든 디자인 템플릿에 보기 이름·번호·주소가 남지 않는다', () => {
+  it('예시에 운영시간이 없는 디자인은 글을 빼지 않는다', () => {
+    const row = { k: 'frame', name: 'f', w: 100, h: 20, kids: [{ k: 'text', name: 't', w: 100, h: 20, text: '상담 신청' }] } as unknown as PartNode;
+    const sample: Sample = { name: '담담 학습관', aliases: [], phones: [], addresses: [], places: [], hours: '' };
+    expect((personalizeNode(row, { ...fill, hours: '' }, sample) as any).kids.map((k: any) => k.text)).toEqual(['상담 신청']);
+  });
+
+  it('예시에 로고 그림이 없는 머리글에는 본인 로고를 이름 앞에 끼운다', () => {
+    const logo = { k: 'frame', name: 'a-logo', w: 90, h: 33, layout: { mode: 'horizontal', gap: 10, pad: [0, 0, 0, 0] }, kids: [{ k: 'text', name: '담담 학습관', w: 90, h: 33, text: '담담 학습관' }] } as unknown as PartNode;
+    const sample: Sample = { name: '담담 학습관', aliases: [], phones: [], addresses: [], places: [], hours: '' };
+    const out = personalizeNode(logo, fill, sample) as any;
+    expect(out.kids.map((k: any) => [k.k, k.src ?? k.text, k.w])).toEqual([['image', PROFILE_LOGO_SRC, 108], ['text', '새봄수학학원', 90]]);
+    expect(out.w).toBe(208);
+    expect((personalizeNode(logo, { ...fill, logo: null }, sample) as any).kids).toHaveLength(1);
+  });
+
+  /** 글·링크·이름표를 모두 모은다 */
+  const strings = (n: any, out: string[] = []): string[] => {
+    for (const v of [n.text, n.name, n.href, ...(n.links ?? []).map((l: any) => l.href)]) if (typeof v === 'string') out.push(v);
+    for (const k of n.kids ?? []) strings(k, out);
+    return out;
+  };
+
+  it('59개 디자인: 본인 값을 넣으면 예시 학원의 이름·전화·주소·링크가 남지 않는다', () => {
+    const full: Fill = { ...fill, name: '해솔학원', phone: '031-777-0101', address: '경기도 수원시 팔달구 정조로 100', hours: '평일 13:00~21:00', kakao: 'https://pf.kakao.com/_mine', sns: [], logo: null };
+    const empty: Fill = { name: '해솔학원', phone: '', address: '', hours: '', kakao: '', sns: [], logo: null };
+    const samples = designFiles.map((f) => read(f).sample!);
+    const names = [...samples.map((s) => s.name), ...samples.flatMap((s) => s.aliases), '새봄'];
+    const left: string[] = [];
+    for (const f of designFiles) {
+      const file = read(f);
+      const sample = file.sample!;
+      for (const person of [full, empty]) {
+        const mine = [person.phone, person.phone.replace(/-/g, '')].filter(Boolean);
+        for (const s of file.sections) {
+          for (const v of strings(personalizeNode(s.root, person, sample))) {
+            const bad =
+              names.filter((x) => x === sample.name || sample.aliases.includes(x) || x.length > 4).find((x) => v.includes(x)) ??
+              (v.match(/0\d{1,2}-\d{3,4}-\d{4}|tel:\d+/g) ?? []).find((p) => !mine.some((m) => p.includes(m))) ??
+              v.match(/예시 주소|예시 위치|○○(구|시|동|로|길|역|대로|정류장|숲길)|_example|\/example|가나구|마바구/)?.[0] ??
+              (sample.hours && v.includes(sample.hours) ? sample.hours : undefined) ??
+              (v.includes(encodeURIComponent(sample.addresses[0])) ? '지도 링크' : undefined);
+            if (bad) left.push(`${file.id}: ${bad} ← ${v.slice(0, 60)}`);
+          }
+        }
+      }
+    }
+    expect(designFiles).toHaveLength(59);
+    expect([...new Set(left)]).toEqual([]);
+  });
+
+  it('레거시 부품(sample 없음)은 새봄 값으로 바뀐다', () => {
+    const dir = `${PARTS}legacy/`;
     const plain: Fill = { ...fill, name: '해솔학원', sns: [], logo: null };
     const left: string[] = [];
-    const walk = (n: any) => {
-      for (const v of [n.text, n.href, ...(n.links ?? []).map((l: any) => l.href)]) {
-        if (typeof v === 'string' && /새봄|02-123-456|02-987-6543|021234567|가나구|마바구|pf\.kakao\.com\/_example|naver\.com\/example|instagram\.com\/example/.test(v)) left.push(v);
+    let files = 0;
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.json') && !x.startsWith('_'))) {
+      const file = JSON.parse(readFileSync(dir + f, 'utf8')) as PartFile;
+      files++;
+      expect(file.sample).toBeUndefined();
+      for (const s of file.sections) {
+        for (const v of strings(personalizeNode(s.root, plain))) {
+          if (/새봄|02-123-456|02-987-6543|021234567|가나구|마바구|pf\.kakao\.com\/_example|naver\.com\/example|instagram\.com\/example/.test(v) && !v.startsWith('file:')) left.push(`${f}: ${v.slice(0, 60)}`);
+        }
       }
-      for (const k of n.kids ?? []) walk(k);
-    };
-    expect(designFiles.length).toBeGreaterThan(50);
-    for (const f of designFiles) {
-      const file = JSON.parse(readFileSync(PARTS + f, 'utf8')) as PartFile;
-      for (const s of file.sections ?? []) walk(personalizeNode(s.root, plain));
     }
+    expect(files).toBeGreaterThan(1000);
     expect(left).toEqual([]);
   });
 });

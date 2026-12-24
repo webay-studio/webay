@@ -19,7 +19,7 @@ export const SAMPLE = {
   name: '새봄학원',
   aliases: ['새봄'],
   phones: ['02-123-4567', '02-123-4568', '02-123-4569', '02-987-6543'],
-  addresses: ['서울시 가나구 다라로 12, 3층', '서울시 가나구 다라로 18, 5층', '서울시 가나구 다라로 20, 2층', '서울시 마바구 사아로 7, 4층'],
+  addresses: ['서울시 가나구 다라로 12, 3층', '서울시 가나구 다라로 18, 5층', '서울시 가나구 다라로 20, 2층', '서울시 마바구 사아로 7, 4층', '서울시 마바구 사아로 9, 3층'],
   places: [] as string[],
   hours: '월~금 14:00~22:00 / 토 10:00~18:00',
   logo: 'images/logo.svg',
@@ -146,6 +146,8 @@ export function personalizeNode(node: PartNode, fill: Fill, sample: Sample = SAM
   if (n.k === 'text' && typeof n.text === 'string') {
     const r = fillText(n.text, fill, sample);
     out.text = r.text;
+    // 글의 이름표는 앞 16자를 잘라 붙인 것이라 잘린 주소·번호가 남는다 → 바뀐 글로 다시 붙인다
+    if (typeof n.name === 'string' && n.name === n.text.slice(0, 16)) out.name = r.text.slice(0, 16);
     if (n.links) out.links = n.links.map((l: any) => ({ ...l, start: r.at(l.start), end: r.at(l.end, true), href: fillHref(l.href ?? '', fill, sample) }));
     const size = n.font?.size ?? 16;
     const oneLine = !n.text.includes('\n') && (n.h ?? 0) <= (n.font?.lh || size * 1.4) * 1.6;
