@@ -29,6 +29,9 @@ type Figcraft = { execute(cmd: string, params?: unknown): Promise<any>; request(
 type FrameWindow = Window & { figcraft?: Figcraft };
 
 const FRAME_SRC = '/figcraft/index.html?simple&control';
+// 편집 화면을 늦어도 보이는 때 (맞춤이 안 끝나거나 실패해도): 편집기가 뜬 뒤 / 편집기가 끝내 안 뜰 때
+const SHOW_AFTER_READY_MS = 5000;
+const SHOW_AFTER_OPEN_MS = 15000;
 function Icon() {
   return (
     <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -202,6 +205,20 @@ export function SiteEditorArea() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 여는 동안(빈 문서 → 복원 → 폭 맞춤)의 크기 변화가 보이지 않게, 첫 맞춤이 끝날 때까지 편집 화면을 비워 둔다.
+  const [shown, setShown] = useState(false);
+  // 복원(이나 시작 화면 채우기)이 끝나면 기다리지 않고 바로 맞춘 뒤 보인다. 맞추지 못해도 보인다.
+  useEffect(() => {
+    if (shown || !ready || draft.status === 'restoring') return;
+    const fc = getFigcraft();
+    void (fc ? fitPageWidth(fc) : Promise.resolve(null)).catch(() => null).then(() => setShown(true));
+  }, [shown, ready, draft.status]);
+  useEffect(() => {
+    if (shown) return;
+    const timer = window.setTimeout(() => setShown(true), ready ? SHOW_AFTER_READY_MS : SHOW_AFTER_OPEN_MS);
+    return () => window.clearTimeout(timer);
+  }, [shown, ready]);
+
   // 이전 내용 복원이 끝나면 맞춘다 (복원 중에 연 문서의 틀 자리가 바뀐다)
   const prevDraftStatus = useRef(draft.status);
   useEffect(() => {
@@ -346,7 +363,8 @@ export function SiteEditorArea() {
             <div className="e3-editcol">
               {/* 단추 줄의 알림은 화면을 다시 맞추지 않는다 (보던 자리를 지킨다) */}
               <EditBar getFigcraft={getFigcraft} ready={ready && draft.restored} onMessage={setPanelNote} onFit={() => refit(0)} phoneOn={phoneOn} onPhone={togglePhone} />
-              <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" data-testid="editor3-canvas" />
+              <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" data-testid="editor3-canvas" style={shown ? undefined : { opacity: 0 }} />
+              {!shown && <p className="e3-canvas-wait">편집 화면을 준비하는 중이에요…</p>}
             </div>
             {/* 끄면 통째로 내린다: 다시 그리는 되풀이도 멈추고, 켜면 지금 내용으로 바로 그린다 */}
             {phoneOn && <PhonePreview getFigcraft={getFigcraft} ready={ready} />}

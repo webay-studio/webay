@@ -725,3 +725,19 @@
   font-size: 11px;
   color: var(--e3-ink-3);
 }
+
+/* 첫 폭 맞춤이 끝나기 전, 비워 둔 편집 화면 위의 안내 */
+.e3-editcol {
+  position: relative;
+}
+.e3-canvas-wait {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  margin: 0;
+  text-align: center;
+  font-size: var(--e3-fs-sm);
+  color: var(--e3-ink-3);
+  pointer-events: none;
+}
