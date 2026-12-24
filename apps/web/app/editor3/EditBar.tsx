@@ -274,7 +274,7 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
           </button>
         </>
       )}
-      {!section && !photo && <span className="e3-editbar-hint">누르면 영역, 두 번 누르면 안쪽을 골라요</span>}
+      {!section && !photo && <span className="e3-editbar-hint">한 번 누르면 고르고, 글은 두 번 누르면 고쳐요</span>}
       <input
         ref={fileRef}
         type="file"
