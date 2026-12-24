@@ -86,6 +86,8 @@ async function intact(store: Store): Promise<string> {
   return page.text;
 }
 
+const assetNames = async (e: Env) => (await e.store.list(`published/${SLUG}/assets/`)).map((k) => k.split('/').pop()).sort();
+
 async function subPageIntact(store: Store) {
   const sub = await open(store, 'teachers.html');
   expect(sub.status).toBe(200);
@@ -148,8 +150,6 @@ describe('새 공개가 예전 하위 페이지를 지킨다', () => {
       await legacy(e);
       expect(await intact(e.store)).toContain('예전학원');
       await subPageIntact(e.store);
-      // 예전 첫 화면으로 돌아가면 새 공개의 사진은 치워진다
-      expect(await e.store.list(`published/${SLUG}/assets/`)).toEqual([]);
     }
   });
 
@@ -174,7 +174,8 @@ describe('새 공개가 예전 하위 페이지를 지킨다', () => {
     await e.store.put(keys.published(SLUG, 'assets/readme.txt'), 'x');
     const second = await publishNew(e, 'upload-0002', '둘', [asset(2), asset(3)]);
     expect(second.missing).toEqual([asset(3).path]);
-    expect((await e.store.list(`published/${SLUG}/assets/`)).map((k) => k.split('/').pop()).sort()).toEqual(['aaaaaa2.png', 'aaaaaa3.png', 'readme.txt']);
+    await publishNew(e, 'upload-0003', '셋', [asset(3)]);
+    expect(await assetNames(e)).toEqual(['aaaaaa2.png', 'aaaaaa3.png', 'readme.txt']);
     expect(await e.store.list(stagePrefix(U))).toEqual([]);
   });
 
@@ -272,6 +273,38 @@ describe('중간에 실패해도 공개본이 열린다', () => {
     await expect(legacy(e)).rejects.toThrow('index 실패');
     expect(await intact(e.store)).toContain(css);
     expect((await open(e.store, css)).text).toBe(oldCss);
+  });
+});
+
+describe('직전 첫 화면의 사진은 한 번 더 남긴다', () => {
+  it('새 → 새 → 새: 첫 번째만 쓰던 사진은 세 번째에 치워진다', async () => {
+    const e = await env();
+    await publishNew(e, 'upload-0001', '하나', [asset(1)]);
+    await publishNew(e, 'upload-0002', '둘', [asset(2)]);
+    expect((await open(e.store, asset(1).path)).status).toBe(200);
+    await publishNew(e, 'upload-0003', '셋', [asset(3)]);
+    expect((await open(e.store, asset(1).path)).status).toBe(404);
+    expect(await assetNames(e)).toEqual(['aaaaaa2.png', 'aaaaaa3.png']);
+  });
+
+  it('새 → 예전: 직전 사진이 남았다가 다음 예전 공개에 치워진다', async () => {
+    const e = await env();
+    await saveTwoPages(e);
+    await publishNew(e, 'upload-0001', '새화면');
+    await legacy(e);
+    expect(await assetNames(e)).toEqual(['aaaaaa1.png']);
+    await legacy(e);
+    expect(await assetNames(e)).toEqual([]);
+  });
+
+  it('새 → 예전 → 새: 직전 사진은 다음 새 공개에서 치워진다', async () => {
+    const e = await env();
+    await saveTwoPages(e);
+    await publishNew(e, 'upload-0001', '새화면', [asset(1)]);
+    await legacy(e);
+    expect(await assetNames(e)).toEqual(['aaaaaa1.png']);
+    await publishNew(e, 'upload-0002', '또 새화면', [asset(2)]);
+    expect(await assetNames(e)).toEqual(['aaaaaa2.png']);
   });
 });
 

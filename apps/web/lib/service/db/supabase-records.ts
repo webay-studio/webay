@@ -18,6 +18,9 @@ function must<T extends Failable>(r: T): T {
   return r;
 }
 
+/** 빈 값 {}: 공개 기록만 담으려고 만든 줄의 site·academy (아직 저장본 없음) */
+const isEmptyDoc = (d: unknown) => !d || Object.keys(d as Doc).length === 0;
+
 const noticeRow = (u: string, n: Notice) => ({
   owner: u,
   id: n.id,
@@ -69,7 +72,8 @@ export class SupabaseRecords implements Records {
 
   async getDocs(u: string): Promise<SiteDocs | null> {
     const r = must(await this.db.from('sites').select('site, academy').eq('owner', u).maybeSingle());
-    return r.data ? { site: r.data.site as Doc, academy: r.data.academy as Doc } : null;
+    if (!r.data || (isEmptyDoc(r.data.site) && isEmptyDoc(r.data.academy))) return null;
+    return { site: r.data.site as Doc, academy: r.data.academy as Doc };
   }
 
   async putDocs(u: string, docs: SiteDocs): Promise<void> {
@@ -88,8 +92,10 @@ export class SupabaseRecords implements Records {
   }
 
   async putMeta(u: string, meta: SiteMeta): Promise<void> {
-    // 사이트 줄은 publish 전에 putDocs 로 이미 있다 (site·academy 가 NOT NULL 이라 새로 만들 수 없다)
-    must(await this.db.from('sites').upsert({ owner: u, slug: meta.slug, published_at: meta.publishedAt }, { onConflict: 'owner' }));
+    // slug·published_at 만 담아 upsert 할 수 없다: Postgres 는 ON CONFLICT 로 넘어가기 전에 site·academy 의 NOT NULL 을 본다.
+    // 그래서 줄이 없을 때만 빈 줄을 만들고(새 편집 화면만 쓴 계정, 있으면 아무것도 안 바뀜) 두 칸만 update 한다.
+    must(await this.db.from('sites').upsert({ owner: u, site: {}, academy: {} }, { onConflict: 'owner', ignoreDuplicates: true }));
+    must(await this.db.from('sites').update({ slug: meta.slug, published_at: meta.publishedAt }).eq('owner', u));
     if (meta.slug) must(await this.db.from('slugs').update({ published: true }).eq('slug', meta.slug).eq('owner', u));
   }
 

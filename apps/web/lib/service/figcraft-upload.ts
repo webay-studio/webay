@@ -4,7 +4,7 @@
 //   (2) step=assets : begin 을 거친 번호만. 없는 사진만 published/<slug>/assets/ 에 바로 쓴다 (더하기만 해서 지금 공개본은 그대로).
 //   (3) step=finish : 사진이 다 있는지 보고, 표시를 남기고, index.html 을 마지막에 한 번 바꾸고, 기록한 뒤 청소한다.
 // 사진을 나눠 보내는 이유: Vercel 요청 본문 한도(4.5MB) 때문. base64 는 크기가 1.33배라 조각마다 한도 안에 든다.
-// 청소는 새 공개가 만든 assets/<해시> 중 안 쓰는 것만 지운다. 예전 방식으로 공개한 하위 페이지·사진은 남기고,
+// 청소는 새 공개가 만든 assets/<해시> 중 안 쓰는 것만 지운다 (직전 첫 화면이 쓰던 것은 다음 공개 때까지 남긴다). 예전 방식으로 공개한 하위 페이지·사진은 남기고,
 // 새 첫 화면에서 갈 수 있게 링크를 넣는다 (figcraft-pages.ts).
 import { attachSubdomain, type AttachResult } from './domains';
 import { ApiError } from './errors';
@@ -223,10 +223,11 @@ async function subPages(store: Store, records: Records, u: string, slug: string,
 
 /**
  * 공개가 끝난 뒤의 청소: 안 쓰는 assets/<해시> 와 끝난·오래된 임시 자리.
+ * inUse 는 이번 화면과 직전 화면의 사진. 방문자는 잠시 직전 index.html(serve.ts 의 캐시)을 볼 수 있다.
  * files 는 index.html 을 바꾸기 전에 본 공개 목록이라, 그 뒤에 올라온 사진은 지우지 않는다.
  */
-async function cleanUp(store: Store, u: string, slug: string, uploadId: string, files: Set<string>, needed: string[], alive: () => boolean): Promise<void> {
-  const keep = new Set(needed);
+async function cleanUp(store: Store, u: string, slug: string, uploadId: string, files: Set<string>, inUse: string[], alive: () => boolean): Promise<void> {
+  const keep = new Set(inUse);
   const prefix = stagePrefix(u);
   const done: string[] = [];
   for (const key of await store.list(prefix)) {
@@ -273,12 +274,15 @@ export async function finishUpload(
   // 도메인 연결이 실패하면 화면이 안 바뀐 채로 알린다
   const domain = await attachSubdomain(slug, opts);
 
+  const previous = await store.get(keys.published(slug, 'index.html'));
+  const inUse = [...needed, ...(previous ? referencedAssets(textOf(previous)) : [])];
+
   // 공개 파일을 바꾸기 전에 표시부터 남긴다 (중간에 실패해도 예전 공개가 모르고 덮지 않게)
   await markFigcraftPublish(store, u, slug);
   await store.put(keys.published(slug, 'index.html'), page, 'text/html; charset=utf-8');
   const publishedAt = (opts.now ?? (() => new Date().toISOString()))();
   await records.putMeta(u, { slug, publishedAt });
 
-  await bestEffort('공개 뒤 청소', opts.cleanupMs ?? FIG_CLEANUP_MS, (alive) => cleanUp(store, u, slug, id, files, needed, alive));
+  await bestEffort('공개 뒤 청소', opts.cleanupMs ?? FIG_CLEANUP_MS, (alive) => cleanUp(store, u, slug, id, files, inUse, alive));
   return { slug, publishedAt, domain: domain.domain, mode: domain.mode };
 }

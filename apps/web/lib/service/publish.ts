@@ -8,6 +8,7 @@ import { prepareForPublish } from './academy/publicize';
 import { attachSubdomain, type AttachResult } from './domains';
 import { ApiError } from './errors';
 import { subPageFiles } from './figcraft-pages';
+import { referencedAssets } from './figcraft-upload';
 import { mimeOf } from './files';
 import { bestEffort, mapLimit, STORE_PARALLEL } from './parallel';
 import { clearPublishMode, NEW_EDITOR_CODE, NEW_EDITOR_MESSAGE, publishedByFigcraft } from './publish-mode';
@@ -61,19 +62,23 @@ function versionStyle(files: Record<string, string>): Record<string, string> {
 }
 
 /**
- * 지금 공개된 화면이 쓰는 모양표 이름. 다시 공개한 뒤에도 방문자는 잠시 직전 index.html(serve.ts 의 캐시)을 볼 수 있어,
- * 그 모양표는 이번 청소에서 한 번 더 남긴다. 첫 화면이 새 편집 화면의 것이면 하위 페이지에서 찾는다.
+ * 지금 공개된 화면이 쓰는 모양표와 assets/ 사진. 다시 공개한 뒤에도 방문자는 잠시 직전 index.html(serve.ts 의 캐시)을
+ * 볼 수 있어, 이것들은 이번 청소에서 한 번 더 남긴다. 첫 화면이 새 편집 화면의 것이면 모양표는 하위 페이지에서 찾는다.
  */
-async function liveStyle(store: Store, slug: string): Promise<string | null> {
-  const styleOf = async (rel: string) => {
+async function liveFiles(store: Store, slug: string): Promise<string[]> {
+  const read = async (rel: string) => {
     const body = await store.get(keys.published(slug, rel));
-    return body ? (/href="(style(?:-[0-9a-f]+)?\.css)"/.exec(textOf(body))?.[1] ?? null) : null;
+    return body ? textOf(body) : '';
   };
-  const first = await styleOf('index.html');
-  if (first) return first;
-  const prefix = keys.publishedPrefix(slug);
-  const [sub] = subPageFiles((await store.list(prefix)).map((key) => key.slice(prefix.length)));
-  return sub ? styleOf(sub) : null;
+  const styleOf = (html: string) => /href="(style(?:-[0-9a-f]+)?\.css)"/.exec(html)?.[1];
+  const first = await read('index.html');
+  let style = styleOf(first);
+  if (!style) {
+    const prefix = keys.publishedPrefix(slug);
+    const [sub] = subPageFiles((await store.list(prefix)).map((key) => key.slice(prefix.length)));
+    if (sub) style = styleOf(await read(sub));
+  }
+  return [...referencedAssets(first), ...(style ? [style] : [])];
 }
 
 /**
@@ -100,8 +105,7 @@ export async function publishSite(store: Store, records: Records, u: string, slu
   const files = versionStyle(r.files);
   const names = new Set<string>(Object.keys(files));
   // 파일을 덮어쓰기 전에 읽는다
-  const previousStyle = await liveStyle(store, slug);
-  if (previousStyle) names.add(previousStyle);
+  for (const rel of await liveFiles(store, slug)) names.add(rel);
   const write = (name: string, body: string | Uint8Array) => store.put(keys.published(slug, name), body, mimeOf(name));
   // 사진은 이 사용자의 것만 복사한다
   const imgPrefix = keys.imagesPrefix(u);
@@ -121,7 +125,7 @@ export async function publishSite(store: Store, records: Records, u: string, slu
   await records.putMeta(u, { slug, publishedAt });
   await clearPublishMode(store, u);
 
-  // 이번에 없는 것은 지운다 (새 편집 화면이 올린 assets/ 도 여기서 치워진다). 못 지워도 공개는 성공이다.
+  // 이번에 없는 것은 지운다 (새 편집 화면이 올린 assets/ 도 직전 화면이 쓰던 것만 빼고 여기서 치워진다). 못 지워도 공개는 성공이다.
   await bestEffort('공개 뒤 청소', opts.cleanupMs ?? CLEANUP_MS, async (alive) => {
     const prefix = keys.publishedPrefix(slug);
     const old = (await store.list(prefix)).filter((key) => !names.has(key.slice(prefix.length)));

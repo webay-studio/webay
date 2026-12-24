@@ -150,8 +150,12 @@ try {
 
   await legacyPublish();
   await checkLegacy('새 공개 뒤 예전 공개');
+  // 방문자가 잠시 직전 첫 화면을 볼 수 있어 그 사진은 한 번 더 남고, 다음 공개 때 치운다
+  assert.equal((await api.get(`${BASE}/sites/${SLUG}/${assetPath}`)).status(), 200, '직전 화면의 사진이 바로 지워졌어요');
+  await legacyPublish();
+  await checkLegacy('예전 공개 한 번 더');
   assert.equal((await api.get(`${BASE}/sites/${SLUG}/${assetPath}`)).status(), 404, '새 공개의 사진이 안 치워졌어요');
-  log('예전 공개로 되돌려도 하위 페이지 그대로, 새 공개 사진은 치워짐');
+  log('예전 공개로 되돌려도 하위 페이지 그대로, 직전 사진은 한 번 더 남았다가 치워짐');
 
   await openEditor();
   await publishNew();

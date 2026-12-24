@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { RecordsError, SupabaseRecords } from '../db';
 import { UNIQUE_VIOLATION } from '../db/supabase-records';
+import { beginUpload, finishUpload } from '../figcraft-upload';
 import { publishSite } from '../publish';
 import { ApiError } from '../errors';
 import { tempStore } from './helpers';
@@ -121,5 +122,123 @@ describe('Supabase 기록: 오류 문장', () => {
     expect(err).toBeInstanceOf(RecordsError);
     expect(err.message).toBe('기록을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.');
     expect(err.code).toBe('42501');
+  });
+});
+
+type Row = Record<string, unknown>;
+
+/**
+ * sites·slugs 표를 흉내 내는 가짜. Postgres 처럼 insert·upsert 는 ON CONFLICT 를 보기 전에 NOT NULL 부터 본다
+ * (마이그레이션: sites.site·academy 는 NOT NULL, 기본값 없음). fail 에 '표.동작' 을 넣으면 그 요청이 한 번 실패한다.
+ */
+function tableClient() {
+  const tables: Record<string, Row[]> = { sites: [], slugs: [] };
+  const fail = new Set<string>();
+  const spec: Record<string, { key: string; required: string[]; defaults: Row }> = {
+    sites: { key: 'owner', required: ['site', 'academy'], defaults: { slug: null, published_at: null } },
+    slugs: { key: 'slug', required: ['owner'], defaults: { published: false } },
+  };
+  const db = {
+    from(table: string) {
+      let op = 'select';
+      let value: Row = {};
+      let ignore = false;
+      let single = false;
+      const where: Array<[string, unknown]> = [];
+      const run = (): Result => {
+        if (fail.delete(`${table}.${op}`)) return { data: null, error: { message: '연결 실패', code: '08006' } };
+        const { key, required, defaults } = spec[table]!;
+        const rows = tables[table]!;
+        const found = () => rows.filter((r) => where.every(([k, v]) => r[k] === v));
+        if (op === 'insert' || op === 'upsert') {
+          const missing = required.find((c) => value[c] === undefined || value[c] === null);
+          if (missing) return { error: { message: `null value in column "${missing}"`, code: '23502' } };
+          const old = rows.find((r) => r[key] === value[key]);
+          if (!old) rows.push({ ...defaults, ...structuredClone(value) });
+          else if (op === 'insert') return { error: { message: 'duplicate key', code: UNIQUE_VIOLATION } };
+          else if (!ignore) Object.assign(old, structuredClone(value));
+          return { data: null, error: null };
+        }
+        if (op === 'update') for (const r of found()) Object.assign(r, structuredClone(value));
+        const out = structuredClone(found());
+        return { data: single ? (out[0] ?? null) : out, error: null };
+      };
+      const b = {
+        select: () => b,
+        insert: (v: Row) => ((op = 'insert'), (value = v), b),
+        upsert: (v: Row, o?: { ignoreDuplicates?: boolean }) => ((op = 'upsert'), (value = v), (ignore = !!o?.ignoreDuplicates), b),
+        update: (v: Row) => ((op = 'update'), (value = v), b),
+        eq: (k: string, v: unknown) => (where.push([k, v]), b),
+        maybeSingle: () => ((single = true), b),
+        then: (resolve: (v: Result) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(run()).then(resolve, reject),
+      };
+      return b;
+    },
+  };
+  return { client: db as unknown as SupabaseClient, tables, fail };
+}
+
+describe('Supabase 기록: 공개 기록 저장', () => {
+  const DOCS = { site: { 페이지: [{ id: 'home' }] }, academy: { 이름: '해솔' } };
+  const setup = async () => {
+    const f = tableClient();
+    const records = new SupabaseRecords(f.client);
+    await records.claimSlug('haesol', ALICE, 'now');
+    return { ...f, records };
+  };
+
+  it('가짜 표도 Postgres 처럼 site·academy 없는 upsert 는 줄이 있어도 거절한다', async () => {
+    const { client, records } = await setup();
+    await records.putDocs(ALICE, DOCS);
+    const r = await client.from('sites').upsert({ owner: ALICE, slug: 'haesol' }, { onConflict: 'owner' });
+    expect(r.error?.code).toBe('23502');
+  });
+
+  it('줄이 있으면 slug·published_at 만 바꾼다. 다시 공개해도 된다', async () => {
+    const { records, tables } = await setup();
+    await records.putDocs(ALICE, DOCS);
+    await records.putMeta(ALICE, { slug: 'haesol', publishedAt: '2026-01-01T00:00:00.000Z' });
+    await records.putMeta(ALICE, { slug: 'haesol', publishedAt: '2026-02-02T00:00:00.000Z' });
+    expect(await records.getMeta(ALICE)).toEqual({ slug: 'haesol', publishedAt: '2026-02-02T00:00:00.000Z' });
+    expect(await records.getDocs(ALICE)).toEqual(DOCS);
+    expect(await records.publishedOwner('haesol')).toBe(ALICE);
+    expect(tables.sites).toHaveLength(1);
+  });
+
+  it('줄이 없으면(새 편집 화면만 쓴 계정) 빈 줄로 남기고, 저장본은 없는 것으로 본다', async () => {
+    const { records } = await setup();
+    await records.putMeta(ALICE, { slug: 'haesol', publishedAt: '2026-01-01T00:00:00.000Z' });
+    await records.putMeta(ALICE, { slug: 'haesol', publishedAt: '2026-02-02T00:00:00.000Z' });
+    expect(await records.getDocs(ALICE)).toBeNull();
+    expect(await records.getMeta(ALICE)).toEqual({ slug: 'haesol', publishedAt: '2026-02-02T00:00:00.000Z' });
+    expect(await records.publishedOwner('haesol')).toBe(ALICE);
+    // 나중에 예전 화면에서 저장해도 공개 기록은 남는다
+    await records.putDocs(ALICE, DOCS);
+    expect(await records.getDocs(ALICE)).toEqual(DOCS);
+    expect((await records.getMeta(ALICE))?.slug).toBe('haesol');
+  });
+
+  it.each(['sites.upsert', 'sites.update', 'slugs.update'])('%s 가 실패해도 다시 누르면 공개가 끝난다 (새 편집 화면)', async (point) => {
+    const { records, fail } = await setup();
+    const store = await tempStore();
+    const publish = async (uploadId: string) => {
+      await beginUpload(store, records, ALICE, { uploadId, html: '<html><body>새 화면</body></html>', slug: 'haesol' });
+      return finishUpload(store, records, ALICE, { uploadId }, { env: {} });
+    };
+    fail.add(point);
+    await expect(publish('upload-0001')).rejects.toBeInstanceOf(RecordsError);
+    expect(await records.publishedOwner('haesol')).toBeNull();
+    await publish('upload-0002');
+    expect(await records.publishedOwner('haesol')).toBe(ALICE);
+    expect((await records.getMeta(ALICE))?.publishedAt).toBeTruthy();
+  });
+
+  it('예전 공개도 저장 실패 뒤 다시 누르면 끝난다', async () => {
+    const { records, fail } = await setup();
+    const store = await tempStore();
+    fail.add('sites.update');
+    await expect(publishSite(store, records, ALICE, 'haesol', { env: {} })).rejects.toBeInstanceOf(RecordsError);
+    await publishSite(store, records, ALICE, 'haesol', { env: {} });
+    expect(await records.publishedOwner('haesol')).toBe(ALICE);
   });
 });
