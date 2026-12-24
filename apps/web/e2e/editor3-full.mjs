@@ -84,7 +84,7 @@ env.STORE = 'file';
 // 서버 출력(오류 기록 포함)은 <SHOTS>/next.log 에 남긴다
 mkdirSync(SHOTS, { recursive: true });
 const nextLog = openSync(path.join(SHOTS, 'next.log'), 'w');
-const next = spawn(path.join(WEB, 'node_modules/.bin/next'), ['dev', '-p', String(PORT)], { cwd: WEB, env, stdio: ['ignore', nextLog, nextLog], detached: true });
+const next = spawn(path.join(WEB, 'node_modules/.bin/next'), [process.env.SERVER === 'start' ? 'start' : 'dev', '-p', String(PORT)], { cwd: WEB, env, stdio: ['ignore', nextLog, nextLog], detached: true });
 let browser;
 
 try {

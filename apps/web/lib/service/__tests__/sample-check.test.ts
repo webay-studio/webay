@@ -6,7 +6,7 @@ import type { PartFile } from '../../../app/editor3/parts-io';
 // @ts-ignore 만드는 스크립트 (타입 없음)
 import { sampleValues } from '../../../scripts/sample-values.mjs';
 import { ApiError } from '../errors';
-import { finishUpload } from '../figcraft-upload';
+import { beginUpload, finishUpload } from '../figcraft-upload';
 import { findSampleIssues, SAMPLE_DATA, SAMPLE_LEFT_CODE } from '../sample-check';
 import { scanSamples, type OwnInfo } from '../sample-scan';
 import values from '../sample-values.json';
@@ -153,22 +153,26 @@ describe('판단 규칙: 직접 적은 것을 예시로 보지 않는다', () =>
   });
 });
 
-describe('공개 막기 (finishUpload)', () => {
+describe('공개 막기 (beginUpload)', () => {
   const body = (t: string, id: string) => ({ uploadId: id, html: `<html><body><p>${t}</p></body></html>`, slug: 'mine-academy' });
 
   it('예시가 남으면 주소·공개 파일·기록을 건드리지 않고 고칠 곳을 알려 주며, 고치면 공개된다', async () => {
     const { store, records } = await tempEnv();
-    const error = await finishUpload(store, records, 'alice01', body('새봄학원', 'upl-s001-abcd')).catch((e) => e);
+    const error = await beginUpload(store, records, 'alice01', body('새봄학원', 'upl-s001-abcd')).catch((e) => e);
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 400, code: SAMPLE_LEFT_CODE, issues: [{ kind: 'name', value: '새봄학원', where: 'text', text: '새봄학원' }] });
     expect((await readMeta(records, 'alice01')).slug).toBeNull();
     expect(await store.list(keys.publishedPrefix('mine-academy'))).toEqual([]);
     expect(await publishedByFigcraft(store, 'alice01')).toBe(false);
 
-    await finishUpload(store, records, 'alice01', body('해솔학원', 'upl-s002-abcd'));
+    // 막힌 번호로는 공개 단계로 넘어갈 수 없다
+    await expect(finishUpload(store, records, 'alice01', body('새봄학원', 'upl-s001-abcd'))).rejects.toThrow(/처음부터/);
+
+    await beginUpload(store, records, 'alice01', body('해솔학원', 'upl-s002-abcd'));
+    await finishUpload(store, records, 'alice01', { uploadId: 'upl-s002-abcd' });
     const before = await readMeta(records, 'alice01');
     const html = new TextDecoder().decode((await store.get(keys.published('mine-academy', 'index.html')))!);
-    await expect(finishUpload(store, records, 'alice01', body('02-555-0175', 'upl-s003-abcd'))).rejects.toThrow(/예시 학원 정보/);
+    await expect(beginUpload(store, records, 'alice01', body('02-555-0175', 'upl-s003-abcd'))).rejects.toThrow(/예시 학원 정보/);
     expect(await readMeta(records, 'alice01')).toEqual(before);
     expect(new TextDecoder().decode((await store.get(keys.published('mine-academy', 'index.html')))!)).toBe(html);
   });

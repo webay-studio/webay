@@ -73,8 +73,6 @@ export function SiteEditorArea({ publishLocked }: { publishLocked: boolean }) {
   const [slug, setSlug] = useState('');
   const [dialog, setDialog] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  // 예시 학원 정보가 남아 공개가 거절됐을 때 고칠 곳을 찾아 준다 (공개 창)
-  const [fixer] = useState(() => sampleHelper(() => getFigcraft()));
   // 지금 쓰는 디자인 (계정별로 브라우저에 기억)
   const [used, setUsed] = useState<string | null>(null);
   // 옆 패널(템플릿·부품)의 상태 글과 고르고 있는 탭
@@ -156,6 +154,9 @@ export function SiteEditorArea({ publishLocked }: { publishLocked: boolean }) {
   }, [moreOpen]);
 
   const getFigcraft = (): Figcraft | null => (frameRef.current?.contentWindow as FrameWindow | null)?.figcraft ?? null;
+  // 예시 학원 정보가 남아 공개가 거절됐을 때 고칠 곳을 찾아 준다 (공개 창)
+  // eslint-disable-next-line react-hooks/refs -- 그릴 때가 아니라 창에서 누를 때만 편집기를 읽는다
+  const [fixer] = useState(() => sampleHelper(() => getFigcraft()));
 
   // 가로 맞춤 확대: 틀이 편집 영역 폭에 맞게 보이도록. 템플릿·부품 바꾼 뒤와 창 크기가 바뀐 때, 편집기가 뜬 뒤, 이전 내용을 연 뒤에만 한다
   // (사용자가 직접 확대·축소한 것은 덮어쓰지 않는다).

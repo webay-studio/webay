@@ -98,7 +98,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // 2) 화면을 거치지 않고 API 로 바로 보내도 막힘
-  const direct = await api.post(`${server.base}/api/figcraft/upload`, { data: { step: 'finish', uploadId: 'direct-0001-abcd', slug: SLUG, html: `<html><body><p>${sample.name}</p><a href="tel:${sample.phones[0]}">전화</a></body></html>` } });
+  const direct = await api.post(`${server.base}/api/figcraft/upload`, { data: { step: 'begin', uploadId: 'direct-0001-abcd', slug: SLUG, html: `<html><body><p>${sample.name}</p><a href="tel:${sample.phones[0]}">전화</a></body></html>` } });
   assert.equal(direct.status(), 400);
   const refused = await direct.json();
   assert.equal(refused.code, 'sample-left');

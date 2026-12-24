@@ -1,6 +1,6 @@
 // 새 편집 화면 '공개' 잠금 시험 (잠금을 풀지 않은 서버. lib/service/publish-lock.ts).
 //  → '공개하기' 를 못 누르고 안내가 보인다 (1440·1280·390)  → ?publish=1 로 와도 공개 창이 안 열린다
-//  → /api/figcraft/upload 는 assets·finish 둘 다 거절하고 아무 파일도 안 쓴다  → 편집 자동 저장과 예전 공개는 그대로
+//  → /api/figcraft/upload 는 begin·assets·finish 를 모두 거절하고 아무 파일도 안 쓴다  → 편집 자동 저장과 예전 공개는 그대로
 // 실행: SHOTS_DIR=<캡처 폴더> node e2e/publish-lock.mjs   (SERVER=start 면 미리 build 한 것, CHROME_PATH 선택)
 // 잠금을 끄면(NEW_EDITOR_PUBLISH_LOCKED=false) 이 시험은 실패하는 것이 맞다.
 import { spawn } from 'node:child_process';
@@ -100,15 +100,16 @@ try {
   const before = await snapshot();
   const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).toString('base64');
   for (const data of [
+    { step: 'begin', uploadId: 'upload-0001', slug: SLUG, html: '<p>x</p>' },
     { step: 'assets', uploadId: 'upload-0001', assets: [{ path: 'assets/a1b2c3d4.png', data: png }] },
-    { step: 'finish', uploadId: 'upload-0001', slug: SLUG, html: '<p>x</p>' },
+    { step: 'finish', uploadId: 'upload-0001' },
   ]) {
     const res = await api.post(`${BASE}/api/figcraft/upload`, { data });
     assert.equal(res.status(), 403, `${data.step}: ${res.status()}`);
     assert.equal((await res.json()).error, MESSAGE);
   }
   assert.deepEqual(await snapshot(), before, '거절했는데 파일이 바뀌었어요');
-  log('/api/figcraft/upload assets·finish 거절, 파일 변화 없음');
+  log('/api/figcraft/upload begin·assets·finish 거절, 파일 변화 없음');
 
   const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
   await mctx.request.get(`${BASE}/api/auth/fake-login?user=lock01`);
