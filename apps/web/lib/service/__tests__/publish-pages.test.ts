@@ -259,6 +259,20 @@ describe('중간에 실패해도 공개본이 열린다', () => {
     );
   }, 60_000);
 
+  it('예전 공개 (모양·내용을 바꾼 뒤): 하위 페이지가 없는 모양표를 가리키지 않는다', async () => {
+    await failEverywhere(
+      async (e) => {
+        await saveTwoPages(e);
+        await legacy(e);
+        const docs = (await e.records.getDocs(U))!;
+        const site = { ...docs.site, 스타일: { ...(docs.site.스타일 as object), 대표색: '#123456' } };
+        await e.records.putDocs(U, { site, academy: { ...docs.academy, 이름: '바뀐학원' } });
+      },
+      legacy,
+      '바뀐학원',
+    );
+  }, 60_000);
+
   it('예전 공개 (모양이 바뀐 예전 공개본 위에): 앞 모양표가 덮이지 않는다', async () => {
     const e = await env();
     await saveTwoPages(e);

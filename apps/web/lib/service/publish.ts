@@ -82,7 +82,7 @@ async function liveFiles(store: Store, slug: string): Promise<string[]> {
 }
 
 /**
- * 저장본을 공개한다. 그리기 → 주소 차지 → 사진 → 하위 페이지 → 도메인 연결 → index.html → 기록 → 청소 순서.
+ * 저장본을 공개한다. 그리기 → 주소 차지 → 사진 → 모양표 → 하위 페이지 → 도메인 연결 → index.html → 기록 → 청소 순서.
  * index.html 을 마지막에 바꾸므로 중간에 실패해도 공개된 첫 화면은 그대로이고, 다시 누르면 된다.
  * 마지막 공개가 새 편집 화면이었으면 confirm 없이는 409 (예전 디자인으로 덮어쓰기 때문).
  */
@@ -117,7 +117,11 @@ export async function publishSite(store: Store, records: Records, u: string, slu
     names.add(rel);
   });
   const { 'index.html': first, ...rest } = files;
-  await mapLimit(Object.entries(rest), STORE_PARALLEL, ([name, content]) => write(name, content));
+  // 모양표를 다 쓴 다음에 그것을 가리키는 하위 페이지를 쓴다 (중간에 실패해도 없는 모양표를 가리키지 않게)
+  const isPage = ([name]: [string, string]) => name.endsWith('.html');
+  const writeAll = (entries: [string, string][]) => mapLimit(entries, STORE_PARALLEL, ([name, content]) => write(name, content));
+  await writeAll(Object.entries(rest).filter((e) => !isPage(e)));
+  await writeAll(Object.entries(rest).filter(isPage));
 
   const domain = await attachSubdomain(slug, opts);
   await write('index.html', first);
