@@ -4,11 +4,13 @@
 // 저장은 기존 Store·Records 를 그대로 쓴다 (공개 자리 published/<slug>/, 기록 putMeta). 공개 방식은 publish.ts 와 같다.
 import { attachSubdomain, type AttachResult } from './domains';
 import { ApiError } from './errors';
+import { addConsult } from './figcraft-consult';
 import { mimeOf, isSafeRelPath } from './files';
 import type { Records } from './db';
 import { markFigcraftPublish } from './publish-mode';
 import type { Store } from './store/types';
 import { keys, readMeta, removeUnder } from './sites';
+import { findSampleIssues, SAMPLE_LEFT_CODE, SAMPLE_LEFT_MESSAGE } from './sample-check';
 import { slugProblem } from './slug';
 
 type Env = Record<string, string | undefined>;
@@ -98,7 +100,7 @@ const FONT_CSS = 'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist
 /** HTML 에서 스크립트를 빼고, 이 페이지가 스크립트를 못 돌리게 CSP 를 넣는다. */
 export function prepareHtml(html: string): string {
   const noScript = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '').replace(/<script\b[^>]*\/?>/gi, '');
-  const csp = "default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+  const csp = "default-src 'none'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
   // 편집기와 같은 글꼴(Pretendard)이 없는 방문자에게도 줄바꿈이 같게 보이도록 웹폰트를 건다.
   const meta = `<meta http-equiv="Content-Security-Policy" content="${csp}"><link rel="stylesheet" href="${FONT_CSS}">`;
   if (/<head\b[^>]*>/i.test(noScript)) return noScript.replace(/<head\b[^>]*>/i, (m) => `${m}${meta}`);
@@ -155,6 +157,9 @@ export async function finishUpload(
   if (missing.length) throw new ApiError(400, `사진이 빠졌어요. 다시 올려 주세요: ${missing[0]}`);
   for (const rel of needed) if (!isSafeRelPath(rel) || !ASSET_PATH.test(rel)) throw new ApiError(400, `사진 경로가 올바르지 않아요: ${rel}`);
 
+  const issues = await findSampleIssues(records, u, body.html);
+  if (issues.length) throw new ApiError(400, SAMPLE_LEFT_MESSAGE, SAMPLE_LEFT_CODE, issues);
+
   // 주소 차지 (처음 올릴 때만). publish.ts 와 같은 기록 규칙.
   if (!meta.slug && (await records.claimSlug(slug, u, new Date().toISOString())) === 'taken') {
     throw new ApiError(409, '이미 다른 사람이 쓰는 주소예요.');
@@ -163,7 +168,7 @@ export async function finishUpload(
   // 공개 파일을 바꾸기 전에 표시부터 남긴다 (중간에 실패해도 예전 공개가 모르고 덮지 않게)
   await markFigcraftPublish(store, u, slug);
   const keep = new Set<string>(['index.html']);
-  await store.put(keys.published(slug, 'index.html'), prepareHtml(body.html), 'text/html; charset=utf-8');
+  await store.put(keys.published(slug, 'index.html'), addConsult(prepareHtml(body.html), slug), 'text/html; charset=utf-8');
   for (const rel of needed) {
     const bytes = await store.get(staged.get(rel)!);
     if (!bytes) throw new ApiError(400, `사진을 찾지 못했어요: ${rel}`);
