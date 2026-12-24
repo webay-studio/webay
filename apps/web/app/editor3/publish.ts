@@ -31,13 +31,17 @@ export async function publishFigcraft(
     await whenIdle(fc);
     const out = (await fc.execute('file.exportSiteHtml')) as { html: string; assets: Asset[] };
     const uploadId = crypto.randomUUID();
-    const batches = batchAssets(out.assets ?? []);
+    onProgress('주소와 내용을 확인하는 중이에요…');
+    // 서버가 먼저 검사하고, 아직 올라가지 않은 사진만 알려 준다
+    const { missing } = (await post({ step: 'begin', uploadId, html: out.html, slug })) as { missing: string[] };
+    const want = new Set(missing);
+    const batches = batchAssets((out.assets ?? []).filter((a) => want.has(a.path)));
     for (let i = 0; i < batches.length; i++) {
       onProgress(`사진을 올리는 중이에요 (${i + 1}/${batches.length})`);
       await post({ step: 'assets', uploadId, assets: batches[i] });
     }
     onProgress('주소에 올리는 중이에요…');
-    const r = await post({ step: 'finish', uploadId, html: out.html, slug });
+    const r = await post({ step: 'finish', uploadId });
     return { ok: true, data: { url: r.url } };
   } catch (e) {
     // 원인을 콘솔에 남긴다 (화면 문장은 일반 문장일 수 있다)

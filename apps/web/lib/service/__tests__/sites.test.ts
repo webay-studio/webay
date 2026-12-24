@@ -78,13 +78,17 @@ describe('공개와 다시 공개', () => {
     expect(r.slug).toBe('soo-academy');
     expect(r.mode).toBe('local');
     expect(await store.get(keys.published('soo-academy', 'index.html'))).not.toBeNull();
-    expect((await store.list(keys.publishedPrefix('soo-academy'))).some((k) => k.endsWith('style.css'))).toBe(true);
+    const styles = (await store.list(keys.publishedPrefix('soo-academy'))).filter((k) => k.endsWith('.css'));
+    expect(styles).toHaveLength(1);
+    const style = styles[0].slice(keys.publishedPrefix('soo-academy').length); // style-<내용 해시>.css
+    expect(style).toMatch(/^style-[0-9a-f]{10}\.css$/);
 
     const res = await serveSite(store, 'soo-academy', '');
     expect(res.status).toBe(200);
     expect(res.headers.get('content-type')).toContain('text/html');
     expect(res.headers.get('cache-control')).toBe('public, max-age=0, s-maxage=60, stale-while-revalidate=86400');
-    const css = await serveSite(store, 'soo-academy', 'style.css');
+    expect(await res.text()).toContain(`href="${style}"`);
+    const css = await serveSite(store, 'soo-academy', style);
     expect(css.headers.get('cache-control')).toContain('s-maxage=60');
     expect(await serveSite(store, 'soo-academy', 'no-such-page')).toBeInstanceOf(Response);
     expect((await serveSite(store, 'soo-academy', 'no-such-page')).status).toBe(404);
