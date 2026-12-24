@@ -2,7 +2,7 @@
  * 클래스는 e3p- 접두어 (패널 밖과 섞이지 않게). */
 
 /* 칩 줄: 줄바꿈 없이 가로로 넘긴다 (높이를 먹지 않게) */
-.e3p-chips { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; min-height: 34px; padding: 2px 1px 4px; }
+.e3p-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; overflow-x: auto; min-height: 34px; padding: 2px 1px 4px; }
 .e3p-chip { flex: none; padding: 4px 10px; border-radius: var(--e3-r-pill); border: 1px solid var(--e3-line); background: var(--e3-surface); color: var(--e3-ink-2); font: inherit; font-size: var(--e3-fs-xs); white-space: nowrap; cursor: pointer; transition: background .15s, color .15s; }
 .e3p-chip:hover { background: var(--e3-surface-hover); }
 .e3p-chip[aria-pressed="true"] { background: var(--e3-ink); color: var(--e3-accent-ink); border-color: var(--e3-ink); }

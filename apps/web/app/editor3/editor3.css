@@ -301,6 +301,8 @@
   min-height: 0;
   box-sizing: border-box;
   padding-bottom: 36px;
+  /* 목록이 길어도 칩 줄이 눌려 글자가 잘리지 않게, 줄마다 내용 높이를 지킨다 */
+  grid-auto-rows: max-content;
 }
 /* 얇고 옅은 스크롤바. 표준 속성을 같이 쓰면 크롬이 ::-webkit-scrollbar 를 무시하므로 없는 브라우저에만 준다 */
 :is(.e3-side-body, .e3p-parts, .e3p-chips)::-webkit-scrollbar {
