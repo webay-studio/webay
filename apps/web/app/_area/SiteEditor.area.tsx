@@ -15,6 +15,7 @@ import '../editor3/editor3.css';
 import EditBar from '../editor3/EditBar';
 import PartsPanel from '../editor3/PartsPanel';
 import PhonePreview from '../editor3/PhonePreview';
+import { usePhoneOn } from '../editor3/phone-pref';
 import PreviewDialog, { type PreviewMode } from '../editor3/PreviewDialog';
 import TemplatePanel from '../editor3/TemplatePanel';
 import { applyTemplate, resetPartsSession, setPageFrameId } from '../editor3/parts-io';
@@ -22,7 +23,7 @@ import { forgetHistory } from '../editor3/one-step';
 import { publishFigcraft } from '../editor3/publish';
 import { loadStart, usedKey } from '../editor3/start-info';
 import { useDraftSave } from '../editor3/useDraftSave';
-import { fitPageWidth } from '../editor3/fit';
+import { fitPageWidth, viewTop } from '../editor3/fit';
 
 type Figcraft = { execute(cmd: string, params?: unknown): Promise<any>; request(method: string, params?: unknown): Promise<any> };
 type FrameWindow = Window & { figcraft?: Figcraft };
@@ -69,7 +70,9 @@ export function SiteEditorArea() {
   // 옆 패널(템플릿·부품)의 상태 글과 고르고 있는 탭
   const [panelNote, setPanelNote] = useState('');
   const [tab, setTab] = useState<'template' | 'parts'>('template');
-  // 미리보기 창 (창 안에서 컴퓨터·휴대폰을 고른다). 옆 휴대폰 화면은 늘 떠 있다 (PhonePreview).
+  // 옆 휴대폰 화면(PhonePreview)을 켜 둘지. 단추 줄에서 끄고 켠다.
+  const [phoneOn, setPhoneOn] = usePhoneOn();
+  // 미리보기 창 (창 안에서 컴퓨터·휴대폰을 고른다).
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('computer');
 
@@ -146,12 +149,22 @@ export function SiteEditorArea() {
   // 가로 맞춤 확대: 틀이 편집 영역 폭에 맞게 보이도록. 템플릿·부품 바꾼 뒤와 창 크기가 바뀐 때, 편집기가 뜬 뒤, 이전 내용을 연 뒤에만 한다
   // (사용자가 직접 확대·축소한 것은 덮어쓰지 않는다).
   const fitTimer = useRef(0);
+  // 휴대폰 칸을 켜고 끌 때 화면 맨 위에 있던 자리 (다음 맞춤 한 번에만 쓴다)
+  const keepTop = useRef<number | null>(null);
   const refit = (delay = 0) => {
     window.clearTimeout(fitTimer.current);
     fitTimer.current = window.setTimeout(() => {
       const fc = getFigcraft();
-      if (fc) fitPageWidth(fc).catch(() => {});
+      const top = keepTop.current ?? undefined;
+      keepTop.current = null;
+      if (fc) fitPageWidth(fc, false, top).catch(() => {});
     }, delay);
+  };
+  // 편집 영역 폭이 바뀌면 아래 ResizeObserver 가 다시 맞춘다. 편집기는 다시 띄우지 않는다.
+  const togglePhone = async (on: boolean) => {
+    const view = await getFigcraft()?.execute('view.get').catch(() => null);
+    if (view?.vw > 0 && view.zoom > 0) keepTop.current ??= viewTop(view);
+    setPhoneOn(on);
   };
   // 패널이 알린 상태가 바뀔 때마다 (바꾸는 중 → 바꿨어요) 맞춘다. 마지막 것이 바뀐 뒤의 맞춤이다.
   const onPanelMessage = (m: string) => {
@@ -332,10 +345,11 @@ export function SiteEditorArea() {
           <div className="e3-stage">
             <div className="e3-editcol">
               {/* 단추 줄의 알림은 화면을 다시 맞추지 않는다 (보던 자리를 지킨다) */}
-              <EditBar getFigcraft={getFigcraft} ready={ready && draft.restored} onMessage={setPanelNote} onFit={() => refit(0)} />
+              <EditBar getFigcraft={getFigcraft} ready={ready && draft.restored} onMessage={setPanelNote} onFit={() => refit(0)} phoneOn={phoneOn} onPhone={togglePhone} />
               <iframe ref={frameRef} src={FRAME_SRC} title="figcraft 편집기" className="e3-canvas" data-testid="editor3-canvas" />
             </div>
-            <PhonePreview getFigcraft={getFigcraft} ready={ready} />
+            {/* 끄면 통째로 내린다: 다시 그리는 되풀이도 멈추고, 켜면 지금 내용으로 바로 그린다 */}
+            {phoneOn && <PhonePreview getFigcraft={getFigcraft} ready={ready} />}
             {showEmpty && (
               // 안내 자체는 클릭을 막지 않는다 (카드의 글은 통과, 단추만 누를 수 있다)
               <div className="e3-empty" data-testid="editor3-empty">
