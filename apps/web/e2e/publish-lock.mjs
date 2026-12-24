@@ -1,8 +1,12 @@
-// 새 편집 화면 '공개' 잠금 시험 (잠금을 풀지 않은 서버. lib/service/publish-lock.ts).
+// 새 편집 화면 '공개' 잠금 시험 (lib/service/publish-lock.ts).
+// 1) 잠금 값을 넣은 서버(WEBAY_TEST_PUBLISH_LOCK=1)
 //  → '공개하기' 를 못 누르고 안내가 보인다 (1440·1280·390)  → ?publish=1 로 와도 공개 창이 안 열린다
 //  → /api/figcraft/upload 는 begin·assets·finish 를 모두 거절하고 아무 파일도 안 쓴다  → 편집 자동 저장과 예전 공개는 그대로
+// 2) 시험 값이 없는 서버 (코드의 지금 값 = 열림)
+//  → '공개하기' 를 누를 수 있고 안내가 없다  → ?publish=1 이면 공개 창이 열린다
+//  → 로그인 안 한 올리기는 401  → 로그인하면 begin·assets·finish 가 된다
+// 잠금 값을 true 로 되돌리면 2) 는 실패하는 것이 맞다.
 // 실행: SHOTS_DIR=<캡처 폴더> node e2e/publish-lock.mjs   (SERVER=start 면 미리 build 한 것, CHROME_PATH 선택)
-// 잠금을 끄면(NEW_EDITOR_PUBLISH_LOCKED=false) 이 시험은 실패하는 것이 맞다.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -15,7 +19,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SHOTS = process.env.SHOTS_DIR ? path.resolve(process.env.SHOTS_DIR) : path.join(WEB, '..', '..', 'shots', 't362');
+const SHOTS = process.env.SHOTS_DIR ? path.resolve(process.env.SHOTS_DIR) : path.join(WEB, '..', '..', 'shots', 't368');
 const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const MESSAGE = '공개는 준비 중이에요. 편집한 내용은 저장돼요.';
 const SLUG = 'lock-academy';
@@ -27,15 +31,29 @@ const freePort = () => new Promise((ok, no) => {
   s.on('error', no);
 });
 
-const PORT = await freePort();
-const BASE = `http://127.0.0.1:${PORT}`;
 const dataDir = await mkdtemp(path.join(tmpdir(), 'webay-lock-'));
 const env = { ...process.env, STORE: 'file', WEBAY_DATA_DIR: dataDir, WEBAY_FAKE_AUTH: '1', ROOT_DOMAIN: 'localhost', NEXT_TELEMETRY_DISABLED: '1' };
 delete env.WEBAY_TEST_PUBLISH_UNLOCK;
+delete env.WEBAY_TEST_PUBLISH_LOCK;
 for (const k of Object.keys(env)) if (/^(NEXT_PUBLIC_)?SUPABASE_/.test(k) || /^VERCEL/.test(k)) delete env[k];
 const mode = process.env.SERVER === 'start' ? 'start' : 'dev';
-const next = spawn(path.join(WEB, 'node_modules/.bin/next'), [mode, '-p', String(PORT)], { cwd: WEB, env, stdio: ['ignore', 'ignore', process.env.E2E_DEBUG ? 'inherit' : 'ignore'], detached: true });
+let BASE;
+let next;
 let browser;
+
+function stopServer() {
+  if (!next) return;
+  try { process.kill(-next.pid, 'SIGTERM'); } catch { /* 이미 종료 */ }
+  next = undefined;
+}
+
+async function startServer(extra = {}) {
+  const port = await freePort();
+  BASE = `http://127.0.0.1:${port}`;
+  next = spawn(path.join(WEB, 'node_modules/.bin/next'), [mode, '-p', String(port)], { cwd: WEB, env: { ...env, ...extra }, stdio: ['ignore', 'ignore', process.env.E2E_DEBUG ? 'inherit' : 'ignore'], detached: true });
+  for (let i = 0; i < 240; i++) { try { if ((await fetch(`${BASE}/`)).status < 500) return; } catch { /* 뜨는 중 */ } await sleep(1000); }
+  throw new Error('서버가 안 떠요');
+}
 
 /** 저장 자리의 모든 파일 */
 async function snapshot() {
@@ -61,7 +79,7 @@ async function checkLocked(page, width) {
 const waitSaved = (page) => page.waitForFunction(() => /저장됨/.test(document.querySelector('[data-testid="editor3-draft-status"]')?.textContent ?? ''), null, { timeout: 180000 });
 
 try {
-  for (let i = 0; i < 240; i++) { try { if ((await fetch(`${BASE}/`)).status < 500) break; } catch { /* 뜨는 중 */ } await sleep(1000); }
+  await startServer({ WEBAY_TEST_PUBLISH_LOCK: '1' });
   browser = await chromium.launch({ executablePath: existsSync(CHROME) ? CHROME : undefined, headless: true });
   mkdirSync(SHOTS, { recursive: true });
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -119,10 +137,42 @@ try {
   await sleep(1500);
   await checkLocked(mp, 390);
   await mp.screenshot({ path: path.join(SHOTS, 'lock-390.png') });
+  await mctx.close();
+  await ctx.close();
+  stopServer();
+
+  // 2) 시험 값 없이: 코드의 지금 값대로 공개가 열려 있다
+  await startServer();
+  const octx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const uploads = [
+    { step: 'begin', uploadId: 'upload-0002', slug: 'open-academy', html: '<p>hi</p><img src="assets/a1b2c3d4.png">' },
+    { step: 'assets', uploadId: 'upload-0002', assets: [{ path: 'assets/a1b2c3d4.png', data: png }] },
+    { step: 'finish', uploadId: 'upload-0002' },
+  ];
+  for (const data of uploads) {
+    const res = await octx.request.post(`${BASE}/api/figcraft/upload`, { data });
+    assert.equal(res.status(), 401, `로그인 안 함 ${data.step}: ${res.status()}`);
+  }
+  assert.equal((await octx.request.get(`${BASE}/api/auth/fake-login?user=open01`)).status(), 200);
+  const op = await octx.newPage();
+  await op.goto(`${BASE}/my`, { waitUntil: 'domcontentloaded' });
+  // 새 사용자는 고친 것이 없어 '저장됨' 이 안 뜬다. 편집 화면이 준비되면 단추가 눌린다
+  await op.waitForFunction(() => document.querySelector('[data-testid="editor3-upload"]')?.disabled === false, null, { timeout: 180000 });
+  assert.equal(await op.locator('[data-testid="publish-locked-notice"]').count(), 0, '잠금 안내가 보여요');
+  await op.goto(`${BASE}/my?publish=1`, { waitUntil: 'domcontentloaded' });
+  await op.locator('[role="dialog"]').first().waitFor({ timeout: 180000 });
+  await sleep(1500);
+  await op.screenshot({ path: path.join(SHOTS, 'open-1440.png') });
+  await op.close();
+  for (const data of uploads) {
+    const res = await octx.request.post(`${BASE}/api/figcraft/upload`, { data });
+    assert.equal(res.status(), 200, `${data.step}: ${res.status()} ${await res.text()}`);
+  }
+  log('잠금 풀림: 단추·공개 창이 열리고, 로그인 안 하면 401, 로그인하면 올리기 됨');
   log(`캡처: ${SHOTS}`);
   log('통과');
 } finally {
   if (browser) await browser.close().catch(() => {});
-  try { process.kill(-next.pid, 'SIGTERM'); } catch { /* 이미 종료 */ }
+  stopServer();
   await rm(dataDir, { recursive: true, force: true }).catch(() => {});
 }

@@ -42,7 +42,7 @@ const freePort = () => new Promise((ok, no) => {
 
 /**
  * 시험 서버. BASE_URL 이 있으면 이미 떠 있는 서버를 쓴다 (그때는 WEBAY_DATA_DIR 도 같은 값이어야 자료 검사가 된다).
- * 공개까지 시험하려면 그 서버에도 STORE=file WEBAY_FAKE_AUTH=1 WEBAY_TEST_PUBLISH_UNLOCK=1 이 있어야 한다 (공개 잠금).
+ * 공개까지 시험하려면 그 서버에도 STORE=file WEBAY_FAKE_AUTH=1 이 있어야 한다. WEBAY_TEST_PUBLISH_UNLOCK=1 은 공개를 다시 잠갔을 때도 시험이 돌게 한다.
  * 없으면 next dev(SERVER=start 면 미리 빌드한 next start)를 임시 자료 폴더로 띄운다. 운영 연결 값은 지운다.
  */
 export async function startServer(shots) {
