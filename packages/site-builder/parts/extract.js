@@ -338,11 +338,14 @@ export function extractSection(arg) {
     const out = over ? { ...n, rect: { ...n.rect, w: right - n.rect.x } } : n;
     return [out.kids ? { ...out, kids: cut(out.kids, right) } : out];
   });
+  const meet = (a, b) => Math.min(a.rect.x + a.rect.w, b.rect.x + b.rect.w) - Math.max(a.rect.x, b.rect.x) > 1 && Math.min(a.rect.y + a.rect.h, b.rect.y + b.rect.h) - Math.max(a.rect.y, b.rect.y) > 1;
+  const rigid = (n) => !!n.kids?.some((a, i) => n.kids.slice(i + 1).some((b) => meet(a, b)));
   const build = (el) => {
     const node = buildRaw(el);
     if (node?.k === 'frame' && scroller(el)) {
       node.clip = true;
-      if (/auto|scroll/.test(getComputedStyle(el).overflowX)) node.kids = cut(node.kids, node.rect.x + node.rect.w);
+      // 겹친 것(사진 위 번호표 등)이 있는 사진 칸은 올릴 때 폭이 그대로 남아 넘친다. 나머지 줄은 좁아지며 담기므로 모두 둔다
+      if (/auto|scroll/.test(getComputedStyle(el).overflowX) && node.kids.some(rigid)) node.kids = cut(node.kids, node.rect.x + node.rect.w);
     }
     if (!node || !node.stroke) return node;
     const cs1 = getComputedStyle(el);
