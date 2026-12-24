@@ -172,6 +172,17 @@ try {
   assert.ok(steps(r.counts.filter((n) => n !== r.after.count)) === 0, `'동작 줄이기'인데 중간 장면이 있어요: ${r.counts}`);
   report.reducedMotion = { design: BIG[0], ms: r.ms };
   log(`동작 줄이기: ${r.ms}ms, 한 번에`);
+  // 6) 사진 위 덮개는 잠겨 있어, 덮개가 있는 첫 화면도 눌러서 사진이 골라진다 (사진 바꾸기가 돼야 한다)
+  await pick(ed, 'c22');
+  await ed.stableView();
+  const d = await ed.doc();
+  const cover = [...d.nodes.values()].find((n) => n.name === '덮개');
+  assert.ok(cover, '덮개가 없어요');
+  const photo = d.nodes.get(cover.parent).children.map((id) => d.nodes.get(id)).find((n) => n.name !== '덮개' && n.b && n.b.width >= cover.b.width * 0.9 && !n.children.length);
+  assert.ok(photo, '덮개 아래 사진이 없어요');
+  assert.equal(await ed.select(photo.id, { x: 0.93, y: 0.85 }), true, '덮개 아래 사진이 눌러서 골라지지 않아요');
+  report.photoUnderCover = 'ok';
+  log('덮개 아래 사진: 눌러서 골라짐');
   log('통과');
 } finally {
   writeFileSync(path.join(SHOTS, 'draw-report.json'), JSON.stringify(report, null, 1));

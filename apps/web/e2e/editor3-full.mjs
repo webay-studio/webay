@@ -261,9 +261,9 @@ try {
         await page.mouse.down();
         const [cx, cy] = [frame.x + frame.width / 2, frame.y + frame.height / 2];
         await page.mouse.move(cx, cy, { steps: 12 });
-        // 자리 선은 편집 화면 자리를 읽은 뒤의 첫 움직임에 나온다. 사람 손처럼 조금씩 움직이며 기다린다
+        // 편집 화면 자리를 늦게 읽어도, 마우스를 멈춘 채로 자리 선이 나온다
         const line = page.locator(`${T('editor3-drop-line')}, ${T('drop-line')}`);
-        for (let i = 0; i < 30 && !(await line.count()); i++) { await sleep(100); await page.mouse.move(cx, cy + (i % 2) * 2); }
+        for (let i = 0; i < 30 && !(await line.count()); i++) await sleep(100);
         assert.ok((await line.count()) > 0, '끌 때 놓일 자리 선이 보여야 해요');
         await page.mouse.up();
         await waitNote(/넣었어요|넣지 못했어요|안에 놓아요|안에 놓아야/);
