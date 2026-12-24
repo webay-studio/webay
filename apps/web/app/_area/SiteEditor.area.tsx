@@ -21,6 +21,7 @@ import TemplatePanel from '../editor3/TemplatePanel';
 import { applyTemplate, resetPartsSession, setPageFrameId } from '../editor3/parts-io';
 import { forgetHistory } from '../editor3/one-step';
 import { publishFigcraft } from '../editor3/publish';
+import { sampleHelper } from '../editor3/sample-fix';
 import { loadStart, usedKey } from '../editor3/start-info';
 import { useDraftSave } from '../editor3/useDraftSave';
 import { fitPageWidth, viewTop } from '../editor3/fit';
@@ -70,6 +71,8 @@ export function SiteEditorArea() {
   const [slug, setSlug] = useState('');
   const [dialog, setDialog] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // 예시 학원 정보가 남아 공개가 거절됐을 때 고칠 곳을 찾아 준다 (공개 창)
+  const [fixer] = useState(() => sampleHelper(() => getFigcraft()));
   // 지금 쓰는 디자인 (계정별로 브라우저에 기억)
   const [used, setUsed] = useState<string | null>(null);
   // 옆 패널(템플릿·부품)의 상태 글과 고르고 있는 탭
@@ -393,6 +396,7 @@ export function SiteEditorArea() {
             initialSlug={slug}
             onSlugChange={setSlug}
             publishWith={(target, onProgress) => publishFigcraft(getFigcraft(), target, onProgress)}
+            sampleHelper={fixer}
             onClose={() => setDialog(false)}
             onPublished={(newSlug, url) => setMe((m) => (m ? { ...m, site: { slug: newSlug, url, publishedAt: new Date().toISOString() } } : m))}
           />
