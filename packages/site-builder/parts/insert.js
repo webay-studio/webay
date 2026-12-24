@@ -125,7 +125,8 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       stats.texts += 1;
       // 고정 폭: 줄이 바뀌는 높이는 글이 정한다 (390 으로 줄이면 자연스럽게 줄바꿈)
       // 한 줄 글은 글 폭만큼(줄 안 바뀜), 칸을 채우는 글은 칸 폭, 여러 줄 글은 줄 폭을 고정하고 높이는 글이 정한다
-      const sizing = node.sizingH === 'hug' || (!node.noSlack && !inCellRow && shortLabelNeedsHug(node))
+      // 그림대로 줄을 끊은 왼쪽 맞춤 제목(lines)은 글 폭만큼: 칸 폭에서 한 글자가 더 넘어가지 않게
+      const sizing = node.sizingH === 'hug' || (node.lines && (f.align ?? 'left') === 'left') || (!node.noSlack && !inCellRow && shortLabelNeedsHug(node))
         ? { sizingH: 'hug', textAutoResize: 'widthAndHeight' }
         : node.sizingH === 'fill'
           ? { sizingH: 'fill', textAutoResize: 'height' }

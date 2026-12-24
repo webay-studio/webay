@@ -40,10 +40,10 @@ export function extractSection(arg) {
   // 제목이 브라우저에서 여러 줄로 그려졌으면 그 자리의 띄어쓰기를 줄바꿈으로 바꾼다 (T-358).
   // 편집기는 낱말 중간에서도 줄을 바꾸고, 짧은 제목은 한 줄로 펴 버려서 목록 그림과 달라졌다. 글자 수는 그대로라 링크 자리는 안 밀린다.
   // 본문 문단에는 하지 않는다 (휴대폰에서 어색하게 끊긴다).
+  const titleLike = (el, cs, text) => (parseFloat(cs.fontSize) || 16) >= 28 || [...text.replace(/\s/g, '')].length <= 16 || !!el.closest('h1,h2,h3,.a-title');
   const keepLines = (el, cs, text) => {
     const size = parseFloat(cs.fontSize) || 16;
-    const short = [...text.replace(/\s/g, '')].length <= 16;
-    if (!short && size < 28 && !el.closest('h1,h2,h3,.a-title')) return text;
+    if (!titleLike(el, cs, text)) return text;
     const lh = parseFloat(cs.lineHeight) || size * 1.4;
     const starts = []; // 글자(빈칸 빼고) 순서대로: 새 줄의 첫 글자인가
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -99,7 +99,9 @@ export function extractSection(arg) {
     text = text.replace(/ +\n/g, '\n').replace(/\n +/g, '\n').trim();
     if (cs.textTransform === 'uppercase') text = text.toUpperCase();
     if (cs.textTransform === 'lowercase') text = text.toLowerCase();
-    return { text: keepLines(el, cs, text), links };
+    const kept = keepLines(el, cs, text);
+    // 그림대로 끊은 제목: 편집기에서 칸 폭 때문에 한 번 더 꺾이지 않게 표시해 둔다
+    return { text: kept, links, lines: kept.includes('\n') && titleLike(el, cs, kept) };
   };
 
   const fontOf = (cs) => {
@@ -256,6 +258,8 @@ export function extractSection(arg) {
     if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return null;
     const rect = box(el);
     if (rect.w < 1 || rect.h < 1) return null;
+    // 윤곽선만 있는 속 빈 장식 글: 편집 화면은 윤곽선 글을 못 그려 검게 채워진다 → 옮기지 않는다
+    if (!el.children.length && el.tagName !== 'IMG' && rgbaParts(cs.color)?.[3] < 0.02 && parseFloat(cs.webkitTextStrokeWidth) > 0) return null;
     const href = el.tagName === 'A' ? el.getAttribute('href') : null;
     if (href) counts.links += 1;
     const name = el.getAttribute('aria-label') || el.id || el.className && String(el.className).split(' ')[0] || el.tagName.toLowerCase();
@@ -291,11 +295,11 @@ export function extractSection(arg) {
     const inlineOnly = !flexy && [...el.children].every((c) => INLINE.has(c.tagName) && !SKIP.has(c.tagName) && getComputedStyle(c).display.startsWith('inline'));
     const hasText = el.textContent.trim().length > 0;
     if (hasText && inlineOnly && !bgPhoto) {
-      const { text, links } = textOf(el, cs);
+      const { text, links, lines } = textOf(el, cs);
       if (text) {
         counts.texts += 1;
         const inner = { x: rect.x + pad[3], y: rect.y + pad[0], w: rect.w - pad[1] - pad[3], h: rect.h - pad[0] - pad[2] };
-        const tnode = { k: 'text', name: text.slice(0, 16).replace(/\n/g, ' '), rect: vb.fill || vb.stroke ? inner : rect, text, font: fontOf(cs), links, nat: rectOfRange(el).w };
+        const tnode = { k: 'text', name: text.slice(0, 16).replace(/\n/g, ' '), rect: vb.fill || vb.stroke ? inner : rect, text, font: fontOf(cs), links, nat: rectOfRange(el).w, ...(lines ? { lines: true } : {}) };
         if (!vb.fill && !vb.stroke) return { ...tnode, href: href && !links.length ? href : null };
         // 칸 색이 있는 글: 칸 + 글 한 개
         // 링크 칸이면 링크는 칸(OpenUrl)에만 둔다 (글 안 링크 중복 방지)
