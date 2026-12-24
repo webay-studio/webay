@@ -69,14 +69,14 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
     if (r) stats.links += 1;
   };
 
-  const place = async (node, parentId, px, py, inCellRow = false) => {
+  const place = async (node, parentId, px, py, inCellRow = false, centered = false) => {
     if (node.k === 'frame') {
       const props = { sizingH: node.sizingH ?? 'fixed', sizingV: node.sizingV ?? 'fixed' };
       // 배경이 없으면 채우기를 비운다 (frame.create 는 기본 흰 채우기를 준다)
       props.fills = node.fill ? [node.fill] : [];
       if (node.stroke) props.stroke = node.stroke;
       if (node.radius) props.cornerRadius = node.radius;
-      if (node.opacity !== undefined) props.opacity = node.opacity;
+      if (node.clip) props.clip = true;
       if (node.layout) {
         props.layout = node.layout.mode;
         props.gap = node.layout.gap;
@@ -93,14 +93,14 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       const kids = node.kids ?? [];
       const cellRow = node.layout?.mode === 'horizontal' && !node.layout.gap && kids.length > 1
         && kids.every((k) => k.k === 'text' && k.sizingH === 'fixed' && !k.noSlack);
-      for (const kid of kids) await place(kid, made.id, kid.x ?? 0, kid.y ?? 0, cellRow);
+      const centers = node.layout?.mode === 'vertical' && node.layout.align?.cross === 'center';
+      for (const kid of kids) await place(kid, made.id, kid.x ?? 0, kid.y ?? 0, cellRow, centers);
       return made.id;
     }
     if (node.k === 'rect') {
       const props = { fills: node.fill ? [node.fill] : [] };
       if (node.stroke) props.stroke = node.stroke;
       if (node.radius) props.cornerRadius = node.radius;
-      if (node.opacity !== undefined) props.opacity = node.opacity;
       if (node.locked) props.locked = true;
       const made = await run('shape.rectangle', { parent: parentId, x: px, y: py, width: node.w, height: node.h, props }, node.name);
       if (!made?.id) return;
@@ -118,7 +118,6 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
         lineHeight: f.lh,
         letterSpacing: f.ls || 0,
         textAlign: f.align ?? 'left',
-        ...(node.opacity !== undefined ? { opacity: node.opacity } : {}),
       };
       const made = await run('text.create', { parent: parentId, text: node.text, x: px, y: py, props }, node.name);
       if (!made?.id) return;
@@ -126,7 +125,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       // 고정 폭: 줄이 바뀌는 높이는 글이 정한다 (390 으로 줄이면 자연스럽게 줄바꿈)
       // 한 줄 글은 글 폭만큼(줄 안 바뀜), 칸을 채우는 글은 칸 폭, 여러 줄 글은 줄 폭을 고정하고 높이는 글이 정한다
       // 그림대로 줄을 끊은 왼쪽 맞춤 제목(lines)은 글 폭만큼: 칸 폭에서 한 글자가 더 넘어가지 않게
-      const sizing = node.sizingH === 'hug' || (node.lines && (f.align ?? 'left') === 'left') || (!node.noSlack && !inCellRow && shortLabelNeedsHug(node))
+      const sizing = node.sizingH === 'hug' || (node.lines && ((f.align ?? 'left') === 'left' || (f.align === 'center' && centered))) || (!node.noSlack && !inCellRow && shortLabelNeedsHug(node))
         ? { sizingH: 'hug', textAutoResize: 'widthAndHeight' }
         : node.sizingH === 'fill'
           ? { sizingH: 'fill', textAutoResize: 'height' }
@@ -150,7 +149,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
       await run('node.reparent', { ids: [made.id], parent: parentId }, node.name);
       // 옮기면 페이지 좌표가 그대로 남아 부모 밖(음수·원점)으로 나간다 → 부모 기준 x/y 를 다시 준다
       stats.images += 1;
-      await run('node.set', { id: made.id, props: { x: px, y: py, sizingH: 'fixed', sizingV: 'fixed', width: node.w, height: node.h, ...(node.radius ? { cornerRadius: node.radius } : {}), ...(node.opacity !== undefined ? { opacity: node.opacity } : {}) } }, node.name);
+      await run('node.set', { id: made.id, props: { x: px, y: py, sizingH: 'fixed', sizingV: 'fixed', width: node.w, height: node.h, ...(node.radius ? { cornerRadius: node.radius } : {}) } }, node.name);
       await linkCmd(made.id, node.href, node.name);
     }
   };

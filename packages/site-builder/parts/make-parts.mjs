@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import { loadAll, registeredDesigns, writeDesignHome } from './design-home.mjs';
+import { registeredDesigns, settle, writeDesignHome } from './design-home.mjs';
 import { extractSection } from './extract.js';
 import { sectionPart } from './layout.js';
 
@@ -48,7 +48,8 @@ export async function buildDesign(browser, design, scratch, iconDir = join(scrat
   const page = await browser.newPage({ viewport: { width: WIDTH, height: 900 } });
   try {
     await page.goto(pathToFileURL(join(dir, 'index.html')).href, { waitUntil: 'load', timeout: 20000 }).catch(() => {});
-    await loadAll(page);
+    // 목록 그림을 찍을 때와 같은 상태(움직임·흐림을 끝낸 모습)에서 잰다
+    await settle(page);
     const secs = home.site.페이지[0].섹션;
     const sections = [];
     const failures = [];

@@ -103,7 +103,7 @@ export function toPart(raw, opts = {}) {
   if (raw.fill) base.fill = raw.fill;
   if (raw.stroke) base.stroke = raw.stroke;
   if (raw.radius) base.radius = r1(raw.radius);
-  if (raw.opacity !== undefined) base.opacity = raw.opacity;
+  if (raw.clip) base.clip = true;
   if (raw.locked) base.locked = true;
   if (raw.k === 'text') return { ...base, text: raw.text, font: raw.font, links: raw.links ?? [], ...(raw.lines ? { lines: true } : {}) };
   if (raw.k === 'image') return { ...base, src: raw.src, href: raw.href };
@@ -195,6 +195,8 @@ export function sizeH(c, part, mode, innerW) {
     return full ? 'fill' : 'fixed';
   }
   if (part.k === 'frame') {
+    // 넘겨보는 칸은 보이는 폭을 지킨다 (감싸면 안의 사진 전부만큼 넓어진다)
+    if (part.clip) return c.rect.w >= innerW * 0.97 ? 'fill' : 'fixed';
     if (full) return 'fill';
     // 감싸기(hug)인 줄에 고정 폭 줄 칸이 있으면 올릴 때 칸 폭이 %로 바뀌어 줄이 칸 합보다 좁아진다 → 잰 폭을 준다
     const fixedRowKids = (part.kids ?? []).some((k) => k.k === 'frame' && k.layout && k.sizingH === 'fixed');

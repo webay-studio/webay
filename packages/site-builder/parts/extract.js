@@ -203,7 +203,7 @@ export function extractSection(arg) {
       const layers = splitTop(cs.backgroundImage);
       for (const layer of layers.slice(0, layers.findIndex((l) => /^url\(/.test(l))).reverse()) {
         const fill = gradientOf(layer, rect.w, rect.h);
-        if (fill) out.push({ fill, opacity: 1 });
+        if (fill) out.push(fill);
       }
     }
     for (const pseudo of ['::before', '::after']) {
@@ -211,7 +211,7 @@ export function extractSection(arg) {
       if (s.content === 'none' || s.display === 'none' || s.position !== 'absolute') continue;
       if (!(parseFloat(s.width) >= rect.w * 0.9 && parseFloat(s.height) >= rect.h * 0.9)) continue;
       const fill = /gradient\(/.test(s.backgroundImage) ? gradientOf(s.backgroundImage, rect.w, rect.h) : hex(s.backgroundColor);
-      if (fill) out.push({ fill, opacity: parseFloat(s.opacity) });
+      if (fill) out.push(fill);
     }
     return out;
   };
@@ -226,7 +226,7 @@ export function extractSection(arg) {
         const n = list[i];
         if (!hasPhoto(n)) continue;
         if (!onlyPhotos(n)) return place(n.kids);
-        list.splice(i + 1, 0, ...overlays.map((o) => ({ k: 'rect', name: '덮개', rect, fill: o.fill, radius: n.radius, locked: true, ...(o.opacity < 1 ? { opacity: o.opacity } : {}) })));
+        list.splice(i + 1, 0, ...overlays.map((fill) => ({ k: 'rect', name: '덮개', rect, fill, radius: n.radius, locked: true })));
         return true;
       }
       return false;
@@ -328,12 +328,12 @@ export function extractSection(arg) {
 
   // 위쪽 줄(border-top)만 있는 칸: 올릴 때 줄이 네 변 테두리로 바뀌어 © 줄·바닥글이 네모 틀에 갇히고 글이 아래로 쏠렸다 (T-348).
   // 칸의 stroke 를 빼고, 그 줄 굵기만큼의 얇은 사각형을 칸 위에 따로 얹는다(세로로 쌓이는 한 칸 위·아래라 겹치지 않는다).
+  // 옆으로 넘겨보는 칸(사진 줄 등): 칸 밖 내용은 잘라 둔다. 안 그러면 올린 페이지가 옆으로 길게 넘친다
+  const scroller = (el) => el.scrollWidth > el.clientWidth + 4 && getComputedStyle(el).overflowX !== 'visible';
   const build = (el) => {
     const node = buildRaw(el);
-    if (!node) return node;
-    const opacity = parseFloat(getComputedStyle(el).opacity);
-    if (opacity < 1) node.opacity = r4(opacity);
-    if (!node.stroke) return node;
+    if (node?.k === 'frame' && scroller(el)) node.clip = true;
+    if (!node || !node.stroke) return node;
     const cs1 = getComputedStyle(el);
     const side = (k) => parseFloat(cs1['border' + k + 'Width']) || 0;
     const bw1 = side('Top');
