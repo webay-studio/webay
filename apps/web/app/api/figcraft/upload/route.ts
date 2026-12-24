@@ -10,7 +10,7 @@ import { getStore } from '@/lib/service/store';
 export const POST = (req: Request) =>
   withApi(async () => {
     const u = await requireUser(req);
-    // 잠겨 있으면 사진(assets)도 공개(finish)도 받지 않는다. 아무 파일도 쓰기 전에 거절한다.
+    // 잠겨 있으면 검사(begin)·사진(assets)·공개(finish)를 모두 받지 않는다. 아무 파일도 쓰기 전에 거절한다.
     if (newEditorPublishLocked()) throw new ApiError(403, PUBLISH_LOCKED_MESSAGE, 'publish-locked');
     const body = await readJson(req);
     if (body.step === 'begin') {
