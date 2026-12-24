@@ -1,4 +1,4 @@
-// 빌드 때 1회: 디자인 59개의 섹션을 1440 폭 브라우저에서 그려 배치를 재고, figcraft 부품 JSON 으로 바꾼다.
+// 빌드 때 1회: 디자인 59개의 예시 홈(design-home.mjs)을 1440 폭 브라우저에서 그려 배치를 재고, figcraft 부품 JSON 으로 바꾼다.
 // 사용: node packages/site-builder/parts/make-parts.mjs [--only c01,c02] [--out apps/web/public/builder/parts]
 // 결과: <out>/<디자인id>.json (섹션별 부품 트리 + 원본 셈), <out>/index.json (패널용 목록), <out>/images/ (사진 원본).
 // 실패한 디자인·섹션은 <out>/_failures.json 에 적는다. 브라우저는 apps/web 의 playwright-core 를 쓴다.
@@ -7,8 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import { DESIGN_FILES, applyDesign } from '../editor/designs.js';
-import { renderSite } from '../src/render.js';
+import { loadAll, registeredDesigns, writeDesignHome } from './design-home.mjs';
 import { extractSection } from './extract.js';
 import { sectionPart } from './layout.js';
 
@@ -33,31 +32,31 @@ export async function loadChromium() {
   return mod.chromium;
 }
 
+/** 사진 주소를 디자인별 자리로 (디자인마다 사진 이름이 겹칠 수 있다). 아이콘 그림은 그대로 */
+export function designPhotoSrc(node, id) {
+  if (node.k === 'image' && node.src.startsWith('images/') && !node.src.startsWith('images/icon-') && !node.src.startsWith(`images/${id}/`)) node.src = `images/${id}/${node.src.slice('images/'.length)}`;
+  for (const k of node.kids ?? []) designPhotoSrc(k, id);
+  return node;
+}
+
 /** 디자인 하나를 그려 섹션마다 부품을 만든다. 실패하면 던진다(호출하는 쪽이 목록에 적는다). */
 export async function buildDesign(browser, design, scratch, iconDir = join(scratch, 'icons')) {
-  const site = JSON.parse(await readFile(join(SAMPLE, '사이트.json'), 'utf8'));
-  const academy = JSON.parse(await readFile(join(SAMPLE, '학원.json'), 'utf8'));
-  const next = applyDesign(site, design, { 영역순서: true, 지워도됨: true });
-  const { files, warnings } = renderSite(next, academy, { mark: true });
   const dir = join(scratch, design.id);
-  await mkdir(dir, { recursive: true });
-  for (const [name, content] of Object.entries(files)) await writeFile(join(dir, name), content);
-  const imgDir = join(dir, 'images');
-  await mkdir(imgDir, { recursive: true });
-  for (const f of await readdir(join(SAMPLE, 'images'))) await copyFile(join(SAMPLE, 'images', f), join(imgDir, f));
+  const home = await writeDesignHome(design, dir, { mark: true });
+  const { warnings } = home;
 
   const page = await browser.newPage({ viewport: { width: WIDTH, height: 900 } });
   try {
     await page.goto(pathToFileURL(join(dir, 'index.html')).href, { waitUntil: 'load', timeout: 20000 }).catch(() => {});
-    await page.evaluate(() => document.fonts && document.fonts.ready);
-    const home = next.페이지[0].섹션;
+    await loadAll(page);
+    const secs = home.site.페이지[0].섹션;
     const sections = [];
     const failures = [];
     const marks = await page.evaluate(() => [...document.querySelectorAll('div[data-sec]')].map((d) => ({
       si: Number(d.getAttribute('data-sec')), hole: d.getAttribute('data-hole') === '1',
     })));
     for (const { si, hole } of marks) {
-      const type = home[si]?.type ?? '?';
+      const type = secs[si]?.type ?? '?';
       if (hole) { failures.push({ si, type, reason: '빈 섹션(내용 없음)' }); continue; }
       try {
         const res = await page.evaluate(extractSection, { root: `div[data-sec="${si}"] > :first-child`, prefix: `${design.id}-${si}` });
@@ -68,12 +67,12 @@ export async function buildDesign(browser, design, scratch, iconDir = join(scrat
           await page.locator(`[data-icon="${n}"]`).first().screenshot({ path: join(iconDir, `icon-${n}.png`), omitBackground: true });
         }
         const part = sectionPart(res.tree, KIND_LABEL(type), { width: WIDTH, header: type === '상단메뉴' });
-        sections.push({ si, type, label: KIND_LABEL(type), counts: res.counts, domCount: res.domCount, root: part });
+        sections.push({ si, type, label: KIND_LABEL(type), counts: res.counts, domCount: res.domCount, root: designPhotoSrc(part, design.id) });
       } catch (e) {
         failures.push({ si, type, reason: e.message });
       }
     }
-    return { id: design.id, sections, failures, warnings };
+    return { id: design.id, inputHash: home.inputHash, sample: home.sample, photos: home.photos.map((p) => ({ from: join(home.example.dir, p), name: p.slice('images/'.length) })), sections, failures, warnings };
   } finally {
     await page.close();
   }
@@ -89,10 +88,12 @@ async function main() {
   const index = [];
   const allFailures = [];
   try {
-    for (const design of DESIGN_FILES.filter((d) => d.등록 && (!only || only.includes(d.id)))) {
+    for (const design of registeredDesigns(only)) {
       try {
         const out = await buildDesign(browser, design, scratch, iconDir);
-        await writeFile(join(OUT, `${design.id}.json`), JSON.stringify({ id: out.id, sections: out.sections }));
+        await writeFile(join(OUT, `${design.id}.json`), JSON.stringify({ id: out.id, inputHash: out.inputHash, sample: out.sample, sections: out.sections }));
+        await mkdir(join(OUT, 'images', design.id), { recursive: true });
+        for (const p of out.photos) await copyFile(p.from, join(OUT, 'images', design.id, p.name));
         index.push({
           id: design.id,
           swatch: { 대표색: design.스타일.대표색, 보조색: design.스타일.보조색 },
@@ -110,6 +111,7 @@ async function main() {
   }
   await writeFile(join(OUT, 'index.json'), JSON.stringify(index));
   await writeFile(join(OUT, '_failures.json'), JSON.stringify(allFailures, null, 2));
+  // 레거시 부품(parts/legacy)은 첫화면 예시 사진을 계속 쓴다
   await mkdir(join(OUT, 'images'), { recursive: true });
   for (const f of await readdir(join(SAMPLE, 'images'))) await copyFile(join(SAMPLE, 'images', f), join(OUT, 'images', f));
   console.log(`designs=${index.length} failures=${allFailures.length}`);

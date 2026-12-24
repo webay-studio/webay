@@ -14,7 +14,7 @@ import { designGroups, groupChips } from './design-groups.js';
 import { exampleOf, exampleIds, pagesPristine, academyPristine, exampleFilePath, pristineSource, FIRST_SCREEN } from './examples.js';
 import { imageRefs, planHeal, matchDesign } from './heal.js';
 
-export { DESIGNS, applyDesign, designList, LayoutWarning, exampleOf, exampleIds, exampleFilePath, imageRefs, planHeal, matchDesign, pristineSource, FIRST_SCREEN };
+export { DESIGNS, applyDesign, designList, LayoutWarning, exampleOf, exampleIds, exampleFilePath, imageRefs, planHeal, matchDesign, pristineSource, academyPristine, FIRST_SCREEN };
 /** 미리보기에서 예시 사진을 부르는 주소 기본값 (서버가 ?id=&name= 으로 예시 폴더의 파일을 준다) */
 export const SAMPLE_BASE = '/design-sample';
 

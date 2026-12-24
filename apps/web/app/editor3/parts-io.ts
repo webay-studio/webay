@@ -5,7 +5,7 @@
 import { insertPart } from '@webay/site-builder/parts/insert.js';
 import type { FigcraftLike } from './dropPlace';
 import { inPageStep } from './one-step';
-import { PROFILE_LOGO_SRC, personalizeNode } from './personalize';
+import { PROFILE_LOGO_SRC, personalizeNode, type Sample } from './personalize';
 import { loadStart, resetStart } from './start-info';
 
 export type Exec = (cmd: string, params?: unknown) => Promise<any>;
@@ -13,7 +13,7 @@ export type Figcraft = FigcraftLike & { execute: Exec };
 
 export type PartNode = { k: string; name?: string; w: number; h: number; kids?: PartNode[] };
 /** 부품 파일 하나: 섹션 목록. 디자인 파일(parts/<디자인>.json)과 레거시 파일(parts/legacy/<이름>.json) 모두 이 모양이다. */
-export type PartFile = { id: string; sections: { si: number; type: string; label: string; root: PartNode }[] };
+export type PartFile = { id: string; sample?: Sample; sections: { si: number; type: string; label: string; root: PartNode }[] };
 
 // 부품 파일·사진 주소의 기준 (library.json 의 part 는 builder 기준 상대 경로: 'parts/…')
 export const BUILDER = '/builder';
@@ -103,9 +103,10 @@ export async function insertFromFile(fc: Figcraft, part: string, section: number
   // 보기 학원 값은 이 학원 값으로 바꿔 넣는다 (처음 온 사람은 보기 그대로)
   const { fill } = await loadStart();
   let failures: { name: string; cmd: string; reason: string }[] = [];
+  const root = fill && !fill.example ? personalizeNode(sec.root, fill, file.sample) : sec.root;
   const failed = await inPageStep(fc, '부품 넣기', frameMemory, async (step) => {
     const parent = await ensurePageFrame(step);
-    ({ failures } = await insertPart((cmd: string, params?: unknown) => step.execute(cmd, params), fill ? personalizeNode(sec.root, fill) : sec.root, {
+    ({ failures } = await insertPart((cmd: string, params?: unknown) => step.execute(cmd, params), root, {
       parent,
       x: 0,
       y: 0,

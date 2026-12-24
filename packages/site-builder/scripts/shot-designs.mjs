@@ -4,21 +4,16 @@
 //   --mode first : 첫 화면(폭 × 900) PNG
 //   --mode thumb : 목록 썸네일용 첫 화면 960×600 webp (apps/web/public/builder/designs/<id>.webp)
 // 환경변수 CHROME 으로 브라우저 경로, CWEBP 로 cwebp 경로를 준다.
-import { mkdir, writeFile, readFile, copyFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import { DESIGN_FILES, applyDesign } from '../editor/designs.js';
-import { renderSite } from '../src/render.js';
+import { registeredDesigns, settle, writeDesignHome } from '../parts/design-home.mjs';
 import { loadChromium } from '../parts/make-parts.mjs';
-import { settle } from '../parts/make-previews.mjs';
 
 const run = promisify(execFile);
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SITE_ROOT = resolve(HERE, '..');
-const SAMPLE = join(SITE_ROOT, 'samples/첫화면');
 const CWEBP = process.env.CWEBP ?? 'cwebp';
 
 const args = process.argv.slice(2);
@@ -34,16 +29,13 @@ async function main() {
   const scratch = join(tmpdir(), `shot-designs-${process.pid}`);
   await mkdir(scratch, { recursive: true });
   await mkdir(OUT, { recursive: true });
-  const site = JSON.parse(await readFile(join(SAMPLE, '사이트.json'), 'utf8'));
-  const academy = JSON.parse(await readFile(join(SAMPLE, '학원.json'), 'utf8'));
+  // 목록 그림(thumb)은 부품과 같은 예시로 찍는다. 지문을 함께 남겨 시험이 어긋남을 잡는다.
+  const hashFile = join(OUT, '_hashes.json');
+  const hashes = await readFile(hashFile, 'utf8').then(JSON.parse).catch(() => ({}));
   try {
-    for (const design of DESIGN_FILES.filter((d) => d.등록 && (!only || only.includes(d.id)))) {
-      const next = applyDesign(site, design, { 영역순서: true, 지워도됨: true });
-      const { files } = renderSite(next, academy, {});
+    for (const design of registeredDesigns(only)) {
       const dir = join(scratch, design.id);
-      await mkdir(join(dir, 'images'), { recursive: true });
-      for (const [name, content] of Object.entries(files)) await writeFile(join(dir, name), content);
-      for (const f of await readdir(join(SAMPLE, 'images'))) await copyFile(join(SAMPLE, 'images', f), join(dir, 'images', f));
+      const { inputHash } = await writeDesignHome(design, dir);
 
       const page = await browser.newPage({ viewport: { width: WIDTH, height: 900 } });
       try {
@@ -58,6 +50,7 @@ async function main() {
           const tmp = join(scratch, `${design.id}.png`);
           await page.screenshot({ path: tmp, type: 'png', clip: { x: 0, y: 0, width: 1440, height: 900 } });
           await run(CWEBP, ['-quiet', '-q', '82', '-resize', '960', '600', tmp, '-o', join(OUT, `${design.id}.webp`)]);
+          hashes[design.id] = inputHash;
         }
         console.log(`ok ${design.id}`);
       } catch (e) {
@@ -69,6 +62,7 @@ async function main() {
   } finally {
     await browser.close();
     await rm(scratch, { recursive: true, force: true });
+    if (MODE === 'thumb') await writeFile(hashFile, JSON.stringify(hashes, null, 1) + '\n');
   }
 }
 
