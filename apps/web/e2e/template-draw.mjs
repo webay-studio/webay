@@ -69,50 +69,70 @@ const browser = await launch();
 try {
   const ed = await Editor.open(browser, { base: server.base, editorPath: '/my', user: `draw${RUN}`, width: 1440, shots: SHOTS });
 
-  await pick(ed, 'c02');
-  await ed.waitSaved();
-  const a = await content(ed);
+  const setPhone = async (on) => {
+    const toggle = ed.page.locator(T('editor3-phone-toggle'));
+    if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click();
+    await until(async () => (await ed.page.locator(T('editor3-phone-preview')).count()) === (on ? 1 : 0), { what: '휴대폰 칸' });
+    await ed.stableView();
+  };
+  // 휴대폰 칸을 켠 상태와 끈 상태 모두에서
+  for (const phone of ['on', 'off']) {
+    await setPhone(phone === 'on');
+    await pick(ed, 'c02');
+    await ed.waitSaved();
+    const a = await content(ed);
 
-  // 1) 하나씩 늘어난다 + 그리는 동안에는 아무것도 누를 수 없다
-  const shots = [];
-  let blocked = true;
-  const b = await pick(ed, 'c18', {
-    during: async (i) => {
-      if (i === 2) {
-        // 템플릿 카드·되돌리기를 눌러 본다 (덮개가 받아야 한다). 방금 누른 카드는 보이는 자리에 있다.
-        for (const target of [card(ed, 'c18'), ed.page.locator(T('editor3-undo'))]) {
-          const box = await target.boundingBox();
-          assert.ok(box, '눌러 볼 단추가 안 보여요');
-          const hit = await ed.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute('data-testid') ?? null, [box.x + box.width / 2, box.y + box.height / 2]);
-          if (hit !== 'editor3-template-shield') blocked = hit;
-          await ed.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    // 1) 하나씩 늘어난다 + 그리는 동안에는 아무것도 누를 수 없고 시야가 튀지 않는다
+    let shot = 0;
+    let blocked = true;
+    const views = [];
+    const b = await pick(ed, 'c18', {
+      during: async (i) => {
+        const count = (await content(ed)).count;
+        const v = await ed.view();
+        if (count > 1 && count !== a.count) views.push([v.zoom, v.cx, v.cy].map((x) => Math.round(x * 1000) / 1000).join(' '));
+        if (i === 2) {
+          // 템플릿 카드·되돌리기·휴대폰 켬끔·공개를 눌러 본다 (덮개가 받아야 한다). 방금 누른 카드는 보이는 자리에 있다.
+          for (const target of [card(ed, 'c18'), ed.page.locator(T('editor3-undo')), ed.page.locator(T('editor3-phone-toggle')), ed.page.getByRole('button', { name: '공개하기' }).first()]) {
+            const box = await target.boundingBox();
+            assert.ok(box, '눌러 볼 단추가 안 보여요');
+            const hit = await ed.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute('data-testid') ?? null, [box.x + box.width / 2, box.y + box.height / 2]);
+            if (hit !== 'editor3-template-shield') blocked = hit;
+            await ed.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+          }
+          await ed.page.keyboard.press('Control+z');
+          await ed.page.keyboard.press('Escape');
         }
-        await ed.page.keyboard.press('Control+z');
-        await ed.page.keyboard.press('Escape');
-      }
-      if (i % 3 === 1 && shots.length < 6) {
-        const file = path.join(SHOTS, `drawing-c18-${shots.length + 1}.png`);
-        await ed.page.screenshot({ path: file });
-        shots.push(file);
-      }
-    },
-  });
-  await ed.page.screenshot({ path: path.join(SHOTS, 'drawing-c18-done.png') });
-  assert.equal(blocked, true, '그리는 동안 다른 카드·되돌리기를 누를 수 있었어요');
-  // 첫 장면은 옛 화면일 수 있다 (옛 틀을 지우기 전)
-  const grown = b.counts.filter((n) => n !== a.count);
-  assert.ok(steps(grown) >= 5, `요소가 차례로 늘지 않았어요: ${b.counts}`);
-  assert.ok(grown.every((n, i) => !i || n >= grown[i - 1]), `그리는 중에 줄었어요: ${b.counts}`);
-  report.drawing = { design: 'c18', counts: b.counts, final: b.after.count, ms: b.ms };
-  log(`c18 ${b.ms}ms 장면 ${b.counts.join(' → ')} → ${b.after.count}`);
+        if (i % 3 === 1 && shot < 6) await ed.page.screenshot({ path: path.join(SHOTS, `drawing-${phone}-${++shot}.png`) });
+      },
+    });
+    await ed.stableView();
+    await ed.page.screenshot({ path: path.join(SHOTS, `drawing-${phone}-done.png`) });
+    assert.equal(blocked, true, '그리는 동안 다른 단추를 누를 수 있었어요');
+    // 첫 장면은 옛 화면일 수 있다 (옛 틀을 지우기 전)
+    const grown = b.counts.filter((n) => n !== a.count);
+    assert.ok(steps(grown) >= 5, `요소가 차례로 늘지 않았어요: ${b.counts}`);
+    assert.ok(grown.every((n, i) => !i || n >= grown[i - 1]), `그리는 중에 줄었어요: ${b.counts}`);
+    const end = await ed.view();
+    const fit = (end.vw - 32) / 1440;
+    const top = end.cy - end.vh / 2 / end.zoom;
+    assert.ok(Math.abs(end.zoom - fit) < 0.02, `편집 영역 폭에 맞아야 해요: ${end.zoom} ≠ ${fit}`);
+    assert.ok(Math.abs(top + 16 / end.zoom) < 4, `페이지 맨 위가 보여야 해요: ${top}`);
+    const last = [end.zoom, end.cx, end.cy].map((x) => Math.round(x * 1000) / 1000).join(' ');
+    const jumps = [...new Set(views)].filter((v) => v !== last);
+    report[`phone-${phone}`] = { counts: b.counts, final: b.after.count, ms: b.ms, view: last, otherViews: jumps };
+    log(`휴대폰 ${phone}: c18 ${b.ms}ms 장면 ${b.counts.join(' → ')} → ${b.after.count}, 그리는 중 다른 시야 ${jumps.length}`);
+    assert.equal(jumps.length, 0, `그리는 중에 시야가 움직였어요: ${jumps} / 끝 ${last}`);
 
-  // 2) 되돌리기 한 번 = 바꾸기 전, 다시하기 한 번 = 새 화면
-  await ed.page.locator(T('editor3-undo')).click();
-  await until(async () => (await content(ed)).sig === a.sig, { timeout: 15000, what: '되돌리기 한 번에 이전 화면' });
-  await ed.page.locator(T('editor3-redo')).click();
-  await until(async () => (await content(ed)).sig === b.after.sig, { timeout: 15000, what: '다시하기 한 번에 새 화면' });
-  report.undoRedo = 'ok';
-  log('되돌리기 1번·다시하기 1번 맞음');
+    // 2) 되돌리기 한 번 = 바꾸기 전, 다시하기 한 번 = 새 화면
+    await ed.page.locator(T('editor3-undo')).click();
+    await until(async () => (await content(ed)).sig === a.sig, { timeout: 15000, what: '되돌리기 한 번에 이전 화면' });
+    await ed.page.locator(T('editor3-redo')).click();
+    await until(async () => (await content(ed)).sig === b.after.sig, { timeout: 15000, what: '다시하기 한 번에 새 화면' });
+    report[`phone-${phone}`].undoRedo = 'ok';
+    log(`휴대폰 ${phone}: 되돌리기 1번·다시하기 1번 맞음`);
+  }
+  await setPhone(true);
 
   // 3) 그리는 중에 새로고침 → 이전 저장 내용이 그대로 (새로 하나 넣고 저장된 것을 확인한 뒤)
   const kept = (await pick(ed, 'c03')).after;

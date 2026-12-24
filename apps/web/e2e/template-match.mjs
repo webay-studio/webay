@@ -9,8 +9,9 @@ import { Editor, T, WEB, launch, outsiders, startServer, until } from './lib/edi
 const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '../../shots/template-match'));
 for (const d of ['pairs', 'phone', 'html']) mkdirSync(path.join(SHOTS, d), { recursive: true });
 const index = JSON.parse(readFileSync(path.join(WEB, 'public/builder/parts/index.json'), 'utf8'));
-const only = process.env.ONLY?.split(',');
+const only = process.env.ONLY ? process.env.ONLY.split(',') : undefined;
 const ids = index.map((d) => d.id).filter((id) => !only || only.includes(id));
+if (!ids.length) throw new Error(`볼 디자인이 없어요: ${process.env.ONLY}`);
 const log = (m) => console.log(`[match] ${m}`);
 
 /** 내보낸 페이지에서 가로 넘침·겹친 글·깨진 사진을 잰다 */
