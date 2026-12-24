@@ -204,6 +204,18 @@
   border: 1px solid var(--e3-line);
 }
 
+/* 맨 위 줄 아래의 알림 한 줄 (공개 잠금 안내) */
+.e3-notice {
+  flex: none;
+  margin: 0;
+  padding: var(--e3-s2) var(--e3-s4);
+  text-align: right;
+  font-size: var(--e3-fs-xs);
+  color: var(--e3-ink-2);
+  background: var(--e3-surface);
+  border-bottom: 1px solid var(--e3-line);
+}
+
 /* 몸통: 왼쪽 패널 + 캔버스 */
 .e3-body {
   display: flex;
