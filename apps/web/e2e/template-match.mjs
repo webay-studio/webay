@@ -1,7 +1,7 @@
 // /my 에서 59개 템플릿을 실제로 눌러, 그려진 첫 화면을 목록 그림과 나란히 놓는다 (T-358).
 // 함께 보는 것: 올릴 HTML 의 1440·390 가로 넘침·글 겹침·깨진 사진, 편집 화면의 페이지 밖 요소.
 // 실행(개발서버, apps/web 에서): SHOTS_DIR=<폴더> [SERVER=start] [ONLY=c02,c18] node e2e/template-match.mjs
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Editor, T, WEB, launch, outsiders, startServer, until } from './lib/editor-kit.mjs';
@@ -88,7 +88,10 @@ try {
     const dir = path.join(SHOTS, 'html', id);
     mkdirSync(path.join(dir, 'assets'), { recursive: true });
     for (const a of out.assets ?? []) writeFileSync(path.join(dir, a.path), Buffer.from(a.data, 'base64'));
-    writeFileSync(path.join(dir, 'index.html'), out.html);
+    // 공개할 때 거는 Pretendard 웹폰트(figcraft-upload.ts) 대신 같은 글꼴 파일을 건다. 없으면 대체 글꼴로 재서 없는 겹침이 생긴다
+    copyFileSync(path.join(WEB, 'public/figcraft/fonts/PretendardVariable.ttf'), path.join(dir, 'font.ttf'));
+    const font = "<style>@font-face{font-family:'Pretendard';src:url('font.ttf');font-weight:100 900}</style>";
+    writeFileSync(path.join(dir, 'index.html'), out.html.replace(/<head\b[^>]*>/i, (m) => `${m}${font}`));
     const row = { note, editorOutside: outside };
     for (const width of [1440, 390]) {
       await viewer.setViewportSize({ width, height: width === 390 ? 844 : 900 });

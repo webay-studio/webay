@@ -3,10 +3,11 @@
 // 실패하면: 부품·미리보기·목록 그림을 함께 다시 만든다 (make-parts · make-previews · shot-designs --mode thumb → build-library).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { designHome, registeredDesigns } from '../parts/design-home.mjs';
+import { insertPart } from '../parts/insert.js';
 
 const BUILDER = fileURLToPath(new URL('../../../apps/web/public/builder/', import.meta.url));
 const read = (rel) => JSON.parse(readFileSync(join(BUILDER, rel), 'utf8'));
@@ -101,4 +102,32 @@ test('59개 디자인: 여러 줄 제목은 줄바꿈을 그대로 갖고, 덮�
     }
   }
   assert.deepEqual(wrong, [], AGAIN);
+});
+
+test('부품이 가리키는 그림 파일이 모두 있다 (디자인·예전 부품)', () => {
+  // 전부터 없던 것: 예전 부품을 만들 때 남은 그 컴퓨터의 임시 주소 2개
+  const KNOWN = /^file:\/\/\/tmp\/prism-t286-legacy\//;
+  const files = [...readdirSync(join(BUILDER, 'parts/legacy')).map((f) => `parts/legacy/${f}`), ...designs.map((d) => `parts/${d.id}.json`)].filter((f) => f.endsWith('.json') && !f.includes('/_'));
+  const missing = [];
+  for (const f of files) {
+    for (const s of read(f).sections ?? []) {
+      for (const n of nodes(s.root)) {
+        if (typeof n.src !== 'string' || /^(data:|https?:|profile\/)/.test(n.src) || KNOWN.test(n.src)) continue;
+        if (!existsSync(join(BUILDER, 'parts', n.src))) missing.push(`${f}: ${n.src}`);
+      }
+    }
+  }
+  assert.ok(files.length > 1071);
+  assert.deepEqual(missing.slice(0, 10), [], `지워진 그림 ${missing.length}개. 부품을 다시 만들 때 parts/images 를 비우지 마세요 (예전 부품 그림이 같이 있어요)`);
+});
+
+test('굳힌 칸의 한 줄 글은 여유 폭을 두고, 가운데 글은 가운데가 그대로다', async () => {
+  const calls = [];
+  let id = 0;
+  const text = (align) => ({ k: 'text', name: '전화 상담', text: '전화 상담', x: 10, y: 0, w: 43, h: 14, noSlack: true, font: { size: 12, lh: 14, align } });
+  await insertPart(async (cmd, params) => { calls.push([cmd, params]); return { id: ++id }; }, { k: 'frame', name: '칸', w: 80, h: 20, kids: [text('center'), text('left')] }, { parent: 0 });
+  const created = calls.filter(([c]) => c === 'text.create').map(([, p]) => p.x);
+  const widths = calls.filter(([c, p]) => c === 'node.set' && p.props.width).map(([, p]) => p.props.width);
+  assert.deepEqual(widths, [46, 46]);
+  assert.deepEqual(created, [8.5, 10]);
 });

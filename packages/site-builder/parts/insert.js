@@ -120,7 +120,12 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
         letterSpacing: f.ls || 0,
         textAlign: f.align ?? 'left',
       };
-      const made = await run('text.create', { parent: parentId, text: node.text, x: px, y: py, props }, node.name);
+      // 굳힌 칸(noSlack)의 한 줄 글은 잰 폭 그대로라, 편집기 글 폭이 1px 만 넓어도 끝 글자가 다음 줄로 넘어가 잘린다
+      // ('전화 상/담', '1단/계'). 몇 px 여유를 주되 가운데·오른쪽 맞춤 글은 자리가 안 밀리게 그만큼 왼쪽에서 시작한다
+      const oneLine = !String(node.text ?? '').includes('\n') && (node.h ?? 0) <= (f.lh || (f.size ?? 16) * 1.4) * 1.6;
+      const spare = node.noSlack && oneLine ? Math.max(2, slackWidth(node.w) - node.w) : 0;
+      const back = f.align === 'center' ? spare / 2 : f.align === 'right' ? spare : 0;
+      const made = await run('text.create', { parent: parentId, text: node.text, x: px - back, y: py, props }, node.name);
       if (!made?.id) return;
       stats.texts += 1;
       // 고정 폭: 줄이 바뀌는 높이는 글이 정한다 (390 으로 줄이면 자연스럽게 줄바꿈)
@@ -131,7 +136,7 @@ export async function insertPart(exec, part, { parent, x = 0, y = 0, loadImage, 
         : node.sizingH === 'fill'
           ? { sizingH: 'fill', textAutoResize: 'height' }
           // 칸 폭에 살짝 여유(6%)를 둬서 브라우저 글꼴 폭 차이로 긴 글 단어가 줄 끝에서 쪼개지지 않게 한다
-          : { sizingH: 'fixed', width: node.noSlack ? node.w : slackWidth(node.w), textAutoResize: 'height' };
+          : { sizingH: 'fixed', width: node.noSlack ? node.w + spare : slackWidth(node.w), textAutoResize: 'height' };
       await run('node.set', { id: made.id, props: sizing }, node.name);
       for (const l of node.links ?? []) {
         if (!hasHref(l.href)) continue;
