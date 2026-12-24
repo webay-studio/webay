@@ -7,6 +7,8 @@ const __dirname = path.dirname(__filename);
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // 개발용 N 표시가 편집 화면 왼쪽 목록을 가려서 끈다
+  devIndicators: false,
   outputFileTracingRoot: path.join(__dirname, '../../'),
   eslint: {
     ignoreDuringBuilds: true,

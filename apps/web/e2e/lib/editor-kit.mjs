@@ -73,11 +73,13 @@ export async function startServer(shots) {
   return { base, dataDir, stop };
 }
 
-export async function launch() {
+/** hideScrollbars=false 면 스크롤바가 자리를 차지한다 (스크롤바를 늘 보이게 쓰는 사용자 화면처럼) */
+export async function launch({ hideScrollbars = true } = {}) {
   const chrome = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';
   return chromium.launch({
     executablePath: existsSync(chrome) ? chrome : undefined,
     headless: true,
+    ignoreDefaultArgs: hideScrollbars ? [] : ['--hide-scrollbars'],
     args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
   });
 }

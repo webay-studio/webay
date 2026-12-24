@@ -217,6 +217,7 @@
 
 /* 왼쪽 패널 틀 */
 .e3-side {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -236,7 +237,7 @@
 .e3-tabs {
   display: flex;
   gap: var(--e3-s1);
-  padding: var(--e3-s2) var(--e3-s2) 0;
+  padding: var(--e3-s2) var(--e3-s1) 0;
   border-bottom: 1px solid var(--e3-line);
 }
 .e3-tab {
@@ -278,21 +279,73 @@
   box-shadow: inset 0 0 0 2px var(--e3-focus);
   border-radius: var(--e3-r-sm);
 }
+/* 목록 스크롤 칸: 양쪽에 스크롤바 자리(8px)를 늘 비워 두고 안쪽 여백 4px 을 더해 좌우를 12px 로 같게 한다.
+ * 부품 탭은 .e3p-parts 가 스스로 스크롤하므로 바깥 칸은 여백 없이 둔다. */
+.e3-side-body,
+.e3p-parts {
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  padding: var(--e3-s3) var(--e3-s1);
+}
 .e3-side-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: var(--e3-s3);
 }
+.e3-side-body:has(> .e3p-parts) {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  padding: 0;
+}
+.e3p-parts {
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  padding-bottom: 36px;
+}
+/* 얇고 옅은 스크롤바. 표준 속성을 같이 쓰면 크롬이 ::-webkit-scrollbar 를 무시하므로 없는 브라우저에만 준다 */
+:is(.e3-side-body, .e3p-parts, .e3p-chips)::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+:is(.e3-side-body, .e3p-parts, .e3p-chips)::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--e3-r-pill);
+  background: var(--e3-line-strong) padding-box;
+}
+:is(.e3-side-body, .e3p-parts, .e3p-chips)::-webkit-scrollbar-thumb:hover {
+  background: var(--e3-ink-3) padding-box;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .e3-side-body,
+  .e3p-parts,
+  .e3p-chips {
+    scrollbar-width: thin;
+    scrollbar-color: var(--e3-line-strong) transparent;
+  }
+  .e3-side-body,
+  .e3p-parts {
+    padding-inline: var(--e3-s2);
+  }
+}
+/* 알림 줄: 자리를 차지하지 않고 패널 아래에 겹쳐 띄운다. 글이 없으면 보이지 않는다 */
 .e3-side-note {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
   min-height: 30px;
-  flex-shrink: 0;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   padding: var(--e3-s1) var(--e3-s3);
   border-top: 1px solid var(--e3-line);
+  background: var(--e3-surface);
   font-size: var(--e3-fs-xs);
   color: var(--e3-ink-2);
+  pointer-events: none;
+}
+.e3-side-note:has(> span:empty) {
+  opacity: 0;
 }
 
 /* 안내 (처음 들어왔을 때 등) */

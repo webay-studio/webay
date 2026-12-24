@@ -193,10 +193,9 @@ export default function PartsPanel({
     <aside
       aria-label="부품 넣기"
       data-testid="editor3-parts-panel"
-      className="h-full min-h-0 overflow-y-auto"
-      style={{ display: 'grid', alignContent: 'start', gap: 10, padding: '12px 12px 56px', fontSize: 13 }}
+      className="e3p-parts"
+      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 10, fontSize: 13 }}
     >
-      <div style={{ fontWeight: 700 }}>부품</div>
       <input
         type="search"
         value={query}
@@ -230,7 +229,7 @@ export default function PartsPanel({
               aria-expanded={isOpen}
               onClick={() => setOpen((o) => ({ ...o, [g.kind]: !o[g.kind] }))}
               className="e3p-btn"
-              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', flex: 'none', fontWeight: 600, fontSize: 13, background: 'var(--e3-surface-2)' }}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', flex: 'none', fontWeight: 600, fontSize: 13, background: 'var(--e3-surface-2)', borderColor: 'var(--e3-line)', borderRadius: 'var(--e3-r-md)', boxShadow: 'none' }}
             >
               <span style={{ flex: 1, textAlign: 'left' }}>{g.label}</span>
               <span style={{ color: 'var(--e3-ink-3)', fontWeight: 400 }}>{isOpen ? '접기 ▲' : '펼치기 ▼'}</span>

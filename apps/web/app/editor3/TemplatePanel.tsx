@@ -51,7 +51,7 @@ export default function TemplatePanel({
   }
 
   return (
-    <div style={{ display: 'grid', gap: 10, paddingBottom: 56 }}>
+    <div style={{ display: 'grid', gap: 10, paddingBottom: 24 }}>
       <input
         type="search"
         value={query}
