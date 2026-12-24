@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { renderSite } from '../../../packages/site-builder/src/render.js';
 import { DESIGN_FILES, applyDesign } from '../../../packages/site-builder/editor/designs.js';
+import { showPhone } from './lib/editor-kit.mjs';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SITE = path.resolve(WEB, '../../packages/site-builder');
@@ -186,6 +187,8 @@ try {
         }, re.source, { timeout: 120000 });
       };
 
+      await showPhone(page); // 휴대폰 칸은 처음에 꺼져 있다
+      await sleep(900);
       await checkSideBySide('처음');
       await shot('editor3-before');
       const phoneBefore = squash(await phoneText());

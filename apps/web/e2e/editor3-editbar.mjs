@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { showPhone } from './lib/editor-kit.mjs';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '..', '..', 'shots', 't354'));
@@ -56,6 +57,17 @@ try {
   // 초안 확인이 끝나 '공개하기'가 켜지면 편집할 수 있다
   await page.waitForFunction(() => document.querySelector('[data-testid="editor3-upload"]')?.disabled === false, null, { timeout: 180000 });
   log('편집기 준비됨');
+  // 휴대폰 칸: 처음에는 꺼져 있고(서버가 그린 화면에도 없다), 켜면 다시 열어도 켜져 있다
+  assert.ok(!(await (await ctx.request.get(`${BASE}/my`)).text()).includes('data-testid="editor3-phone-preview"'), '서버 화면에 휴대폰 칸이 있으면 잠깐 보였다 사라져요');
+  assert.equal(await page.getByTestId('editor3-phone-toggle').getAttribute('aria-checked'), 'false', '처음 값은 끔');
+  assert.equal(await page.getByTestId('editor3-phone-preview').count(), 0);
+  await sleep(1500); // 처음 폭 맞춤이 끝난 뒤에 켠다
+  await showPhone(page);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelector('[data-testid="editor3-upload"]')?.disabled === false, null, { timeout: 180000 });
+  assert.equal(await page.getByTestId('editor3-phone-toggle').getAttribute('aria-checked'), 'true', '켠 것은 기억');
+  await page.getByTestId('editor3-phone-preview').waitFor();
+  await sleep(1500);
 
   const fc = (cmd, params) => page.evaluate(([c, p]) => document.querySelector('[data-testid="editor3-canvas"]').contentWindow.figcraft.execute(c, p), [cmd, params]);
   const req = (m, p) => page.evaluate(([c, a]) => document.querySelector('[data-testid="editor3-canvas"]').contentWindow.figcraft.request(c, a), [m, p]);
