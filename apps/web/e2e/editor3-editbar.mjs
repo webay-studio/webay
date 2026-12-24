@@ -301,7 +301,9 @@ try {
   const pageBox = (await tree()).absoluteBounds;
   assert.ok(Math.abs(v.cx - (pageBox.x + pageBox.width / 2)) < 1, '가로 가운데');
   assert.ok(v.zoom * pageBox.width <= v.vw, '폭이 들어온다');
-  assert.ok(Math.abs(v.cy - v.vh / 2 / v.zoom - (pageBox.y - 16 / v.zoom)) < 2, '밖이었으면 맨 위');
+  // 새 편집기는 시야를 페이지 밖으로 못 보낸다. 맨 위가 보이고 위 여백이 화면 16px(맞춤)~32px(편집기의 끝)이면 된다
+  const topGap = (pageBox.y - (v.cy - v.vh / 2 / v.zoom)) * v.zoom;
+  assert.ok(topGap > 14 && topGap < 34, `맨 위가 보여야 해요 (위 여백 ${topGap.toFixed(1)}px)`);
   await fc('view.set', { zoom: 1.5, cy: 1500 });
   await click('editor3-fit');
   v = await fc('view.get');

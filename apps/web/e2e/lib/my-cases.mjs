@@ -369,6 +369,7 @@ async function typeField(ed, node, field, value) {
   const r = await tabTo(ed, F.names);
   if (r.found) {
     if (F.back) await ed.press('Shift+Tab', F.back);
+    await ed.press('Enter'); // 키보드로 칸 고치기 시작 (있던 값이 모두 골라진다)
     await ed.page.keyboard.type(String(value));
     await ed.press('Enter');
     await ed.frames(2);
@@ -964,16 +965,18 @@ async function publish(ed, slug) {
 }
 
 /** 공개 주소를 한 폭으로 열어 캡처하고 잰다. target: 그 글을 가진 가장 안쪽 요소의 자리와 겹친 글 */
-async function look(ctx, link, width, tag, target) {
+async function look(ctx, link, width, tag, target, near) {
   const context = await ctx.browser.newContext({ viewport: { width, height: 900 }, isMobile: width < 500 });
   const page = await context.newPage();
   const res = await page.goto(link, { waitUntil: 'load' });
   await page.evaluate(() => document.fonts.ready);
-  const got = await page.evaluate((want) => {
+  const got = await page.evaluate(([want, beside]) => {
     const flat = (s) => (s ?? '').replace(/\s+/g, '');
     const all = [...document.body.querySelectorAll('*')];
     const has = (el) => flat(el.textContent) === want;
     const el = want ? all.find((e) => has(e) && ![...e.children].some(has)) : null;
+    const is = (e) => flat(e.textContent) === beside;
+    const by = beside ? all.find((e) => is(e) && ![...e.children].some(is)) : null;
     const box = (e) => { const r = e.getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height }; };
     const over = [];
     if (el) {
@@ -981,15 +984,16 @@ async function look(ctx, link, width, tag, target) {
       for (const e of all) {
         if (e === el || el.contains(e) || e.contains(el)) continue;
         const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) || e.tagName === 'IMG';
-        if (!own || !e.getClientRects().length) continue;
+        // 접힌 ☰ 메뉴처럼 화면에 안 보이는 것은 세지 않는다
+        if (!own || !e.getClientRects().length || !e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
         const b = box(e);
         const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
         const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
         if (w > 2 && h > 2) over.push(flat(e.textContent).slice(0, 16) || e.tagName);
       }
     }
-    return { text: flat(document.body.innerText), sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, box: el ? box(el) : null, over };
-  }, target ?? null);
+    return { text: flat(document.body.innerText), sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, box: el ? box(el) : null, nearBox: by ? box(by) : null, over };
+  }, [target ?? null, near ?? null]);
   await page.screenshot({ path: path.join(ctx.shots, `f-${tag}-${width}-from${ctx.view}.png`), fullPage: true });
   if (ctx.view === 1440 && tag === 'republish') await page.screenshot({ path: path.join(ctx.shots, 'final', `published-${width}.png`), fullPage: true });
   await context.close();
@@ -1005,9 +1009,9 @@ function judgeWidth(r, must) {
 }
 
 /** 1440·390 으로 열어 잰다 (둘 다 캡처). bad: 열림·넘침·내용 문제. 던지는 것은 부른 쪽에서 (잰 값을 다른 확인도 쓴다) */
-async function openPublished(ctx, link, must, tag, target) {
+async function openPublished(ctx, link, must, tag, target, near) {
   const got = [];
-  for (const width of [1440, 390]) got.push(await look(ctx, link, width, tag, target));
+  for (const width of [1440, 390]) got.push(await look(ctx, link, width, tag, target, near));
   const bad = got.map((r) => judgeWidth(r, must)).filter(Boolean).join(' · ');
   return { said: got.map((r) => `${r.width} 열림`).join(', '), got, bad };
 }
@@ -1029,12 +1033,18 @@ function freeSpot(d, id) {
   const others = obstacles(d, id);
   const spots = [];
   for (let y = sec.b.y + 16; y + box.height <= bottom(sec.b) - 16; y += 12) {
-    for (let x = sec.b.x + 24; x + box.width <= right(sec.b) - 24; x += 24) {
+    const colX = d.nodes.get(d.nodes.get(id).parent).b.x;
+    const xs = [colX];
+    for (let x = sec.b.x + 24; x + box.width <= right(sec.b) - 24; x += 24) xs.push(x);
+    for (const x of xs) {
       const far = Math.hypot(x - box.x, y - box.y);
       if (far >= 40) spots.push({ x, y, far });
     }
   }
-  return spots.sort((a, b) => a.far - b.far).find((p) => !others.some((o) => hits({ ...box, x: p.x, y: p.y }, o.b, 16))) ?? null;
+  // FREE_IN_COLUMN=1: 자기 칸의 좌우 안에서만 옮긴다 (공개 화면 어긋남의 범위를 가를 때)
+  const col = d.nodes.get(d.nodes.get(id).parent).b;
+  const list = process.env.FREE_IN_COLUMN === '1' ? spots.filter((p) => p.x >= col.x - 4 && p.x + box.width <= right(col) + 4) : spots;
+  return list.sort((a, b) => a.far - b.far).find((p) => !others.some((o) => hits({ ...box, x: p.x, y: p.y }, o.b, 16))) ?? null;
 }
 
 /** 글 하나를 마우스로 빈 자리에 자유롭게 옮기고 저장까지. 옮긴 뒤의 노드를 돌려준다 */
@@ -1110,13 +1120,14 @@ async function f(ctx) {
     });
     await ctx.check('move-before-publish', '공개 전에 글 하나를 마우스로 자유롭게 옮기고 저장', async () => {
       free = await moveFreely(ed);
+      free.near = [...(await ed.doc()).nodes.values()].find((n) => n.chars === words)?.b ?? null; // 옆 요소(제목)
       return `(${Math.round(free.b.x)}, ${Math.round(free.b.y)})`;
     });
     await ctx.check('publish-same-url', '공개하기 → 같은 주소에서 고친 글이 열림 (1440·390, 가로 넘침 없음)', async () => {
       link = await publish(ed, slug);
       if (!link.includes(`//${slug}.`)) throw new Error(`주소가 다름: ${link}`);
       await ed.shot('f-published-editor');
-      const r = await openPublished(ctx, link, words, 'republish', free?.chars.replace(/\s+/g, ''));
+      const r = await openPublished(ctx, link, words, 'republish', free?.chars.replace(/\s+/g, ''), words.replace(/\s+/g, ''));
       shown = r.got;
       if (r.bad) throw new Error(r.bad);
       return `${link.replace(/:\d+/, '')} ${r.said}`;
@@ -1128,12 +1139,15 @@ async function f(ctx) {
       if (r.over.length) throw new Error(`옮긴 글이 겹침: ${r.over.slice(0, 4).join(', ')}`);
       return '겹침 없음';
     });
-    await ctx.check('publish-moved-same-spot', '공개 화면(1440)에서 옮긴 글이 편집 화면과 같은 자리', async () => {
+    await ctx.check('publish-moved-same-spot', '공개 화면(1440)에서 옮긴 글과 옆 제목이 편집 화면과 같은 자리', async () => {
       if (!free || !shown) throw new Error('앞 단계(옮기기·공개)가 안 돼서 확인 못 함');
-      const box = shown.find((r) => r.width === 1440).box;
-      if (!box) throw new Error('공개 화면에서 옮긴 글을 못 찾음');
-      const said = `편집 (${Math.round(free.b.x)}, ${Math.round(free.b.y)}) / 공개 (${Math.round(box.x)}, ${Math.round(box.y)})`;
-      if (Math.abs(box.x - free.b.x) > 8 || Math.abs(box.y - free.b.y) > 8) throw new Error(said);
+      const { box, nearBox } = shown.find((r) => r.width === 1440);
+      if (!box || !nearBox || !free.near) throw new Error('공개 화면에서 옮긴 글·옆 제목을 못 찾음');
+      const at = (b) => `(${Math.round(b.x)}, ${Math.round(b.y)})`;
+      const said = `옮긴 글 편집 ${at(free.b)} / 공개 ${at(box)}, 옆 제목 편집 ${at(free.near)} 높이 ${Math.round(free.near.height)} / 공개 ${at(nearBox)} 높이 ${Math.round(nearBox.height)}`;
+      const off = [[box, free.b], [nearBox, free.near]].some(([p, e]) => Math.abs(p.x - e.x) > 8 || Math.abs(p.y - e.y) > 8);
+      // 제목 줄 수가 달라지면 높이가 크게 다르다
+      if (off || Math.abs(nearBox.height - free.near.height) > 20) throw new Error(said);
       return said;
     });
     await ctx.check('publish-768', '공개 화면 768 폭: 가로 넘침 없음, 옮긴 글이 다른 것과 안 겹침', async () => {
