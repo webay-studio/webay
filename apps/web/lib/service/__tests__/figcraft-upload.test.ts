@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../errors';
-import { checkAssets, finishUpload, prepareHtml, referencedAssets, uploadAssets, looksLikeImage } from '../figcraft-upload';
+import { beginUpload, checkAssets, finishUpload, prepareHtml, referencedAssets, stagePrefix, uploadAssets, looksLikeImage } from '../figcraft-upload';
 import { serveSite } from '../serve';
 import { keys, readMeta } from '../sites';
 import { tempEnv } from './helpers';
@@ -65,12 +65,20 @@ describe('figcraft 올리기: 검사', () => {
   });
 });
 
+type Env = Awaited<ReturnType<typeof tempEnv>>;
+const publish = async ({ store, records }: Env, u: string, body: { uploadId: string; html: string; slug: string }) => {
+  await beginUpload(store, records, u, body);
+  return finishUpload(store, records, u, { uploadId: body.uploadId });
+};
+
 describe('figcraft 올리기: 주소에서 열림', () => {
   it('사진을 올리고 완료하면 사용자 주소에서 HTML·사진이 열린다', async () => {
     const { store, records } = await tempEnv();
     const id = 'upl-0001-abcd';
+    const begun = await beginUpload(store, records, 'alice01', { uploadId: id, html: HTML, slug: 'alice-academy' });
+    expect(begun.missing).toEqual([PNG_PATH]);
     await uploadAssets(store, 'alice01', id, [{ path: PNG_PATH, data: b64(PNG) }]);
-    const r = await finishUpload(store, records, 'alice01', { uploadId: id, html: HTML, slug: 'alice-academy' });
+    const r = await finishUpload(store, records, 'alice01', { uploadId: id });
     expect(r.slug).toBe('alice-academy');
     expect((await readMeta(records, 'alice01')).slug).toBe('alice-academy');
 
@@ -86,27 +94,29 @@ describe('figcraft 올리기: 주소에서 열림', () => {
     expect(img.headers.get('content-type')).toBe('image/png');
     expect(new Uint8Array(await img.arrayBuffer())).toEqual(new Uint8Array(PNG));
     // 임시 자리는 치워진다
-    expect(await store.list(`sites/alice01/figcraft-upload/${id}/`)).toEqual([]);
+    expect(await store.list(stagePrefix('alice01'))).toEqual([]);
   });
 
   it('HTML 이 쓰는 사진이 빠지면 올리지 않는다', async () => {
     const { store, records } = await tempEnv();
-    await expect(finishUpload(store, records, 'alice01', { uploadId: 'upl-0002-abcd', html: HTML, slug: 'alice-two' })).rejects.toThrow(/사진이 빠졌어요/);
+    await expect(publish({ store, records }, 'alice01', { uploadId: 'upl-0002-abcd', html: HTML, slug: 'alice-two' })).rejects.toThrow(/사진이 빠졌어요/);
     expect((await readMeta(records, 'alice01')).slug).toBeNull();
+    expect(await store.get(keys.published('alice-two', 'index.html'))).toBeNull();
   });
 
   it('주소는 한 번 정하면 같은 주소로만 올린다, 남의 주소는 못 가진다', async () => {
-    const { store, records } = await tempEnv();
-    await finishUpload(store, records, 'alice01', { uploadId: 'upl-0003-abcd', html: '<html><body>a</body></html>', slug: 'alice-three' });
-    await expect(finishUpload(store, records, 'alice01', { uploadId: 'upl-0004-abcd', html: '<html></html>', slug: 'other-name' })).rejects.toThrow(/이미 정한 주소/);
-    await expect(finishUpload(store, records, 'bobby01', { uploadId: 'upl-0005-abcd', html: '<html></html>', slug: 'alice-three' })).rejects.toThrow(/다른 사람/);
+    const env = await tempEnv();
+    await publish(env, 'alice01', { uploadId: 'upl-0003-abcd', html: '<html><body>a</body></html>', slug: 'alice-three' });
+    await expect(publish(env, 'alice01', { uploadId: 'upl-0004-abcd', html: '<html></html>', slug: 'other-name' })).rejects.toThrow(/이미 정한 주소/);
+    await expect(publish(env, 'bobby01', { uploadId: 'upl-0005-abcd', html: '<html></html>', slug: 'alice-three' })).rejects.toThrow(/다른 사람/);
   });
 
   it('다른 사람의 사진 임시 자리는 쓸 수 없다', async () => {
     const { store, records } = await tempEnv();
-    await uploadAssets(store, 'alice01', 'upl-0006-abcd', [{ path: PNG_PATH, data: b64(PNG) }]);
+    await beginUpload(store, records, 'alice01', { uploadId: 'upl-0006-abcd', html: HTML, slug: 'alice-six' });
     // bob 은 같은 번호로도 앨리스 자리를 볼 수 없다 (자리는 사용자별로 나뉜다)
-    await expect(finishUpload(store, records, 'bobby01', { uploadId: 'upl-0006-abcd', html: HTML, slug: 'bobby-site' })).rejects.toThrow(/사진이 빠졌어요/);
-    expect(await store.get(keys.published('bobby-site', 'index.html'))).toBeNull();
+    await expect(uploadAssets(store, 'bobby01', 'upl-0006-abcd', [{ path: PNG_PATH, data: b64(PNG) }])).rejects.toThrow(/처음부터/);
+    await expect(finishUpload(store, records, 'bobby01', { uploadId: 'upl-0006-abcd' })).rejects.toThrow(/처음부터/);
+    expect(await store.get(keys.published('alice-six', PNG_PATH))).toBeNull();
   });
 });

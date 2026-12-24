@@ -1,19 +1,24 @@
 // 공개: 저장본을 정적 파일로 만들어 published/<주소>/ 에 두고, <주소>.<루트도메인> 을 Vercel 에 붙인다.
 // 주소 이름은 처음 공개할 때 한 번 차지한다(기록 저장소의 유일 제약). 다시 공개하면 같은 주소에 덮어쓴다.
 // 공개 파일(HTML·사진 복사본)은 Store(파일)에, 주소·공개 시각은 Records(표)에 둔다.
+import { createHash } from 'node:crypto';
 import { getRecords, type Records, type SiteMeta } from './db';
 import { isHosted, rootDomain } from './config';
 import { prepareForPublish } from './academy/publicize';
 import { attachSubdomain, type AttachResult } from './domains';
 import { ApiError } from './errors';
 import { mimeOf } from './files';
+import { bestEffort, mapLimit, STORE_PARALLEL } from './parallel';
 import { clearPublishMode, NEW_EDITOR_CODE, NEW_EDITOR_MESSAGE, publishedByFigcraft } from './publish-mode';
 import type { Store } from './store/types';
-import { keys, loadState, readMeta, removeUnder, safeRender } from './sites';
+import { keys, loadState, readMeta, safeRender } from './sites';
 import { slugProblem } from './slug';
 
 type Env = Record<string, string | undefined>;
 type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+
+/** 공개가 끝난 뒤 청소에 쓰는 시간 상한 */
+const CLEANUP_MS = 8_000;
 
 const NOT_MINE = '이미 다른 사람이 쓰는 주소예요.';
 const OTHER_SLUG = (slug: string) => `이미 정한 주소(${slug})가 있어요. 같은 주소로만 다시 공개할 수 있어요.`;
@@ -40,10 +45,26 @@ export interface PublishResult {
 }
 
 /**
- * 저장본을 공개한다. 그리기 → 주소 차지 → 파일 쓰기 → 도메인 연결 → 기록 순서. 중간에 실패해도 다시 누르면 된다.
+ * style.css 는 내용의 해시를 붙인 이름으로 바꿔 낸다. 같은 이름에 덮어쓰면, index.html 을 바꾸기 전에 실패했을 때
+ * 예전 첫 화면이 새 모양표를 쓰게 되어 깨진다.
+ */
+function versionStyle(files: Record<string, string>): Record<string, string> {
+  const css = files['style.css'];
+  if (css === undefined) return files;
+  const name = `style-${createHash('sha256').update(css).digest('hex').slice(0, 10)}.css`;
+  return Object.fromEntries(
+    Object.entries(files).map(([file, text]) =>
+      file === 'style.css' ? [name, text] : [file, text.replaceAll('<link rel="stylesheet" href="style.css">', `<link rel="stylesheet" href="${name}">`)],
+    ),
+  );
+}
+
+/**
+ * 저장본을 공개한다. 그리기 → 주소 차지 → 사진 → 하위 페이지 → 도메인 연결 → index.html → 기록 → 청소 순서.
+ * index.html 을 마지막에 바꾸므로 중간에 실패해도 공개된 첫 화면은 그대로이고, 다시 누르면 된다.
  * 마지막 공개가 새 편집 화면이었으면 confirm 없이는 409 (예전 디자인으로 덮어쓰기 때문).
  */
-export async function publishSite(store: Store, records: Records, u: string, slug: string, opts: { env?: Env; fetch?: FetchLike; confirm?: boolean } = {}): Promise<PublishResult> {
+export async function publishSite(store: Store, records: Records, u: string, slug: string, opts: { env?: Env; fetch?: FetchLike; confirm?: boolean; cleanupMs?: number } = {}): Promise<PublishResult> {
   const problem = slugProblem(slug);
   if (problem) throw new ApiError(400, problem);
   const meta: SiteMeta = await readMeta(records, u);
@@ -59,26 +80,35 @@ export async function publishSite(store: Store, records: Records, u: string, slu
 
   if (!meta.slug && (await records.claimSlug(slug, u, new Date().toISOString())) === 'taken') throw new ApiError(409, NOT_MINE);
 
-  const names = new Set<string>();
-  for (const [name, content] of Object.entries(r.files)) {
-    await store.put(keys.published(slug, name), content, mimeOf(name));
-    names.add(name);
-  }
+  const files = versionStyle(r.files);
+  const names = new Set<string>(Object.keys(files));
+  const write = (name: string, body: string | Uint8Array) => store.put(keys.published(slug, name), body, mimeOf(name));
   // 사진은 이 사용자의 것만 복사한다
   const imgPrefix = keys.imagesPrefix(u);
-  for (const key of await store.list(imgPrefix)) {
+  await mapLimit(await store.list(imgPrefix), STORE_PARALLEL, async (key) => {
     const rel = `images/${key.slice(imgPrefix.length)}`;
     const bytes = await store.get(key);
-    if (!bytes) continue;
-    await store.put(keys.published(slug, rel), bytes, mimeOf(rel));
+    if (!bytes) return;
+    await write(rel, bytes);
     names.add(rel);
-  }
-  await removeUnder(store, keys.publishedPrefix(slug), names);
+  });
+  const { 'index.html': first, ...rest } = files;
+  await mapLimit(Object.entries(rest), STORE_PARALLEL, ([name, content]) => write(name, content));
 
   const domain = await attachSubdomain(slug, opts);
+  await write('index.html', first);
   const publishedAt = new Date().toISOString();
   await records.putMeta(u, { slug, publishedAt });
   await clearPublishMode(store, u);
+
+  // 이번에 없는 것은 지운다 (새 편집 화면이 올린 assets/ 도 여기서 치워진다). 못 지워도 공개는 성공이다.
+  await bestEffort('공개 뒤 청소', opts.cleanupMs ?? CLEANUP_MS, async (alive) => {
+    const prefix = keys.publishedPrefix(slug);
+    const old = (await store.list(prefix)).filter((key) => !names.has(key.slice(prefix.length)));
+    await mapLimit(old, STORE_PARALLEL, async (key) => {
+      if (alive()) await store.del(key);
+    });
+  });
   return { slug, publishedAt, domain: domain.domain, mode: domain.mode };
 }
 
