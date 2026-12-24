@@ -96,6 +96,7 @@ try {
     log(`${width}: 창 안에 들어옴 (안에서 스크롤 ${box.scroll}px)`);
   }
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(600); // 창 크기를 바꾼 뒤의 화면 맞춤(0.15초 뒤)이 끝나야 배율이 맞다
 
   // 2) 화면을 거치지 않고 API 로 바로 보내도 막힘
   const direct = await api.post(`${server.base}/api/figcraft/upload`, { data: { step: 'begin', uploadId: 'direct-0001-abcd', slug: SLUG, html: `<html><body><p>${sample.name}</p><a href="tel:${sample.phones[0]}">전화</a></body></html>` } });
@@ -154,8 +155,11 @@ try {
   for (const [kind, value] of [['phone', MINE.phone], ['address', MINE.address]]) {
     const group = page.locator(`${T('sample-group')}[data-kind="${kind}"]`);
     if (!(await group.count())) continue;
-    await group.locator(T('sample-link-input')).fill(value);
-    await group.locator(T('sample-link-apply')).click();
+    // 전화 링크는 바꾸고, 지도 링크는 뺀다 (두 단추 모두 실제 편집기에서 눌러 본다)
+    if (kind === 'phone') {
+      await group.locator(T('sample-link-input')).fill(value);
+      await group.locator(T('sample-link-apply')).click();
+    } else await group.locator(T('sample-link-remove')).click();
     await group.locator(T('sample-link-done')).waitFor({ timeout: 30000 });
   }
   await page.locator(T('publish-submit')).click();
@@ -170,7 +174,7 @@ try {
   for (const left of [sample.name, sample.phones[0], sample.phones[0].replaceAll('-', ''), '(예시 주소)']) assert.ok(!words.includes(left.replace(/\s+/g, '')), `공개한 곳에 예시가 남았어요: ${left}`);
   const hrefs = await site.locator('a[href]').evaluateAll((els) => els.map((e) => decodeURIComponent(e.getAttribute('href'))));
   assert.ok(hrefs.includes(`tel:${MINE.phone.replace(/\D/g, '')}`), `전화 링크: ${hrefs}`);
-  assert.ok(hrefs.some((h) => h.includes(MINE.address)), `지도 링크: ${hrefs}`);
+  assert.ok(!hrefs.some((h) => h.includes('map.naver.com')), `뺀 지도 링크가 남았어요: ${hrefs}`);
   assert.ok(!hrefs.some((h) => h.includes(sample.phones[0].replace(/\D/g, '')) || h.includes('예시')), `예시 링크: ${hrefs}`);
   // 고칠 수 없는 자리(이름표·사진 설명·제목)에 예시 이름이 남았는지 (보고용)
   log(`공개 HTML 원문에 예시 이름: ${html.includes(sample.name) ? '남음(화면에는 안 보임)' : '없음'}`);

@@ -61,7 +61,8 @@ try {
   /** 지금 열린 쪽의 그림·모양표가 다 받아졌는지 */
   const allLoaded = async (label) => {
     await viewer.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 600) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 30)); } scrollTo(0, 0); });
-    await viewer.waitForLoadState('networkidle');
+    // 늦게 받는(lazy) 그림까지 끝나기를 기다린다. 열리지 않는 그림도 '끝남'이 되므로 아래에서 걸린다
+    await viewer.waitForFunction(() => [...document.images].every((i) => !i.getAttribute('src') || i.complete), null, { timeout: 20000 }).catch(() => {});
     const broken = await viewer.evaluate(() => [...document.images].filter((i) => i.getAttribute('src') && !(i.complete && i.naturalWidth)).map((i) => i.getAttribute('src')));
     assert.deepEqual(broken, [], `${label}: 깨진 그림`);
     assert.deepEqual(bad, [], `${label}: 열리지 않는 파일`);

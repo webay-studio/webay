@@ -2,6 +2,7 @@
 // 골라 보여 주고, 편집 화면에서 고칠 수 없는 단추의 전화·지도 링크는 여기서 바꾼다.
 import { decodeEntities, flatText, type SampleIssue, type SampleKind } from '@/lib/service/sample-scan';
 import type { NodeId } from './editbar-logic';
+import { moveView } from './fit';
 import { findPageFrame } from './one-step';
 import { getPageFrameId } from './parts-io';
 import { loadStart } from './start-info';
@@ -182,10 +183,12 @@ export function sampleHelper(getFigcraft: () => Figcraft | null): SampleHelper {
     async go(id) {
       const fc = editor();
       await fc.execute('select.set', { ids: [id] });
-      const [node, view] = await Promise.all([fc.execute('node.get', { id, depth: 0, fields: ['absoluteBounds'] }), fc.execute('view.get')]);
-      const box = node?.absoluteBounds;
       // 늘 가운데로 옮긴다: 보이는지만 따지면, 막 바뀐 창 크기의 배율이 늦게 반영될 때 화면 밖에 남는다
-      if (box && view.zoom > 0) await fc.execute('view.set', { cy: centerCy(view, box) });
+      await moveView(fc, async () => {
+        const [node, view] = await Promise.all([fc.execute('node.get', { id, depth: 0, fields: ['absoluteBounds'] }), fc.execute('view.get')]);
+        const box = node?.absoluteBounds;
+        if (box && view.zoom > 0) await fc.execute('view.set', { cy: centerCy(view, box) });
+      });
     },
     async changeLinks(spots, href) {
       const fc = editor();
