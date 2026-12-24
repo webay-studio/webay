@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_PHOTO_BYTES, moveIndex, photoIn, photoOf, replacePhotoCommands, revealCy, sectionOf, type PageNode } from '../editbar-logic';
-import { fitView } from '../fit';
+import { fitView, viewTop } from '../fit';
+import { PHONE_KEY, readPhoneOn, savePhoneOn } from '../phone-pref';
 import { FIG_MAX_ASSET_BYTES } from '../../../lib/service/figcraft-upload';
 
 const page: PageNode = {
@@ -79,5 +80,30 @@ describe('화면 맞추기와 영역 보이기', () => {
     expect(revealCy(view, { y: 100, height: 200 })).toBeNull();
     expect(revealCy(view, { y: 1000, height: 200 })).toBe(1100);
     expect(revealCy(view, { y: 1000, height: 2000 })).toBe(1000 - 16 + 400);
+  });
+});
+
+describe('휴대폰 칸 켜고 끄기', () => {
+  it('폭이 바뀌어도 화면 맨 위에 있던 자리를 지킨다', () => {
+    const span = { left: 0, width: 1440, top: 0, height: 4000 };
+    const before = { vw: 752, vh: 800, cy: 1000, zoom: 0.5 };
+    const after = fitView({ vw: 1472, vh: 800, cy: 1000 }, span, false, viewTop(before));
+    expect(after.zoom).toBe(1);
+    expect(viewTop({ ...after, vw: 1472, vh: 800 })).toBe(viewTop(before));
+  });
+  it('기억한 값이 없거나 저장소를 못 읽으면 켬', () => {
+    const data = new Map<string, string>();
+    const store = () => ({ getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) });
+    const broken = () => {
+      throw new Error('저장소 막힘');
+    };
+    expect(readPhoneOn(store)).toBe(true);
+    savePhoneOn(false, store);
+    expect(data.get(PHONE_KEY)).toBe('off');
+    expect(readPhoneOn(store)).toBe(false);
+    savePhoneOn(true, store);
+    expect(readPhoneOn(store)).toBe(true);
+    expect(readPhoneOn(broken)).toBe(true);
+    expect(() => savePhoneOn(false, broken)).not.toThrow();
   });
 });

@@ -457,7 +457,7 @@ try {
       };
     });
     log(`${width}: 줄 ${m.w}x${m.h}, 단추 오른쪽 끝 ${m.right} / 줄 끝 ${m.end} / 휴대폰 ${m.phone}`);
-    assert.equal(m.h, 56, `${width}: 높이`);
+    assert.equal(m.h, 48, `${width}: 높이`);
     assert.ok(m.over <= 0 && m.right <= m.end + 0.5 && m.end <= m.phone + 0.5, `${width}: 넘치거나 겹침 ${JSON.stringify(m)}`);
     assert.ok(Math.max(...m.mids) - Math.min(...m.mids) <= 2, `${width}: 한 줄`);
     assert.equal(m.wrapped, 0, `${width}: 단추 글이 접힘`);

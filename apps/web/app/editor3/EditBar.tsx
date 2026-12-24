@@ -1,10 +1,11 @@
 'use client';
 
-// 편집 영역 바로 위 단추 줄: 되돌리기·다시 하기·화면에 맞추기 / 고른 영역(위로·아래로·복제·지우기) / 사진 바꾸기.
+// 편집 영역 바로 위 단추 줄: 되돌리기·다시 하기·화면에 맞추기 / 고른 영역(위로·아래로·복제·지우기) / 사진 바꾸기,
+// 오른쪽 끝에는 늘 배율과 휴대폰 화면 켜기·끄기.
 // 고른 것은 figcraft 제어 통로로 알아낸다: ui.inspect 의 status (selection·undo·redo)를 가볍게 되풀이해 읽고,
 // 바뀌었을 때만 node.get 으로 영역·사진을 다시 읽는다. 편집 화면에서 마우스를 누르고 있는 동안(끌기)은 읽지 않는다.
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Copy, ImageUp, Maximize, Redo2, Trash2, Undo2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ChevronDown, Copy, ImageUp, Maximize, Redo2, Trash2, Undo2 } from 'lucide-react';
 import { mimeOf, shrinkForUpload } from '@/lib/image/shrink';
 import { findPageFrame, isStepping } from './one-step';
 import { getPageFrameId, setPageFrameId } from './parts-io';
@@ -30,10 +31,21 @@ export type EditBarProps = {
   ready: boolean;
   onMessage: (message: string) => void;
   onFit: () => void;
+  phoneOn: boolean;
+  onPhone: (on: boolean) => void;
 };
 
 const POLL_MS = 350;
 const CANVAS = 'iframe[data-testid="editor3-canvas"]';
+// 배율 목록 (편집기 속성 칸에 있던 것과 같다. '화면에 맞추기'는 단추가 따로 있다)
+const ZOOMS = [
+  ['view.zoomIn', '확대'],
+  ['view.zoomOut', '축소'],
+  ['view.zoom50', '50%로 보기'],
+  ['view.zoom100', '100%로 보기'],
+  ['view.zoom200', '200%로 보기'],
+  ['view.zoomSelection', '고른 것 크게 보기'],
+] as const;
 
 type State = { canUndo: boolean; canRedo: boolean; section: Section | null; photo: Photo | null };
 const EMPTY: State = { canUndo: false, canRedo: false, section: null, photo: null };
@@ -52,8 +64,9 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBarProps) {
+export default function EditBar({ getFigcraft, ready, onMessage, onFit, phoneOn, onPhone }: EditBarProps) {
   const [state, setState] = useState<State>(EMPTY);
+  const [zoom, setZoom] = useState<number | null>(null);
   const [working, setWorking] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   // 파일 창을 여는 순간의 사진 (고르는 동안 선택이 바뀌어도 이 사진을 바꾼다)
@@ -71,6 +84,9 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
   const refresh = useCallback(async (force = false) => {
     const fc = getRef.current();
     if (!fc) return;
+    // 배율은 휠·단추·창 크기로 바뀐다. 선택이 그대로여도 매번 읽는다 (가벼운 읽기)
+    const view = await fc.execute('view.get').catch(() => null);
+    if (typeof view?.zoom === 'number') setZoom(Math.round(view.zoom * 100));
     const mine = ++seq.current;
     const status = (await fc.request('ui.inspect'))?.status ?? {};
     const selection: NodeId[] = status.selection ?? [];
@@ -219,74 +235,121 @@ export default function EditBar({ getFigcraft, ready, onMessage, onFit }: EditBa
   const off = !ready || working;
   const { section, photo } = state;
 
+  /** 아이콘 옆 글자 한 줄. 좁으면 editbar.css 가 글자나 아이콘 하나만 남긴다. */
+  const face = (icon: ReactNode, text: string) => (
+    <>
+      {icon}
+      <span className="e3-editbar-text">{text}</span>
+    </>
+  );
+  const act = 'e3-btn e3-editbar-btn e3-editbar-act';
+  const history = 'e3-btn e3-editbar-btn e3-editbar-history';
+
   return (
     <div className="e3-editbar" role="toolbar" aria-label="편집 단추" data-testid="editor3-editbar">
-      <div className="e3-editbar-group">
-        <button type="button" className="e3-btn e3-btn--icon" data-testid="editor3-undo" aria-label="되돌리기" title="되돌리기" disabled={off || !state.canUndo} onClick={() => run(async (fc) => void (await fc.execute('edit.undo')))}>
-          <Undo2 size={18} aria-hidden />
-        </button>
-        <button type="button" className="e3-btn e3-btn--icon" data-testid="editor3-redo" aria-label="다시 하기" title="다시 하기" disabled={off || !state.canRedo} onClick={() => run(async (fc) => void (await fc.execute('edit.redo')))}>
-          <Redo2 size={18} aria-hidden />
-        </button>
-        <button type="button" className="e3-btn e3-btn--icon" data-testid="editor3-fit" aria-label="화면에 맞추기" title="화면에 맞추기" disabled={!ready} onClick={onFit}>
-          <Maximize size={18} aria-hidden />
-        </button>
-      </div>
-      <span className="e3-editbar-sep" aria-hidden="true" />
-      {section && (
-        <div className="e3-editbar-group e3-editbar-section" role="group" aria-label={`${section.name} 영역`} data-testid="section-bar">
-          <span className="e3-editbar-name" title={section.name}>
-            {section.name}
-          </span>
-          <button type="button" className="e3-btn e3-editbar-big" data-testid="section-up" disabled={off || !section.canUp} onClick={() => move(-1)}>
-            <ArrowUp size={18} aria-hidden />
-            위로
+      <div className="e3-editbar-main">
+        <div className="e3-editbar-group">
+          <button type="button" className={history} data-testid="editor3-undo" aria-label="되돌리기" title="되돌리기" disabled={off || !state.canUndo} onClick={() => run(async (fc) => void (await fc.execute('edit.undo')))}>
+            {face(<Undo2 size={16} aria-hidden />, '되돌리기')}
           </button>
-          <button type="button" className="e3-btn e3-editbar-big" data-testid="section-down" disabled={off || !section.canDown} onClick={() => move(1)}>
-            <ArrowDown size={18} aria-hidden />
-            아래로
+          <button type="button" className={history} data-testid="editor3-redo" aria-label="다시 하기" title="다시 하기" disabled={off || !state.canRedo} onClick={() => run(async (fc) => void (await fc.execute('edit.redo')))}>
+            {face(<Redo2 size={16} aria-hidden />, '다시 하기')}
           </button>
-          <button type="button" className="e3-btn e3-editbar-big" data-testid="section-duplicate" disabled={off} onClick={duplicate}>
-            <Copy size={18} aria-hidden />
-            복제
-          </button>
-          <button type="button" className="e3-btn e3-editbar-big" data-testid="section-delete" disabled={off} onClick={remove}>
-            <Trash2 size={18} aria-hidden />
-            지우기
+          <button type="button" className={history} data-testid="editor3-fit" aria-label="화면에 맞추기" title="화면에 맞추기" disabled={!ready} onClick={onFit}>
+            {face(<Maximize size={16} aria-hidden />, '맞추기')}
           </button>
         </div>
-      )}
-      {photo && (
-        <>
-          {section && <span className="e3-editbar-sep" aria-hidden="true" />}
-          <button
-            type="button"
-            className="e3-btn e3-btn--outline e3-editbar-big"
-            data-testid="photo-replace"
-            disabled={off}
-            onClick={() => {
-              photoTarget.current = photo;
-              fileRef.current?.click();
+        <span className="e3-editbar-sep" aria-hidden="true" />
+        {section && (
+          <div className="e3-editbar-group e3-editbar-section" role="group" aria-label={`${section.name} 영역`} data-testid="section-bar">
+            <span className="e3-editbar-name" title={section.name}>
+              {section.name}
+            </span>
+            <button type="button" className={act} data-testid="section-up" title="위로" disabled={off || !section.canUp} onClick={() => move(-1)}>
+              {face(<ArrowUp size={16} aria-hidden />, '위로')}
+            </button>
+            <button type="button" className={act} data-testid="section-down" title="아래로" disabled={off || !section.canDown} onClick={() => move(1)}>
+              {face(<ArrowDown size={16} aria-hidden />, '아래로')}
+            </button>
+            <button type="button" className={act} data-testid="section-duplicate" title="복제" disabled={off} onClick={duplicate}>
+              {face(<Copy size={16} aria-hidden />, '복제')}
+            </button>
+            <button type="button" className={act} data-testid="section-delete" title="지우기" disabled={off} onClick={remove}>
+              {face(<Trash2 size={16} aria-hidden />, '지우기')}
+            </button>
+          </div>
+        )}
+        {photo && (
+          <>
+            {section && <span className="e3-editbar-sep" aria-hidden="true" />}
+            <button
+              type="button"
+              className={act}
+              data-testid="photo-replace"
+              title="사진 바꾸기"
+              disabled={off}
+              onClick={() => {
+                photoTarget.current = photo;
+                fileRef.current?.click();
+              }}
+            >
+              {face(<ImageUp size={16} aria-hidden />, '사진 바꾸기')}
+            </button>
+          </>
+        )}
+        {!section && !photo && <span className="e3-editbar-hint">누르면 고르고, 두 번 누르면 글을 고쳐요</span>}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          hidden
+          data-testid="photo-replace-input"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = ''; // 같은 파일을 다시 골라도 알 수 있게
+            if (file) void replacePhoto(file);
+          }}
+        />
+      </div>
+      <div className="e3-editbar-end">
+        <span className="e3-zoom">
+          <select
+            data-testid="editor3-zoom"
+            aria-label="배율"
+            title="배율"
+            value=""
+            disabled={off || zoom === null}
+            onChange={(e) => {
+              const command = e.target.value;
+              void run(async (fc) => void (await fc.execute(command)));
             }}
           >
-            <ImageUp size={18} aria-hidden />
-            사진 바꾸기
-          </button>
-        </>
-      )}
-      {!section && !photo && <span className="e3-editbar-hint">한 번 누르면 고르고, 글은 두 번 누르면 고쳐요</span>}
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif"
-        hidden
-        data-testid="photo-replace-input"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = ''; // 같은 파일을 다시 골라도 알 수 있게
-          if (file) void replacePhoto(file);
-        }}
-      />
+            {/* 닫혀 있을 때 보이는 글 = 지금 배율 */}
+            <option value="" hidden>
+              {zoom === null ? '' : `${zoom}%`}
+            </option>
+            {ZOOMS.map(([command, label]) => (
+              <option key={command} value={command}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={14} aria-hidden />
+        </span>
+        <span className="e3-editbar-sep" aria-hidden="true" />
+        <button
+          type="button"
+          role="switch"
+          aria-checked={phoneOn}
+          className="e3-btn e3-switch"
+          data-testid="editor3-phone-toggle"
+          title={phoneOn ? '휴대폰 화면 끄기' : '휴대폰 화면 켜기'}
+          onClick={() => onPhone(!phoneOn)}
+        >
+          휴대폰
+          <span className="e3-switch-track" aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }
