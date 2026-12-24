@@ -189,6 +189,16 @@ export function moved(before, after, skip = new Set()) {
 
 // ── 편집 화면 ──
 
+/** 공개까지 하는 시험 계정의 학원 정보. 예시 학원 정보가 남으면 공개가 막히므로(T-366) 본인 값을 채워 둔다 */
+export const MY_ACADEMY = { 이름: '해솔수학전문학원', 전화: '031-555-0101', 주소: '경기도 수원시 팔달구 정조로 100, 2층' };
+
+/** 로그인한 계정의 학원 정보를 채운다. /my 를 열기 전에 부른다 (그래야 템플릿·부품이 본인 값으로 들어간다). */
+export async function fillAcademy(api, base) {
+  const state = await (await api.get(`${base}/api/editor/state`)).json();
+  const res = await api.post(`${base}/api/editor/save`, { data: { site: state.site, academy: { ...state.academy, ...MY_ACADEMY } } });
+  if (!res.ok()) throw new Error(`학원 정보 저장 실패 ${res.status()}`);
+}
+
 /** 휴대폰 칸은 처음에 꺼져 있다. 쓰는 시험은 편집기가 뜬 뒤 사람처럼 눌러 켠다 (브라우저에 기억돼 다시 열어도 켜져 있다) */
 export async function showPhone(page) {
   const toggle = page.locator(T('editor3-phone-toggle'));

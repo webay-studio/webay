@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { writeDesignHome } from '../../../packages/site-builder/parts/design-home.mjs';
 import { DESIGN_FILES } from '../../../packages/site-builder/editor/designs.js';
-import { showPhone } from './lib/editor-kit.mjs';
+import { MY_ACADEMY, fillAcademy, showPhone } from './lib/editor-kit.mjs';
 
 const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = path.resolve(process.env.SHOTS_DIR ?? path.join(WEB, '../../shots/t294'));
@@ -107,6 +107,7 @@ try {
       const ctx = await browser.newContext({ viewport: { width: WIDTH, height: WIDTH >= 1440 ? 900 : 800 } });
       // 자동 저장이 계정별이므로 디자인·화면마다 새 계정(새 주소)으로 시험한다
       assert.equal((await ctx.request.get(`${BASE}/api/auth/fake-login?user=trial${DESIGN}${WIDTH}`)).status(), 200);
+      await fillAcademy(ctx.request, BASE); // 예시 학원 정보가 남으면 공개가 막힌다
       const page = await ctx.newPage();
       const errors = [];
       page.on('pageerror', (e) => errors.push(String(e)));
@@ -193,10 +194,11 @@ try {
         dialogs.push(d.message());
         if (answer) d.accept(); else d.dismiss();
       });
+      const noteBefore = await panelNote(); // 학원 정보가 있으면 처음부터 채워 열린다
       await templateCard(other, index[other].id).click();
       await sleep(1500);
       assert.equal(dialogs.length, 1, '확인 창이 한 번 떠야 해요');
-      assert.equal(await panelNote(), '', '취소하면 바뀌지 않아야 해요');
+      assert.equal(await panelNote(), noteBefore, '취소하면 바뀌지 않아야 해요');
       assert.equal(await page.locator('[aria-label="섹션 고르기"]').count(), 0, '템플릿을 눌러도 섹션 상세 화면은 없어야 해요');
       // 2) 확인하면 페이지 전체가 그 디자인 섹션 조립본으로 바뀐다
       answer = true;
@@ -279,7 +281,9 @@ try {
         for (const k of n.kids ?? []) { const t = firstText(k); if (t) return t; }
         return null;
       };
-      needle = firstText(legacyFile.sections[legacy.partIndex].root);
+      // 넣을 때 보기 학원 값은 본인 값으로 바뀐다
+      needle = firstText(legacyFile.sections[legacy.partIndex].root)
+        ?.replaceAll('새봄학원', MY_ACADEMY.이름).replaceAll('02-123-4567', MY_ACADEMY.전화).replaceAll('서울시 가나구 다라로 12, 3층', MY_ACADEMY.주소);
       assert.ok(needle, '레거시 부품에 글이 있어야 해요');
       assert.equal(await page.locator('[aria-label="기본 요소 부품"] img').count(), 0, '접힌 종류는 그림을 받지 않아야 해요');
       await expand('기본 요소');
@@ -341,7 +345,7 @@ try {
             for (let y = 0; y < 12000; y += 700) { await p.evaluate((v) => window.scrollTo(0, v), y); await sleep(60); }
             await p.evaluate(() => window.scrollTo(0, 0));
             await sleep(800);
-            result[`${name}${width}`] = await measure(p, academyName);
+            result[`${name}${width}`] = await measure(p, name === 'orig' ? academyName : MY_ACADEMY.이름);
             if (name === 'pub' && width === 390) {
               const wide = await p.evaluate(() => [...document.querySelectorAll('body *')]
                 .filter((e) => e.getBoundingClientRect().right > 391)
