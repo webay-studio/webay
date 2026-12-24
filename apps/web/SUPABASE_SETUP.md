@@ -141,11 +141,31 @@ Vercel 프로젝트(apps/web)의 **Settings > Environment Variables** 에 아래
 
 ---
 
+## ⑧ 파일 저장 칸(Storage 버킷) 만들기
+
+사진·미리보기·공개된 홈페이지 파일·편집 초안은 Supabase Storage 의 **비공개** 버킷 `webay-files` 에 저장합니다. Vercel 에서는 서버 폴더에 파일을 쓸 수 없어서, **이 버킷이 없으면 `/my` 가 열리지 않습니다.** 배포하기 전에 한 번 만듭니다.
+
+```bash
+# apps/web 폴더에서. SUPABASE_SECRET_KEY 는 화면과 명령 기록에 남지 않게 입력합니다.
+export NEXT_PUBLIC_SUPABASE_URL=https://wzmyymwsshcfgdvepomp.supabase.co
+read -rs SUPABASE_SECRET_KEY && export SUPABASE_SECRET_KEY
+node scripts/create-storage-bucket.mjs
+unset SUPABASE_SECRET_KEY
+```
+
+- 버킷이 이미 있으면 바꾸지 않고 비공개인지와 파일 크기 한도(25MB 이상)만 확인합니다.
+- 대시보드에서 만들어도 됩니다: **Storage > New bucket**, 이름 `webay-files`, **Public bucket 끔**.
+- Storage 규칙(RLS 정책)은 추가하지 않습니다. 서버의 secret key 만 접근합니다.
+- Vercel 운영에서는 `STORE` 를 적지 않아도 ⑥ 의 값이 있으면 이 저장소를 씁니다. 자동 선택은 Vercel 이 시스템 환경 변수(`VERCEL`, `VERCEL_ENV`)를 넘겨줄 때만 됩니다(프로젝트 설정의 **Automatically expose System Environment Variables**). 꺼져 있거나, 배포 뒤 로그에 "Vercel 에서는 파일 저장소에 쓸 수 없어요" 또는 `ENOENT … .data` 가 남으면 `STORE=supabase` 를 넣고 Redeploy 합니다.
+
+---
+
 ## 문제가 생기면
 
 | 증상 | 확인할 곳 |
 | --- | --- |
 | 구글 로그인 후 "redirect_uri_mismatch" | ② 의 승인된 리디렉션 URI 가 `https://wzmyymwsshcfgdvepomp.supabase.co/auth/v1/callback` 과 한 글자도 다르지 않은지 |
 | 로그인은 되는데 돌아오지 않음 | ④ 의 Redirect URLs 에 `https://www.webay.art/**` 이 있는지 |
+| `/my` 에서 "처리 중 문제가 생겼어요" | Vercel 로그 확인. "Bucket not found" 면 ⑧, "파일 저장소에 쓸 수 없어요" 나 `ENOENT … .data` 면 `STORE=supabase` 와 ⑥ 의 값 |
 | 저장할 때 "기록을 저장하지 못했어요" | ⑤ 의 SQL 을 실행했는지, ⑥ 의 `SUPABASE_SECRET_KEY` 가 맞는지, Redeploy 했는지 |
 | 주소를 공개하면 "이미 다른 사람이 쓰는 주소예요" | 정상입니다. 같은 주소는 한 사람만 가질 수 있어요. 다른 주소를 고르세요. |
