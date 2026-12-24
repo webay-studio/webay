@@ -26,7 +26,9 @@ const [SMALL, BIG] = [sizes[0], sizes.at(-1)];
 const watchShield = (page) => page.evaluate(() => {
   window.__draw = [];
   const el = document.querySelector('[data-testid="editor3-template-shield"]');
-  new MutationObserver(() => window.__draw.push([el.open, performance.now()])).observe(el, { attributes: true, attributeFilter: ['open'] });
+  window.__watch?.disconnect();
+  window.__watch = new MutationObserver(() => window.__draw.push([el.open, performance.now()]));
+  window.__watch.observe(el, { attributes: true, attributeFilter: ['open'] });
 });
 const finished = (page) => page.evaluate(() => window.__draw.filter(([open]) => !open).length);
 
@@ -77,12 +79,12 @@ try {
   const b = await pick(ed, 'c18', {
     during: async (i) => {
       if (i === 2) {
-        // 다른 템플릿·되돌리기를 눌러 본다 (덮개가 받아야 한다)
-        for (const target of [card(ed, 'c03'), ed.page.locator(T('editor3-undo'))]) {
+        // 템플릿 카드·되돌리기를 눌러 본다 (덮개가 받아야 한다). 방금 누른 카드는 보이는 자리에 있다.
+        for (const target of [card(ed, 'c18'), ed.page.locator(T('editor3-undo'))]) {
           const box = await target.boundingBox();
-          if (!box) continue;
-          const hit = await ed.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute('data-testid'), [box.x + box.width / 2, box.y + box.height / 2]);
-          if (hit !== 'editor3-template-shield') blocked = false;
+          assert.ok(box, '눌러 볼 단추가 안 보여요');
+          const hit = await ed.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute('data-testid') ?? null, [box.x + box.width / 2, box.y + box.height / 2]);
+          if (hit !== 'editor3-template-shield') blocked = hit;
           await ed.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         }
         await ed.page.keyboard.press('Control+z');
@@ -96,9 +98,11 @@ try {
     },
   });
   await ed.page.screenshot({ path: path.join(SHOTS, 'drawing-c18-done.png') });
-  assert.ok(blocked, '그리는 동안 다른 카드·되돌리기를 누를 수 있었어요');
-  assert.ok(steps(b.counts) >= 5, `요소가 차례로 늘지 않았어요: ${b.counts}`);
-  assert.ok(b.counts.every((n, i) => !i || n >= b.counts[i - 1]), `그리는 중에 줄었어요: ${b.counts}`);
+  assert.equal(blocked, true, '그리는 동안 다른 카드·되돌리기를 누를 수 있었어요');
+  // 첫 장면은 옛 화면일 수 있다 (옛 틀을 지우기 전)
+  const grown = b.counts.filter((n) => n !== a.count);
+  assert.ok(steps(grown) >= 5, `요소가 차례로 늘지 않았어요: ${b.counts}`);
+  assert.ok(grown.every((n, i) => !i || n >= grown[i - 1]), `그리는 중에 줄었어요: ${b.counts}`);
   report.drawing = { design: 'c18', counts: b.counts, final: b.after.count, ms: b.ms };
   log(`c18 ${b.ms}ms 장면 ${b.counts.join(' → ')} → ${b.after.count}`);
 
@@ -110,16 +114,24 @@ try {
   report.undoRedo = 'ok';
   log('되돌리기 1번·다시하기 1번 맞음');
 
-  // 3) 그리는 중에 새로고침 → 이전 저장 내용이 그대로
+  // 3) 그리는 중에 새로고침 → 이전 저장 내용이 그대로 (새로 하나 넣고 저장된 것을 확인한 뒤)
+  const kept = (await pick(ed, 'c03')).after;
   await ed.waitSaved();
   ed.acceptDialog = true;
   await card(ed, BIG[0]).click();
-  await until(async () => { const c = (await content(ed)).count; return c > 3 && c !== b.after.count; }, { timeout: 30000, every: 50, what: '그리는 중' });
+  await until(async () => { const c = (await content(ed)).count; return c > 3 && c !== kept.count; }, { timeout: 30000, every: 50, what: '그리는 중' });
   const mid = (await content(ed)).count;
   await ed.page.reload({ waitUntil: 'domcontentloaded' });
   ed.acceptDialog = false;
   await ed.waitReady();
-  await until(async () => (await content(ed)).sig === b.after.sig, { timeout: 30000, what: '새로고침 뒤 이전 저장 내용' });
+  await until(async () => (await content(ed)).sig === kept.sig, { timeout: 30000, what: '새로고침 뒤 이전 저장 내용' }).catch(async (e) => {
+    const now = JSON.parse((await content(ed)).sig || '[]');
+    const was = JSON.parse(kept.sig);
+    const at = was.findIndex((n, i) => JSON.stringify(n) !== JSON.stringify(now[i]));
+    log(`다름: 저장 전 ${was.length}개, 지금 ${now.length}개, 처음 다른 곳 ${at}: ${JSON.stringify(was[at])} → ${JSON.stringify(now[at])}`);
+    await ed.page.screenshot({ path: path.join(SHOTS, 'reload-fail.png') });
+    throw e;
+  });
   report.reload = { drawnAtReload: mid, ok: true };
   log(`그리는 중(요소 ${mid}) 새로고침 → 이전 내용 그대로`);
 
