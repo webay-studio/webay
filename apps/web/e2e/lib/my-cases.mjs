@@ -356,8 +356,8 @@ const FIELDS = {
   y: { names: ['Y'], ko: 'Y', prop: 'y' },
   w: { names: ['너비', 'Width'], ko: '너비', prop: 'width' },
   h: { names: ['높이', 'Height'], ko: '높이', prop: 'height' },
-  // 글자 크기 칸은 이름이 없어, 바로 옆 화살표 단추까지 가서 한 칸 뒤로 온다
-  size: { names: ['글꼴 크기', 'Font size'], ko: '글자 크기', prop: 'height', back: true },
+  // 글자 크기 칸은 이름이 없어, '글꼴 크기' 화살표 단추까지 가서 Shift+Tab 두 번 뒤로 온다
+  size: { names: ['글꼴 크기', 'Font size'], ko: '글자 크기', prop: 'height', back: 2 },
 };
 
 /** 노드를 고르고 칸을 열어 이 칸에 값을 친다. 칸이 없으면 false */
@@ -368,7 +368,7 @@ async function typeField(ed, node, field, value) {
   const F = FIELDS[field];
   const r = await tabTo(ed, F.names);
   if (r.found) {
-    if (F.back) await ed.press('Shift+Tab');
+    if (F.back) await ed.press('Shift+Tab', F.back);
     await ed.page.keyboard.type(String(value));
     await ed.press('Enter');
     await ed.frames(2);
@@ -771,8 +771,8 @@ async function d(ctx) {
     const n = (await ed.doc()).nodes.get(para.id);
     const m = await ed.mapper();
     const mid = center(pageFrame(await ed.doc()).b).x;
-    // 가운데에서 화면 3px 비켜서 놓는다
-    const to = { x: from.x + (mid - center(n.b).x) * m.view.zoom + 3, y: from.y + 30 };
+    // 가운데에서 화면 3px 왼쪽으로 비켜 놓는다 (오른쪽은 옆 글의 맞춤선이 있어 그쪽에 붙을 수 있다)
+    const to = { x: from.x + (mid - center(n.b).x) * m.view.zoom - 3, y: from.y + 30 };
     await ed.drag(from, to, { during: async () => { await ed.shot('d-snapline'); if (ctx.view === 1440) await ed.final('drag-guide'); } });
     const off = center((await ed.doc()).nodes.get(para.id).b).x - mid;
     if (Math.abs(off) > 1.5) throw new Error(`가운데에서 ${off.toFixed(1)}px (화면 3px = ${(3 / m.view.zoom).toFixed(0)}px 비켜 놓음)`);
